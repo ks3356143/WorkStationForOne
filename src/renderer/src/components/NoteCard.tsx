@@ -11,12 +11,17 @@ export function NoteCard() {
 
   return (
     <section className="w1-card w1-note" data-spotlight>
-      <SpotlightLayer />
+      <SpotlightLayer shift />
       <div className="w1-ct">
         <b>
           <em>//</em>快速笔记
         </b>
-        <button className="w1-ctlink" type="button" onClick={openQuickNote} title="新建笔记">
+        <button
+          className="w1-ctlink w1-inset-press"
+          type="button"
+          onClick={openQuickNote}
+          title="新建笔记"
+        >
           ^N
         </button>
       </div>
@@ -47,7 +52,7 @@ export function NoteCard() {
 
       <div className="w1-nfoot">
         <b>{noteTotal} 条笔记</b>
-        <button className="w1-nall" type="button" onClick={openNotesView}>
+        <button className="w1-nall w1-inset-press" type="button" onClick={openNotesView}>
           全部 →
         </button>
       </div>

@@ -119,6 +119,21 @@
   }
 }
 
+@media (max-width: 1180px) {
+  .w1-statusisland {
+    max-width: none;
+    padding: 0 7px;
+  }
+
+  .w1-statusislandlabel {
+    display: none;
+  }
+
+  .w1-statusislandcontent {
+    gap: 6px;
+  }
+}
+
 @media (max-height: 800px) {
   .w1-nav {
     padding: 10px 10px 8px;

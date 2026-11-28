@@ -161,8 +161,10 @@
   transform: scale(0.9);
 }
 
-.w1-cb.on svg {
-  animation: checkIn var(--dur-check) var(--ease-out);
+.w1-task.celebrate .w1-cb svg {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: checkPivotIn var(--dur-check) var(--ease-out);
 }
 
 .w1-task.celebrate {
@@ -188,18 +190,25 @@
   animation: taskTitleDone 620ms var(--ease-out);
 }
 
-@keyframes checkIn {
+@keyframes checkPivotIn {
   from {
     opacity: 0;
-    transform: scale(0.85);
+    transform: rotate(-32deg) scale(0.55);
+  }
+  70% {
+    opacity: 1;
+    transform: rotate(5deg) scale(1.12);
   }
   to {
     opacity: 1;
-    transform: scale(1);
+    transform: rotate(0) scale(1);
   }
 }
 
 .w1-ttext {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
   font-size: 14px;
   line-height: 1.4;
@@ -210,10 +219,26 @@
   transition: color var(--dur-base);
 }
 
+.w1-ttext::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1px;
+  pointer-events: none;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
 .w1-task.done .w1-ttext {
   color: var(--su);
-  text-decoration: line-through;
-  text-decoration-color: var(--su);
+}
+
+.w1-task.done .w1-ttext::after {
+  transform: scaleX(1);
 }
 
 .w1-tag {

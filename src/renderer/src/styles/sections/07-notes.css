@@ -222,6 +222,26 @@
   padding-bottom: 3px;
 }
 
+.w1-nvmodes {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.w1-nvcontrols {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.w1-nvcontent {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .w1-nvnew {
   display: inline-flex;
   align-items: center;
@@ -588,6 +608,28 @@
   border-color: rgb(var(--ac2-rgb) / 0.55);
   background: rgb(var(--ac2-rgb) / 0.16);
   color: var(--fg);
+}
+
+.w1-nvmode {
+  position: relative;
+  justify-content: center;
+  min-width: 44px;
+  margin-right: 0;
+  padding: 0 10px;
+}
+
+.w1-nvmode > span:not(.w1-nvmodeselect) {
+  position: relative;
+  z-index: 1;
+}
+
+.w1-nvmodeselect {
+  position: absolute;
+  inset: 2px;
+  border: 1px solid rgb(var(--ac2-rgb) / 0.42);
+  background: rgb(var(--ac2-rgb) / 0.13);
+  box-shadow: inset 0 -1px rgb(var(--ac2-rgb) / 0.55);
+  pointer-events: none;
 }
 
 .w1-notegraph {

@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react'
+import { LayoutGroup, m } from 'motion/react'
 import { dayCapacity, formatMinutes } from '../../lib/capacity'
+import { DURATION, EASE_OUT, directionContentVariants, motionDisabled } from '../../lib/motion'
 import type { Task } from '../../types'
+import { SpringLayout } from '../motion/SpringLayout'
 import { CapacityBar } from './CapacityBar'
 
 interface PlanningPanelProps {
@@ -23,6 +26,8 @@ export function PlanningPanel({
   const boxRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const capacity = dayCapacity(tasks, today, nowMinutes)
+  const reduceMotion = motionDisabled()
+  const backdropVariants = directionContentVariants(0)
   const planned = tasks.filter((task) => !task.done && task.plannedFor === today)
   const unplanned = tasks.filter((task) => !task.done && task.plannedFor !== today).slice(0, 40)
 
@@ -43,21 +48,29 @@ export function PlanningPanel({
   }, [onClose])
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: 点击遮罩关闭是模态惯用交互，键盘用户走 Esc
-    <div
+    <m.div
       className="w1-modalbackdrop"
       role="presentation"
+      variants={backdropVariants}
+      initial={reduceMotion ? false : 'initial'}
+      animate="animate"
+      exit={reduceMotion ? undefined : 'exit'}
+      transition={{ duration: DURATION.modalBackdrop, ease: EASE_OUT }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div
+      <m.div
         ref={boxRef}
         className="w1-modal w1-plan"
         role="dialog"
         aria-modal="true"
         aria-label="计划今天"
         tabIndex={-1}
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={reduceMotion ? undefined : { opacity: 0, y: 8 }}
+        transition={{ duration: DURATION.view, ease: EASE_OUT }}
       >
         <div className="w1-modalhead">
           <span className="w1-eyebrow">// 计划今天</span>
@@ -74,59 +87,69 @@ export function PlanningPanel({
 
         <CapacityBar capacity={capacity} />
 
-        <div className="w1-plancols">
-          <section className="w1-plancol" aria-label="未安排">
-            <header>
-              <span>未安排</span>
-              <b>{unplanned.length}</b>
-            </header>
-            <div className="w1-planlist">
-              {unplanned.length === 0 ? (
-                <p className="w1-planempty">收件箱清空了。</p>
-              ) : (
-                unplanned.map((task) => (
-                  <button
-                    key={task.id}
-                    type="button"
-                    className="w1-planrow"
-                    onClick={() => onPlan(task.id)}
-                  >
-                    <span className="w1-planrowtitle">{task.title}</span>
-                    <span className="w1-planmeta">
-                      {task.estimateMinutes ? formatMinutes(task.estimateMinutes) : '未估时'}
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          </section>
+        <LayoutGroup>
+          <div className="w1-plancols">
+            <section className="w1-plancol" aria-label="未安排">
+              <header>
+                <span>未安排</span>
+                <b>{unplanned.length}</b>
+              </header>
+              <div className="w1-planlist">
+                {unplanned.length === 0 ? (
+                  <p className="w1-planempty">收件箱清空了。</p>
+                ) : (
+                  unplanned.map((task) => (
+                    <SpringLayout
+                      key={task.id}
+                      layoutId={`planning-task-${task.id}`}
+                      data-task-id={task.id}
+                      className="w1-planrowitem"
+                    >
+                      <button type="button" className="w1-planrow" onClick={() => onPlan(task.id)}>
+                        <span className="w1-planrowtitle">{task.title}</span>
+                        <span className="w1-planmeta">
+                          {task.estimateMinutes ? formatMinutes(task.estimateMinutes) : '未估时'}
+                        </span>
+                      </button>
+                    </SpringLayout>
+                  ))
+                )}
+              </div>
+            </section>
 
-          <section className="w1-plancol" aria-label="今天已计划">
-            <header>
-              <span>今天</span>
-              <b>{planned.length}</b>
-            </header>
-            <div className="w1-planlist">
-              {planned.length === 0 ? (
-                <p className="w1-planempty">还没挑今天要做的事。</p>
-              ) : (
-                planned.map((task) => (
-                  <button
-                    key={task.id}
-                    type="button"
-                    className="w1-planrow on"
-                    onClick={() => onUnplan(task.id)}
-                  >
-                    <span className="w1-planrowtitle">{task.title}</span>
-                    <span className="w1-planmeta">
-                      {task.estimateMinutes ? formatMinutes(task.estimateMinutes) : '未估时'}
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-          </section>
-        </div>
+            <section className="w1-plancol" aria-label="今天已计划">
+              <header>
+                <span>今天</span>
+                <b>{planned.length}</b>
+              </header>
+              <div className="w1-planlist">
+                {planned.length === 0 ? (
+                  <p className="w1-planempty">还没挑今天要做的事。</p>
+                ) : (
+                  planned.map((task) => (
+                    <SpringLayout
+                      key={task.id}
+                      layoutId={`planning-task-${task.id}`}
+                      data-task-id={task.id}
+                      className="w1-planrowitem"
+                    >
+                      <button
+                        type="button"
+                        className="w1-planrow on"
+                        onClick={() => onUnplan(task.id)}
+                      >
+                        <span className="w1-planrowtitle">{task.title}</span>
+                        <span className="w1-planmeta">
+                          {task.estimateMinutes ? formatMinutes(task.estimateMinutes) : '未估时'}
+                        </span>
+                      </button>
+                    </SpringLayout>
+                  ))
+                )}
+              </div>
+            </section>
+          </div>
+        </LayoutGroup>
 
         <div className="w1-planfoot">
           <span>点左侧加入今天，点右侧移出 · 时长在任务详情里设置</span>
@@ -134,7 +157,7 @@ export function PlanningPanel({
             完成
           </button>
         </div>
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   )
 }

@@ -27,7 +27,7 @@ export function ReviewCard() {
 
   return (
     <section className="w1-card w1-review" aria-label="学习与复习" data-spotlight>
-      <SpotlightLayer />
+      <SpotlightLayer shift />
       <div className="w1-ct">
         <b>
           <em>//</em>学习与复习

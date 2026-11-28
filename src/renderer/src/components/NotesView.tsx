@@ -1,8 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, m } from 'motion/react'
 import type { NotePatch, NoteRecord, NoteSearchHit, NoteTags } from '../../../shared/ipc'
 import { useWorkstation } from '../store/useWorkstation'
 import { useListAnimate } from '../lib/use-list-animate'
+import {
+  DURATION,
+  EASE_OUT,
+  directionContentVariants,
+  directionFromIndex,
+  motionDisabled,
+  type MotionDirection
+} from '../lib/motion'
 import { noteToCard } from '../lib/note-card'
+import {
+  createSharedTransitionTracker,
+  sharedElementName,
+  sharedTransitionAvailable,
+  type SharedTransitionTracker,
+  withSharedElementTransition
+} from '../lib/shared-element'
 import { PlusIcon } from './Glyphs'
 import { NoteDetail, type NoteDetailValue } from './NoteDetail'
 import { NoteGraphView } from './note-graph/NoteGraphView'
@@ -52,12 +68,27 @@ export function NotesView() {
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<Mode>('browse')
   const [graphOpen, setGraphOpen] = useState(false)
+  const [graphDirection, setGraphDirection] = useState<MotionDirection>(1)
+  const reduceMotion = motionDisabled()
+  const contentVariants = directionContentVariants(graphDirection)
+  const controlVariants = directionContentVariants(graphDirection, 18)
   const [rows, setRows] = useState<NoteListRow[]>(() => notesToRows(memoryNotes))
   const [total, setTotal] = useState(memoryNotes.length)
   const [loading, setLoading] = useState(() => !notesReady)
   const [searchRefresh, setSearchRefresh] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<NoteDetailValue | null>(null)
+  const [openingNoteId, setOpeningNoteId] = useState<string | null>(null)
+  const [returningNoteId, setReturningNoteId] = useState<string | null>(null)
+  const openingNoteTransitionRef = useRef<SharedTransitionTracker | null>(null)
+  const returningNoteTransitionRef = useRef<SharedTransitionTracker | null>(null)
+  openingNoteTransitionRef.current ??= createSharedTransitionTracker()
+  returningNoteTransitionRef.current ??= createSharedTransitionTracker()
+  const openingNoteTransition = openingNoteTransitionRef.current
+  const returningNoteTransition = returningNoteTransitionRef.current
+  const canUseSharedTransition = sharedTransitionAvailable()
+  const noteTitleRefs = useRef(new Map<string, HTMLElement>())
+  const detailTitleRef = useRef<HTMLHeadingElement>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [tags, setTags] = useState<NoteTags>({ total: 0, tags: [] })
   const [tagsLoaded, setTagsLoaded] = useState(false)
@@ -76,6 +107,11 @@ export function NotesView() {
     setNotice(text)
     if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
     noticeTimer.current = window.setTimeout(() => setNotice(null), 2400)
+  }, [])
+
+  const registerNoteTitle = useCallback((id: string, node: HTMLElement | null) => {
+    if (node) noteTitleRefs.current.set(id, node)
+    else noteTitleRefs.current.delete(id)
   }, [])
 
   useEffect(
@@ -240,11 +276,54 @@ export function NotesView() {
 
   const hasMore = mode === 'browse' && rows.length < total
 
-  const openDetail = (row: NoteListRow) => {
-    setDetail({ id: row.id, text: row.text, tag: row.tag, pinned: row.pinned, time: row.time })
+  const openDetail = (row: NoteListRow, source: HTMLElement | null) => {
+    setReturningNoteId(null)
+    returningNoteTransitionRef.current = null
+    const token = openingNoteTransition.start(row.id)
+    const transition = withSharedElementTransition(
+      source,
+      sharedElementName('note', row.id),
+      () => {
+        setOpeningNoteId(row.id)
+        setDetail({ id: row.id, text: row.text, tag: row.tag, pinned: row.pinned, time: row.time })
+      }
+    )
+    const clearOpening = () => {
+      if (openingNoteTransition.clear(token)) setOpeningNoteId(null)
+    }
+    if (transition) void transition.finished.finally(clearOpening).catch(() => {})
+    else clearOpening()
   }
 
-  const closeDetail = () => setDetail(null)
+  const changeGraphOpen = (next: boolean) => {
+    if (next === graphOpen) return
+    setGraphDirection(directionFromIndex(graphOpen ? 1 : 0, next ? 1 : 0))
+    setGraphOpen(next)
+  }
+
+  const closeDetail = () => {
+    if (!detail) return
+    const source = detailTitleRef.current
+    const target = noteTitleRefs.current.get(detail.id)
+    if (!source?.isConnected || !target?.isConnected) {
+      setDetail(null)
+      return
+    }
+    const token = returningNoteTransition.start(detail.id)
+    const transition = withSharedElementTransition(
+      source,
+      sharedElementName('note', detail.id),
+      () => {
+        setReturningNoteId(detail.id)
+        setDetail(null)
+      }
+    )
+    const clearReturning = () => {
+      if (returningNoteTransition.clear(token)) setReturningNoteId(null)
+    }
+    if (transition) void transition.finished.finally(clearReturning).catch(() => {})
+    else clearReturning()
+  }
 
   const togglePin = (row: NoteListRow) => {
     if (pinningId) return
@@ -259,7 +338,7 @@ export function NotesView() {
   const saveDetail = (patch: NotePatch) => {
     if (!detail) return
     updateNote(detail.id, patch)
-    setDetail(null)
+    closeDetail()
     flash('已保存修改')
   }
 
@@ -284,6 +363,24 @@ export function NotesView() {
     setView('learning')
   }
 
+  const detailContent = detail ? (
+    <NoteDetail
+      key={detail.id}
+      note={detail}
+      onSave={saveDetail}
+      onDelete={deleteDetail}
+      onClose={closeDetail}
+      onMakeCard={makeCard}
+      onOpenNote={setDetail}
+      onHandoff={composeAgent}
+      transitioning={openingNoteId === detail.id}
+      transitionName={
+        openingNoteId === detail.id ? sharedElementName('note', detail.id) : undefined
+      }
+      titleRef={detailTitleRef}
+    />
+  ) : null
+
   return (
     <section className="w1-notesview" aria-label="全部笔记">
       <div className="w1-nvbox">
@@ -304,15 +401,34 @@ export function NotesView() {
                   ? `命中 ${total}${total >= SEARCH_LIMIT ? '+' : ''}`
                   : `共 ${total} 条 · 已载入 ${rows.length}`}
             </span>
-            <button
-              className={`w1-nvnew w1-nvgraphbtn${graphOpen ? ' on' : ''}`}
-              type="button"
-              aria-pressed={graphOpen}
-              title={graphOpen ? '返回笔记列表' : '查看笔记关系图谱'}
-              onClick={() => setGraphOpen((value) => !value)}
-            >
-              {graphOpen ? '列表' : '图谱'}
-            </button>
+            <div className="w1-nvmodes" role="group" aria-label="笔记显示模式">
+              {(
+                [
+                  { open: false, label: '列表', title: '返回笔记列表' },
+                  { open: true, label: '图谱', title: '查看笔记关系图谱' }
+                ] as const
+              ).map((mode) => (
+                <button
+                  key={mode.label}
+                  className={`w1-nvnew w1-nvgraphbtn w1-nvmode${graphOpen === mode.open ? ' on' : ''}`}
+                  type="button"
+                  aria-pressed={graphOpen === mode.open}
+                  title={mode.title}
+                  onClick={() => changeGraphOpen(mode.open)}
+                >
+                  {graphOpen === mode.open ? (
+                    <m.span
+                      className="w1-nvmodeselect"
+                      layoutId={reduceMotion ? undefined : 'notes-mode-active'}
+                      transition={
+                        reduceMotion ? { duration: 0 } : { duration: DURATION.ui, ease: EASE_OUT }
+                      }
+                    />
+                  ) : null}
+                  <span>{mode.label}</span>
+                </button>
+              ))}
+            </div>
             <button
               className="w1-nvnew"
               type="button"
@@ -326,93 +442,119 @@ export function NotesView() {
           </div>
         </header>
 
-        {graphOpen ? null : (
-          <div className="w1-nvsearch">
-            <span>&gt;</span>
-            <input
-              className="w1-nvinput"
-              value={query}
-              placeholder="搜索笔记内容，支持中文与英文…"
-              aria-label="搜索笔记"
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return
-                if (event.key === 'Escape' && query) setQuery('')
-              }}
-            />
-            {query ? (
-              <button className="w1-nvclear" type="button" onClick={() => setQuery('')}>
-                清空
-              </button>
-            ) : (
-              <kbd>Esc</kbd>
-            )}
-          </div>
-        )}
-
-        {!graphOpen && tags.tags.length > 0 ? (
-          <div className="w1-nvtagbar" role="group" aria-label="按标签筛选" ref={tagBarAnim}>
-            <button
-              className={`w1-nvfilter${activeTag === null ? ' on' : ''}`}
-              type="button"
-              aria-pressed={activeTag === null}
-              onClick={() => setActiveTag(null)}
+        <AnimatePresence initial={false} mode="popLayout">
+          {!graphOpen ? (
+            <m.div
+              key="list-controls"
+              className="w1-nvcontrols"
+              variants={controlVariants}
+              initial={reduceMotion ? false : 'initial'}
+              animate="animate"
+              exit={reduceMotion ? undefined : 'exit'}
+              transition={{ duration: DURATION.ui, ease: EASE_OUT }}
             >
-              全部 <i>{tags.total}</i>
-            </button>
-            {tags.tags.map((item) => (
-              <button
-                key={item.tag}
-                className={`w1-nvfilter${activeTag === item.tag ? ' on' : ''}`}
-                type="button"
-                aria-pressed={activeTag === item.tag}
-                onClick={() => setActiveTag(activeTag === item.tag ? null : item.tag)}
-              >
-                #{item.tag} <i>{item.count}</i>
-              </button>
-            ))}
-          </div>
-        ) : null}
+              <div className="w1-nvsearch">
+                <span>&gt;</span>
+                <input
+                  className="w1-nvinput"
+                  value={query}
+                  placeholder="搜索笔记内容，支持中文与英文…"
+                  aria-label="搜索笔记"
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                    if (event.key === 'Escape' && query) setQuery('')
+                  }}
+                />
+                {query ? (
+                  <button className="w1-nvclear" type="button" onClick={() => setQuery('')}>
+                    清空
+                  </button>
+                ) : (
+                  <kbd>Esc</kbd>
+                )}
+              </div>
+
+              {tags.tags.length > 0 ? (
+                <div className="w1-nvtagbar" role="group" aria-label="按标签筛选" ref={tagBarAnim}>
+                  <button
+                    className={`w1-nvfilter${activeTag === null ? ' on' : ''}`}
+                    type="button"
+                    aria-pressed={activeTag === null}
+                    onClick={() => setActiveTag(null)}
+                  >
+                    全部 <i>{tags.total}</i>
+                  </button>
+                  {tags.tags.map((item) => (
+                    <button
+                      key={item.tag}
+                      className={`w1-nvfilter${activeTag === item.tag ? ' on' : ''}`}
+                      type="button"
+                      aria-pressed={activeTag === item.tag}
+                      onClick={() => setActiveTag(activeTag === item.tag ? null : item.tag)}
+                    >
+                      #{item.tag} <i>{item.count}</i>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </m.div>
+          ) : null}
+        </AnimatePresence>
 
         {error ? <div className="w1-nverror">{error}</div> : null}
         {notice ? <div className="w1-nvnotice">{notice}</div> : null}
 
-        {graphOpen ? (
-          <NoteGraphView
-            revision={noteRevision}
-            onOpenNote={(note) => {
-              setGraphOpen(false)
-              setDetail(note)
-            }}
-          />
-        ) : (
-          <>
-            <NoteList
-              rows={rows}
-              loading={loading}
-              mode={mode}
-              resetKey={`${mode}:${query}:${activeTag ?? ''}`}
-              onOpen={openDetail}
-              onTogglePin={togglePin}
-              pinningId={pinningId}
-              emptyLabel={activeTag ? `标签 #${activeTag} 下还没有笔记。` : undefined}
-              endLabel={
-                !hasMore && rows.length > 0
-                  ? `// END · ${mode === 'search' ? '命中' : '共'} ${total} 条`
-                  : undefined
-              }
-            />
-
-            {hasMore ? (
-              <NoteListFooter
-                loading={loading}
-                visible={rows.length}
-                total={total}
-                onMore={() => void loadPage(false)}
+        <AnimatePresence initial={false} mode="popLayout">
+          <m.div
+            key={graphOpen ? 'graph' : 'list'}
+            className="w1-nvcontent"
+            variants={contentVariants}
+            initial={reduceMotion ? false : 'initial'}
+            animate="animate"
+            exit={reduceMotion ? undefined : 'exit'}
+            transition={{ duration: DURATION.ui, ease: EASE_OUT }}
+          >
+            {graphOpen ? (
+              <NoteGraphView
+                revision={noteRevision}
+                onOpenNote={(note) => {
+                  changeGraphOpen(false)
+                  setDetail(note)
+                }}
               />
-            ) : null}
-          </>
-        )}
+            ) : (
+              <>
+                <NoteList
+                  rows={rows}
+                  loading={loading}
+                  mode={mode}
+                  resetKey={`${mode}:${query}:${activeTag ?? ''}`}
+                  onOpen={openDetail}
+                  onTogglePin={togglePin}
+                  registerTitle={registerNoteTitle}
+                  returningNoteId={returningNoteId}
+                  pinningId={pinningId}
+                  emptyLabel={activeTag ? `标签 #${activeTag} 下还没有笔记。` : undefined}
+                  endLabel={
+                    !hasMore && rows.length > 0
+                      ? `// END · ${mode === 'search' ? '命中' : '共'} ${total} 条`
+                      : undefined
+                  }
+                />
+
+                {hasMore ? (
+                  <NoteListFooter
+                    loading={loading}
+                    visible={rows.length}
+                    total={total}
+                    onMore={() => void loadPage(false)}
+                  />
+                ) : null}
+              </>
+            )}
+          </m.div>
+        </AnimatePresence>
 
         <div className="w1-nvfoot">
           <span>{graphOpen ? '双链来自 [[笔记首行]]' : '本地 SQLite · trigram 全文索引'}</span>
@@ -428,18 +570,7 @@ export function NotesView() {
         </div>
       </div>
 
-      {detail ? (
-        <NoteDetail
-          key={detail.id}
-          note={detail}
-          onSave={saveDetail}
-          onDelete={deleteDetail}
-          onClose={closeDetail}
-          onMakeCard={makeCard}
-          onOpenNote={setDetail}
-          onHandoff={composeAgent}
-        />
-      ) : null}
+      {canUseSharedTransition ? <AnimatePresence>{detailContent}</AnimatePresence> : detailContent}
     </section>
   )
 }

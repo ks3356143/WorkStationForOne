@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { m } from 'motion/react'
 import { DURATION, EASE_OUT } from '../../lib/motion'
 import type { AgentQuestionRequest } from '../../../../shared/agent-stream'
+import { SpringAccordion } from '../motion/SpringAccordion'
 
 interface QuestionCardProps {
   request: AgentQuestionRequest
@@ -130,12 +131,13 @@ export function QuestionCard({ request, onResolve }: QuestionCardProps) {
                   type={question.multiSelect ? 'checkbox' : 'radio'}
                   name={`question-${index}`}
                   checked={otherOn[index] === true}
+                  aria-describedby={otherOn[index] ? `question-other-${index}` : undefined}
                   onChange={() => toggleOther(index, question.multiSelect === true)}
                 />
                 <span>
                   <b>其它</b>
                   <small>输入不在选项里的答案</small>
-                  {otherOn[index] ? (
+                  <SpringAccordion open={otherOn[index] === true} id={`question-other-${index}`}>
                     <input
                       className="w1-qotherinput"
                       type="text"
@@ -143,6 +145,7 @@ export function QuestionCard({ request, onResolve }: QuestionCardProps) {
                       maxLength={2000}
                       placeholder="输入自定义答案"
                       aria-label={`${question.question} · 其它答案`}
+                      autoFocus
                       onChange={(event) =>
                         setOtherText((current) => ({
                           ...current,
@@ -156,7 +159,7 @@ export function QuestionCard({ request, onResolve }: QuestionCardProps) {
                         }
                       }}
                     />
-                  ) : null}
+                  </SpringAccordion>
                 </span>
               </label>
             </div>

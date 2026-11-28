@@ -1,18 +1,7 @@
 /* ---------- settings sheet ---------- */
 
 .w1-setpane {
-  animation: w1-pane-in 240ms var(--ease-out) both;
-}
-
-@keyframes w1-pane-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+  min-width: 0;
 }
 
 .w1-settings-sheet {

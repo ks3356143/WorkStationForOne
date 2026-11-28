@@ -1,11 +1,25 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { useWorkstation } from './useWorkstation'
+import {
+  selectApprovalCount,
+  selectFirstRunningSessionId,
+  selectPendingSessionId,
+  useWorkstation
+} from './useWorkstation'
 
 const req = (requestId: string) =>
   ({ requestId, sessionId: 's1', toolName: 'Write', detail: '', inputPreview: '' }) as never
 
+const session = (id: string, status = 'idle') => ({ id, status }) as never
+
 beforeEach(() => {
-  useWorkstation.setState({ toolPermissions: {}, toolPermissionQueues: {} } as never)
+  useWorkstation.setState({
+    sessions: [],
+    permission: null,
+    toolPermissions: {},
+    toolPermissionQueues: {},
+    mcpPermissions: {},
+    agentQuestions: {}
+  } as never)
 })
 
 describe('同会话审批排队', () => {
@@ -30,5 +44,45 @@ describe('同会话审批排队', () => {
     useWorkstation.getState().setToolPermission('s1', req('a'))
     useWorkstation.getState().clearToolPermission('s1')
     expect(useWorkstation.getState().toolPermissions.s1).toBeUndefined()
+  })
+})
+
+describe('顶栏状态选择器', () => {
+  it('汇总四类审批并返回会话顺序中的第一个待处理会话', () => {
+    useWorkstation.setState({
+      sessions: [session('s1'), session('s2'), session('s3')],
+      permission: { sessionId: 's1' },
+      toolPermissions: { s2: req('tool') },
+      mcpPermissions: { s3: { sessionId: 's3' } },
+      agentQuestions: { s1: { sessionId: 's1' } }
+    } as never)
+
+    const state = useWorkstation.getState()
+    expect(selectApprovalCount(state)).toBe(4)
+    expect(selectPendingSessionId(state)).toBe('s1')
+  })
+
+  it('当前工具审批卡与两张排队卡合计为三项审批', () => {
+    useWorkstation.setState({
+      sessions: [session('s1')],
+      toolPermissions: { s1: req('current') },
+      toolPermissionQueues: { s1: [req('queued-1'), req('queued-2')] }
+    } as never)
+
+    expect(selectApprovalCount(useWorkstation.getState())).toBe(3)
+  })
+
+  it('没有审批时返回零计数与空会话', () => {
+    useWorkstation.setState({ sessions: [session('s1')] })
+    const state = useWorkstation.getState()
+    expect(selectApprovalCount(state)).toBe(0)
+    expect(selectPendingSessionId(state)).toBe('')
+  })
+
+  it('运行会话取第一个 run 状态而非等待或空闲会话', () => {
+    useWorkstation.setState({
+      sessions: [session('s1', 'wait'), session('s2', 'run'), session('s3', 'run')]
+    } as never)
+    expect(selectFirstRunningSessionId(useWorkstation.getState())).toBe('s2')
   })
 })

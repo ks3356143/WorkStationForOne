@@ -57,6 +57,8 @@ export function createInitialData(): WorkstationData {
     theme: 'dark',
     skin: 'prism',
     focus: null,
+    focusOverlayOpen: false,
+    focusRemaining: null,
     quickNoteOpen: false,
     persistenceError: null
   }

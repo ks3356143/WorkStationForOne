@@ -3,6 +3,7 @@ import { m } from 'motion/react'
 import { DURATION, EASE_OUT } from '../../lib/motion'
 import type { ToolCall } from '../../types'
 import { ArrowIcon } from '../Glyphs'
+import { SpringAccordion } from '../motion/SpringAccordion'
 import { FileDiffView } from './FileDiffViewLazy'
 
 interface ToolCardRowProps {
@@ -13,6 +14,7 @@ interface ToolCardRowProps {
 export const ToolCardRow = memo(function ToolCardRow({ tool, index }: ToolCardRowProps) {
   const [open, setOpen] = useState(false)
   const hasDiff = Boolean(tool.diffs?.length)
+  const diffRegionId = `tool-diff-${tool.id ?? index}`
 
   return (
     <div className="w1-toolwrap">
@@ -34,6 +36,7 @@ export const ToolCardRow = memo(function ToolCardRow({ tool, index }: ToolCardRo
             type="button"
             className="w1-tooldiff"
             aria-expanded={open}
+            aria-controls={diffRegionId}
             onClick={() => setOpen((value) => !value)}
           >
             {open ? '收起改动' : '查看改动'}
@@ -48,7 +51,9 @@ export const ToolCardRow = memo(function ToolCardRow({ tool, index }: ToolCardRo
           {tool.status}
         </m.em>
       </m.div>
-      {open && tool.diffs?.length ? <FileDiffView diffs={tool.diffs} maxHeight={300} /> : null}
+      <SpringAccordion open={open && hasDiff} id={diffRegionId}>
+        {tool.diffs?.length ? <FileDiffView diffs={tool.diffs} maxHeight={300} /> : null}
+      </SpringAccordion>
     </div>
   )
 })

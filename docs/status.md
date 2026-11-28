@@ -1,6 +1,8 @@
 # 当前状态
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
+>
+> 当前版本：**v0.95.0**。设计依据：[Motion 交互完整性与共享原语设计](superpowers/specs/2026-11-28-motion-primitives-design.md)。功能代码已实现；无数据库迁移、无 preload 变更。
 
 ## 数据 · 外壳 · 持久化
 
@@ -124,6 +126,8 @@
 
 ## 外观 · 动效 · 舒适体验
 
+- 已实现：Motion 交互完整性与共享原语（0.95.0）。按 [设计文档](superpowers/specs/2026-11-28-motion-primitives-design.md) 新增 `SpringAccordion` / `MorphActionButton` / `AnimatedTabs` / `DeadlineRing` / `SpringLayout`，接入计划跨列、整理删除确认、重复参数、Agent Diff / 其它输入 / MCP 超时 / Composer、笔记编辑预览 / 双链 pending、设置宽度、能力中心页签与舰队筛选计数。完整保留 0.94.0 及更早动效；退场页签 `inert`，看板返回期间旧列表立即卸载，避免共享元素重名。无数据库迁移、无 preload 变更、无新增运行时依赖。
+- 已实现：全站高感知动效反馈层（0.94.0）。按 [设计文档](superpowers/specs/2026-11-24-motion-feedback-layer-design.md) 覆盖 13组基础动效+4项追加（共17项），追加项为主视图轻过渡、Shift Card、动态状态岛、共享元素转场；任务原生拖拽、圆形主题换肤、Toast Stack、数字/统计条、骨架与 Agent 流式回复均有对应反馈。Motion / View Transition / CSS 分工明确，无数据库迁移、无 preload 变更；完整回归通过。
 - 已实现：夜间/白天双主题（默认夜间），状态栏与命令面板可切换；主题写入 `localStorage`，启动首帧前应用，并通过 `app:set-theme` 窄 IPC 同步窗口背景色；窗口按钮改为应用自绘，随 CSS 令牌切换主题。
 - 已实现：设置页字号与密度（0.36.7）。Agent Provider 接线台的输入框 13.5px / 高 36px、字段标签 12.5px、目标卡名称 13.5px、路由与协议按钮 12.5px、状态与说明 11.5–12.5px、测试/保存按钮 12px；设置面板 760 → 820px。分区标题 13px，存储位置、审批规则与普通设置行说明同步放大，分区 tab 12px。装饰性微标签（`// CONNECTION BUS`、状态徽标）保持小字号，其他视图与 16px 正文基准不动。设置页已在 1440×900 / 1180×720、暗/亮两套下截图检查。
 - 已实现：可读性第二轮（0.36.8）。任务详情字段标签 11.5px、日期快捷 11.5px、优先级/重复/时长按钮 12px、动作按钮 12px、子任务输入 13.5px；侧栏 200px（1180 断点 174px），四档重复保持一行。Agent 审批卡标题 14px、参数行 12.5px、参数正文 12px、权限摘要 12.5px、工具卡 13px。其他区域与终端式小标签不动。
@@ -147,6 +151,8 @@
 
 ## 验证 · 性能
 
+- 已验证：0.95.0 完整回归通过。`npm run typecheck` / `npm run check` 通过（Biome 0 错误，5 条既有 info）；`npm test` 200 文件 / 1652 项通过；`npm run smoke` 669 项 / 0 失败 / 0 控制台错误；`npm run verify` 250/250；`npm run perf` 滚动与 auto-animate `jank=0`、长任务 0、任务勾选 16ms、视图切换 63–67ms。
+- 已验证：0.94.0 完整回归通过。`npm run typecheck` / `npm run check` 通过（Biome 0 错误，5 条既有 info）；`npm test` 190 文件 / 1635 项通过；`npm run smoke` 657 项 / 0 失败 / 0 控制台错误；`npm run verify` 250/250；`npm run perf` 滚动与 auto-animate `jank=0`、长任务 0、任务勾选 17ms、视图切换 63–67ms。最终独立审查无 Critical / Important 阻断。
 - 未实现：审批规则只有工作区级精确匹配（无通配符、无持久拒绝），Bash / Write / Edit 等敏感工具不进入工作区规则，只能单次或本会话允许（不落库）。Codex app-server 与 MCP 已用 DeepSeek `deepseek-flash` + Responses 在桌面临时工作区验证过读取、写入与审计，`thread/fork` 真分叉（含任意回合 `lastTurnId`）也已用同一 Provider 验证；HTTP 外部 MCP 已用本机 Streamable HTTP 探针验证连接、请求头透传与 SSE 工具清单，并用真实 Claude + DeepSeek 验证外部 MCP 写入工具与原生 Write 经审批卡「允许一次」后执行；公网无鉴权 Server（DeepWiki，SSE + 真实远程工具调用）、无凭据 401（Semgrep）与带密钥的 Context7（应用内添加/信任/测试返回 `resolve-library-id` / `query-docs`，有效 Key 调用工具返回真实库结果、无效 Key 被拒）已实测；真实 Notion OAuth 已完成浏览器授权（连接测试列出 69 个工具，重启后仍为 `connected`），真实退出登录已于 2026-11-04 验证（UI、`mcp_oauth` 删除、审计与重启持久化均符合预期）；其他 Codex Provider 仍未实测（OAuth 本地 mock 覆盖发现 → DCR → PKCE → 回调 → Token → 运行时 Bearer）。2026-11-04 真实库迁移已验证：打包版把真实库从 v36 迁到 v40，任务 8 / 笔记 4 / 学习 33 / 习惯 6 / Provider 2 数量不变；`agent_checkpoints`、`agent_sessions.plan_mode`、`agent_messages.context_files` 与 `images_json` 均已建立，迁移前自动备份已生成。
 - 2026-11-04 真实模型回归（应用外临时 harness，真实 CLI + DeepSeek `deepseek-flash`）8/8 通过：Claude（`/anthropic` Provider）计划模式只读、不写文件，图片输入回传正文；Codex（`https://api.deepseek.com` Responses Provider）计划模式只读调查、不写文件，`localImage` 图片输入成功；检查点快照与原样恢复正确。真实运行同时修正了 Codex 计划模式策略：`untrusted` 会逐条弹只读审批，`never` 会连只读命令一起拒；最终用只读沙箱 + `on-request`，主进程自动放行只读工具、拒绝写入。Codex 计划模式只放行 `Shell`（沙箱兜底），Patch / 权限 / 联网仍拒绝。
 - 真实模型回归（2026-11-05，应用内 DeepSeek `/anthropic` + `deepseek-flash`，真实库副本 + 独立 profile）：导入 `~/.claude/skills/agent-desktop` 到应用私有目录、启用并设为 ★ 后，模型先加载应用私有 skill，再经审批卡运行 `agent-desktop list-windows`，返回第一个窗口标题 `WorkStationForOne`；没有改用 PowerShell / tasklist。agent-desktop 是 CLI 技能而不是 MCP Server，真实应用里要用它需在「技能 / 插件 → 本地导入」导入 `~/.claude/skills/agent-desktop`（Windows 细分指引可再加 `agent-desktop-windows`）。

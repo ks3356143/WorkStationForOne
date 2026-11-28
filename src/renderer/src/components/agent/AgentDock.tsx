@@ -24,6 +24,7 @@ import { CheckpointSheet } from './CheckpointSheet'
 import { friendlyMessage } from '../../lib/errors'
 import { activeProviderLabel } from '../../lib/provider-label'
 import { messageToNote, messageToTask } from '../../lib/agent-capture'
+import { shouldShowStandaloneTyping } from '../../lib/agent-stream-ui'
 import { buildVerifyPrompt } from '../../../../shared/verify-repair'
 import { toChatMessage } from '../../lib/chat-message'
 import { StatePlaceholder } from '../StatePlaceholder'
@@ -306,6 +307,14 @@ export function AgentDock({ notify }: AgentDockProps) {
   }
   // 只看当前会话：别的会话在跑不该锁住这里的输入
   const typingHere = Boolean(activeId) && (Boolean(streamHere) || queuedHere)
+  const streamingMessage = streamHere
+    ? thread.find((message) => message.id === streamHere.messageId)
+    : undefined
+  const showFallbackTyping = shouldShowStandaloneTyping({
+    typing: typingHere,
+    hasQuestion: Boolean(agentQuestion),
+    hasStreamingMessage: Boolean(streamingMessage)
+  })
   const checkpointsByRun = useMemo(() => {
     const map = new Map<string, AgentCheckpointView>()
     for (const checkpoint of checkpoints) map.set(checkpoint.runId, checkpoint)
@@ -821,6 +830,7 @@ export function AgentDock({ notify }: AgentDockProps) {
                     message={message}
                     agent={agent}
                     animate={message.id === animateId}
+                    streaming={typingHere && !agentQuestion && message.id === streamHere?.messageId}
                     onSaveNote={
                       message.role === 'assistant' && !message.error && message.text.trim()
                         ? () => captureNote(message.text)
@@ -883,7 +893,7 @@ export function AgentDock({ notify }: AgentDockProps) {
             </>
           )}
 
-          {threadLoaded && typingHere && !agentQuestion ? (
+          {showFallbackTyping ? (
             <div className="w1-typing" role="status" aria-label={`${meta.name} 正在处理`}>
               <span className="w1-av">{meta.badge}</span>
               <span className="w1-typing-dots">

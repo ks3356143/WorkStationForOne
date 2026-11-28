@@ -6,6 +6,7 @@ import { useFocus } from '../lib/use-focus'
 import { useNow } from '../lib/useNow'
 import { useWorkstation } from '../store/useWorkstation'
 import { SpotlightLayer } from './effects/SpotlightLayer'
+import { RollingNumber } from './RollingNumber'
 import { FocusStatsSheet } from './FocusStatsSheet'
 
 export function FocusCard() {
@@ -27,18 +28,19 @@ export function FocusCard() {
   return (
     <>
       <section className="w1-card w1-focuscard" data-spotlight>
-        <SpotlightLayer />
+        <SpotlightLayer shift />
         <div className="w1-ct">
           <b>
             <em>//</em>今日专注
           </b>
           <div className="w1-ctmeta">
             <span>
-              {summary.todayMinutes} 分钟 · {summary.todayCycles} 轮
+              <RollingNumber value={summary.todayMinutes} /> 分钟 ·{' '}
+              <RollingNumber value={summary.todayCycles} /> 轮
             </span>
             <button
               ref={statsButtonRef}
-              className="w1-hmanage"
+              className="w1-hmanage w1-inset-press"
               type="button"
               aria-label="专注统计"
               onClick={() => setStatsOpen(true)}
@@ -50,7 +52,9 @@ export function FocusCard() {
 
         <div className="w1-focusbody">
           <div className="w1-focusstat">
-            <b>{summary.todayMinutes}</b>
+            <b>
+              <RollingNumber value={summary.todayMinutes} />
+            </b>
             <span>分钟 · 今天</span>
           </div>
           <div className="w1-focusweek" role="img" aria-label="近 7 天专注分钟趋势">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { addDaysKey } from '../../../../shared/date-key'
 import type { TaskPatch } from '../../../../shared/ipc'
 import type { Task } from '../../types'
@@ -17,6 +17,7 @@ import { taskToAgentPrompt } from '../../lib/agent-handoff'
 import { ComboSelect } from '../fields/ComboSelect'
 import { DatePicker } from '../fields/DatePicker'
 import { TimePicker } from '../fields/TimePicker'
+import { SpringAccordion } from '../motion/SpringAccordion'
 
 const ESTIMATES = [0, 15, 30, 60, 90, 120] as const
 
@@ -82,6 +83,15 @@ export function TaskEditor({
   const [repeatWeekday, setRepeatWeekday] = useState(initialRepeat?.weekday ?? 1)
   const [confirming, setConfirming] = useState(false)
   const [actualMinutes, setActualMinutes] = useState<number | null>(null)
+  const [pivotingSubtask, setPivotingSubtask] = useState<string | null>(null)
+  const subtaskPivotTimer = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (subtaskPivotTimer.current) window.clearTimeout(subtaskPivotTimer.current)
+    },
+    []
+  )
 
   useEffect(() => {
     let alive = true
@@ -143,6 +153,15 @@ export function TaskEditor({
   const setClock = (value: string) => {
     setTime(value)
     if (value && !dueDate) setDueDate(today)
+  }
+
+  const toggleSubtask = (child: Task) => {
+    if (!child.done) {
+      setPivotingSubtask(child.id)
+      if (subtaskPivotTimer.current) window.clearTimeout(subtaskPivotTimer.current)
+      subtaskPivotTimer.current = window.setTimeout(() => setPivotingSubtask(null), 440)
+    }
+    onToggleSubtask(child.id)
   }
 
   return (
@@ -281,62 +300,77 @@ export function TaskEditor({
                 type="button"
                 className={`w1-todopriopt${repeatKind === option.kind ? ' on' : ''}`}
                 aria-pressed={repeatKind === option.kind}
+                aria-controls={
+                  option.kind === 'every' || option.kind === 'monthlyNth'
+                    ? 'task-repeat-params'
+                    : undefined
+                }
+                aria-expanded={
+                  option.kind === 'every' || option.kind === 'monthlyNth'
+                    ? repeatKind === option.kind
+                    : undefined
+                }
                 onClick={() => setRepeatKind(option.kind)}
               >
                 {option.label}
               </button>
             ))}
           </div>
-          {repeatKind === 'every' ? (
-            <div className="w1-todorepeatparams">
-              <span>每</span>
-              <input
-                className="w1-todorepeatnum"
-                type="number"
-                min={EVERY_MIN}
-                max={EVERY_MAX}
-                value={repeatEvery}
-                aria-label="重复间隔天数"
-                onChange={(event) => {
-                  const next = Number(event.target.value)
-                  if (Number.isFinite(next)) {
-                    setRepeatEvery(Math.min(EVERY_MAX, Math.max(EVERY_MIN, Math.trunc(next))))
-                  }
-                }}
-              />
-              <span>天重复一次</span>
-            </div>
-          ) : null}
-          {repeatKind === 'monthlyNth' ? (
-            <>
-              <div className="w1-todoprirow" role="group" aria-label="每月第几个">
-                {[1, 2, 3, 4].map((nth) => (
-                  <button
-                    key={nth}
-                    type="button"
-                    className={`w1-todopriopt${repeatNth === nth ? ' on' : ''}`}
-                    aria-pressed={repeatNth === nth}
-                    onClick={() => setRepeatNth(nth)}
-                  >
-                    第 {nth} 个
-                  </button>
-                ))}
+          <SpringAccordion
+            open={repeatKind === 'every' || repeatKind === 'monthlyNth'}
+            id="task-repeat-params"
+          >
+            {repeatKind === 'every' ? (
+              <div className="w1-todorepeatparams">
+                <span>每</span>
+                <input
+                  className="w1-todorepeatnum"
+                  type="number"
+                  min={EVERY_MIN}
+                  max={EVERY_MAX}
+                  value={repeatEvery}
+                  aria-label="重复间隔天数"
+                  onChange={(event) => {
+                    const next = Number(event.target.value)
+                    if (Number.isFinite(next)) {
+                      setRepeatEvery(Math.min(EVERY_MAX, Math.max(EVERY_MIN, Math.trunc(next))))
+                    }
+                  }}
+                />
+                <span>天重复一次</span>
               </div>
-              <div className="w1-todoprirow" role="group" aria-label="星期几">
-                {WEEKDAY_NAMES.map((name, index) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className={`w1-todopriopt${repeatWeekday === index ? ' on' : ''}`}
-                    aria-pressed={repeatWeekday === index}
-                    onClick={() => setRepeatWeekday(index)}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : null}
+            ) : null}
+            {repeatKind === 'monthlyNth' ? (
+              <>
+                <div className="w1-todoprirow" role="group" aria-label="每月第几个">
+                  {[1, 2, 3, 4].map((nth) => (
+                    <button
+                      key={nth}
+                      type="button"
+                      className={`w1-todopriopt${repeatNth === nth ? ' on' : ''}`}
+                      aria-pressed={repeatNth === nth}
+                      onClick={() => setRepeatNth(nth)}
+                    >
+                      第 {nth} 个
+                    </button>
+                  ))}
+                </div>
+                <div className="w1-todoprirow" role="group" aria-label="星期几">
+                  {WEEKDAY_NAMES.map((name, index) => (
+                    <button
+                      key={name}
+                      type="button"
+                      className={`w1-todopriopt${repeatWeekday === index ? ' on' : ''}`}
+                      aria-pressed={repeatWeekday === index}
+                      onClick={() => setRepeatWeekday(index)}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </SpringAccordion>
           {repeatValue ? (
             <p className="w1-todorepeatnext">
               下次：{repeatNext}
@@ -393,15 +427,17 @@ export function TaskEditor({
           <div className="w1-todosubrow" key={child.id}>
             <button
               type="button"
-              className={`w1-todocb small${child.done ? ' on' : ''}`}
+              className={`w1-todocb small${child.done ? ' on' : ''}${
+                child.done && pivotingSubtask === child.id ? ' pivot' : ''
+              }`}
               role="checkbox"
               aria-checked={child.done}
               aria-label={`${child.title} · ${child.done ? '标记未完成' : '完成'}`}
-              onClick={() => onToggleSubtask(child.id)}
+              onClick={() => toggleSubtask(child)}
             >
-              {child.done ? '✓' : ''}
+              {child.done ? <span aria-hidden="true">✓</span> : null}
             </button>
-            <span className={child.done ? 'done' : ''}>{child.title}</span>
+            <span className={`w1-todosubtext${child.done ? ' done' : ''}`}>{child.title}</span>
           </div>
         ))}
         <div className="w1-todosubadd">

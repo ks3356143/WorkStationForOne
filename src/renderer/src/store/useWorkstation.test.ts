@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dateKey } from '../../../shared/date-key'
 import { createInitialData } from '../data/mock'
 import { ERROR_DETAIL_SEPARATOR } from '../lib/errors'
@@ -16,6 +16,10 @@ beforeEach(() => {
   bindTaskPersistence(null)
   bindReminderPersistence(null)
   bindAgentPersistence(null)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 describe('任务', () => {
@@ -982,6 +986,117 @@ describe('周边状态', () => {
     expect(useWorkstation.getState().theme).toBe('dark')
   })
 
+  it('快速连点两次时基于最新状态反转，跳过首次回调也保留第二次主题', async () => {
+    const stored = new Map<string, string>()
+    const setTheme = vi.fn(() => Promise.resolve())
+    const root = {
+      dataset: { theme: 'dark' },
+      style: { setProperty: vi.fn(), removeProperty: vi.fn() },
+      classList: { add: vi.fn(), remove: vi.fn() }
+    }
+    const transitions: Array<{
+      update: () => void
+      finished: Promise<void>
+      finish: () => void
+    }> = []
+    const startViewTransition = vi.fn((update: () => void) => {
+      let finish!: () => void
+      const finished = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      transitions.push({ update, finished, finish })
+      return { ready: Promise.resolve(), finished }
+    })
+    vi.stubGlobal('window', {
+      innerWidth: 800,
+      innerHeight: 600,
+      matchMedia: vi.fn(() => ({ matches: false })),
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value)
+      },
+      ws: { app: { setTheme } }
+    })
+    vi.stubGlobal('document', {
+      documentElement: root,
+      querySelector: vi.fn(() => null),
+      startViewTransition
+    })
+
+    useWorkstation.getState().toggleTheme({ x: 10, y: 20 })
+    useWorkstation.getState().toggleTheme({ x: 30, y: 40 })
+
+    expect(useWorkstation.getState().theme).toBe('dark')
+    expect(transitions).toHaveLength(2)
+    expect(stored.has('workstation.theme')).toBe(false)
+
+    transitions[1].update()
+
+    expect(useWorkstation.getState().theme).toBe('dark')
+    expect(root.dataset.theme).toBe('dark')
+    expect(stored.get('workstation.theme')).toBe('dark')
+    expect(setTheme).toHaveBeenLastCalledWith('dark')
+
+    transitions[0].finish()
+    transitions[1].finish()
+    await Promise.all(transitions.map((transition) => transition.finished))
+  })
+
+  it('立即更新 store，在圆形揭示回调内持久化主题并同步窗口', async () => {
+    const stored = new Map<string, string>()
+    const setTheme = vi.fn(() => Promise.resolve())
+    const root = {
+      dataset: {} as Record<string, string>,
+      style: { setProperty: vi.fn(), removeProperty: vi.fn() },
+      classList: { add: vi.fn(), remove: vi.fn() }
+    }
+    let captureUpdate: (() => void) | undefined
+    let finishTransition: (() => void) | undefined
+    const finished = new Promise<void>((resolve) => {
+      finishTransition = resolve
+    })
+    const startViewTransition = vi.fn((update: () => void) => {
+      captureUpdate = update
+      return { ready: Promise.resolve(), finished }
+    })
+    vi.stubGlobal('window', {
+      innerWidth: 800,
+      innerHeight: 600,
+      matchMedia: vi.fn(() => ({ matches: false })),
+      localStorage: {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => stored.set(key, value)
+      },
+      ws: { app: { setTheme } }
+    })
+    vi.stubGlobal('document', {
+      documentElement: root,
+      querySelector: vi.fn(() => null),
+      startViewTransition
+    })
+
+    useWorkstation.getState().toggleTheme({ x: 120, y: 80 })
+
+    expect(useWorkstation.getState().theme).toBe('light')
+    expect(root.classList.add).toHaveBeenCalledWith('theme-revealing')
+    expect(root.style.setProperty).toHaveBeenCalledWith('--theme-reveal-x', '120px')
+    expect(root.style.setProperty).toHaveBeenCalledWith('--theme-reveal-y', '80px')
+    expect(stored.has('workstation.theme')).toBe(false)
+    expect(setTheme).not.toHaveBeenCalled()
+
+    captureUpdate?.()
+
+    expect(useWorkstation.getState().theme).toBe('light')
+    expect(stored.get('workstation.theme')).toBe('light')
+    expect(setTheme).toHaveBeenCalledWith('light')
+
+    finishTransition?.()
+    await finished
+    await vi.waitFor(() => {
+      expect(root.classList.remove).toHaveBeenCalledWith('theme-revealing')
+    })
+  })
+
   it('新增笔记并置顶', () => {
     const before = useWorkstation.getState().notes.length
     useWorkstation.getState().addNote('把权限队列做成全局的')
@@ -991,11 +1106,83 @@ describe('周边状态', () => {
     expect(state.quickNoteOpen).toBe(false)
   })
 
-  it('打开与关闭专注', () => {
+  it('专注层可收起、回报剩余时间、重新打开并彻底关闭', () => {
+    expect(createInitialData()).toMatchObject({
+      focusOverlayOpen: false,
+      focusRemaining: null
+    })
     useWorkstation.getState().startFocus('复习 · 12 张卡', 18)
-    expect(useWorkstation.getState().focus).toEqual({ label: '复习 · 12 张卡', minutes: 18 })
+    expect(useWorkstation.getState()).toMatchObject({
+      focus: { label: '复习 · 12 张卡', minutes: 18 },
+      focusOverlayOpen: true,
+      focusRemaining: 1080
+    })
+
+    useWorkstation.getState().minimizeFocus()
+    expect(useWorkstation.getState()).toMatchObject({
+      focusOverlayOpen: false,
+      focusRemaining: 1080
+    })
+    useWorkstation.getState().setFocusRemaining(42)
+    useWorkstation.getState().openFocusOverlay()
+    expect(useWorkstation.getState()).toMatchObject({
+      focusOverlayOpen: true,
+      focusRemaining: 42
+    })
+
     useWorkstation.getState().closeFocus()
-    expect(useWorkstation.getState().focus).toBeNull()
+    expect(useWorkstation.getState()).toMatchObject({
+      focus: null,
+      focusOverlayOpen: false,
+      focusRemaining: null
+    })
+  })
+
+  it('同名专注第二次开始生成新 id，并重开层与重置剩余时间', () => {
+    const randomUUID = vi.fn().mockReturnValueOnce('focus-1').mockReturnValueOnce('focus-2')
+    vi.stubGlobal('crypto', { randomUUID })
+
+    useWorkstation.getState().startFocus('同名专注', 18)
+    const firstId = useWorkstation.getState().focus?.id
+    useWorkstation.getState().minimizeFocus()
+    useWorkstation.getState().setFocusRemaining(7)
+    useWorkstation.getState().startFocus('同名专注', 18)
+
+    expect(randomUUID).toHaveBeenCalledTimes(2)
+    expect(useWorkstation.getState()).toMatchObject({
+      focus: { id: 'focus-2', label: '同名专注', minutes: 18 },
+      focusOverlayOpen: true,
+      focusRemaining: 1080
+    })
+    expect(useWorkstation.getState().focus?.id).not.toBe(firstId)
+  })
+
+  it('番茄钟启动时显示专注层并初始化 25 分钟', () => {
+    useWorkstation.getState().startPomodoro('深度工作', 't1')
+    expect(useWorkstation.getState()).toMatchObject({
+      focus: { label: '深度工作', minutes: 25, mode: 'pomodoro', taskId: 't1' },
+      focusOverlayOpen: true,
+      focusRemaining: 1500
+    })
+  })
+
+  it('同名番茄钟第二次开始也生成新 id，并重置计时状态', () => {
+    const randomUUID = vi.fn().mockReturnValueOnce('pomo-1').mockReturnValueOnce('pomo-2')
+    vi.stubGlobal('crypto', { randomUUID })
+
+    useWorkstation.getState().startPomodoro('同名番茄钟', 't1')
+    const firstId = useWorkstation.getState().focus?.id
+    useWorkstation.getState().minimizeFocus()
+    useWorkstation.getState().setFocusRemaining(9)
+    useWorkstation.getState().startPomodoro('同名番茄钟', 't2')
+
+    expect(randomUUID).toHaveBeenCalledTimes(2)
+    expect(useWorkstation.getState()).toMatchObject({
+      focus: { id: 'pomo-2', label: '同名番茄钟', minutes: 25, mode: 'pomodoro', taskId: 't2' },
+      focusOverlayOpen: true,
+      focusRemaining: 1500
+    })
+    expect(useWorkstation.getState().focus?.id).not.toBe(firstId)
   })
 })
 
@@ -1008,6 +1195,32 @@ describe('删除与撤销', () => {
     const after = useWorkstation.getState()
     expect(after.tasks.some((task) => task.id === target.id)).toBe(false)
     expect(after.lastRemovedTask).toMatchObject({ index: 2, task: { id: target.id } })
+  })
+
+  it('restoreTask 按各通知捕获的任务与原位置独立恢复', () => {
+    const restore = vi.fn().mockResolvedValue(undefined)
+    bindTaskPersistence({
+      setDone: vi.fn().mockResolvedValue(undefined),
+      applySchedule: vi.fn().mockResolvedValue(undefined),
+      create: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn(),
+      restore,
+      renameList: vi.fn()
+    })
+    const before = useWorkstation.getState().tasks
+    const first = before[1]
+    const second = before[3]
+    useWorkstation.getState().removeTask(first.id)
+    useWorkstation.getState().removeTask(second.id)
+
+    useWorkstation.getState().restoreTask(second, 2)
+    useWorkstation.getState().restoreTask(first, 1)
+
+    expect(useWorkstation.getState().tasks.map((task) => task.id)).toEqual(
+      before.map((task) => task.id)
+    )
+    expect(restore.mock.calls).toEqual([[second.id], [first.id]])
   })
 
   it('撤销后原位放回并调用持久化 restore', () => {

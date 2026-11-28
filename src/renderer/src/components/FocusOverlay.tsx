@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { m } from 'motion/react'
 import confetti from 'canvas-confetti'
 import { isChimeEnabled, playChime } from '../lib/chime'
+import { formatCountdown } from '../lib/focus-time'
 import { browserStorage } from '../lib/theme'
 import { startAmbientAudio, type AmbientKind } from '../lib/ambient-audio'
 import { DURATION, EASE_OUT } from '../lib/motion'
+import { RollingNumber } from './RollingNumber'
 import {
   nextPhase,
   phaseLabel,
@@ -21,13 +23,10 @@ const fireConfetti = confetti.create(undefined, { useWorker: false, resize: true
 
 interface FocusOverlayProps {
   focus: FocusSession
+  visible: boolean
+  onMinimize: () => void
+  onRemainingChange: (remaining: number) => void
   onClose: () => void
-}
-
-function formatCountdown(totalSeconds: number): string {
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
 }
 
 /** 自动化快进缝：设置 __WS_FOCUS_FAST__ 后每段按该秒数倒计时；落库仍记真实分钟数。 */
@@ -37,7 +36,13 @@ function durationSeconds(minutes: number): number {
   return minutes * 60
 }
 
-export function FocusOverlay({ focus, onClose }: FocusOverlayProps) {
+export function FocusOverlay({
+  focus,
+  visible,
+  onMinimize,
+  onRemainingChange,
+  onClose
+}: FocusOverlayProps) {
   const isPomodoro = focus.mode === 'pomodoro'
   const config = useMemo<PomodoroConfig>(() => readPomodoroConfig(browserStorage()), [])
   const [pomo, setPomo] = useState<PomodoroState>({ phase: 'focus', completedFocus: 0 })
@@ -99,6 +104,7 @@ export function FocusOverlay({ focus, onClose }: FocusOverlayProps) {
   advanceRef.current = advancePhase
 
   useEffect(() => {
+    if (!visible) return
     const root = boxRef.current
     restoreRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -107,7 +113,11 @@ export function FocusOverlay({ focus, onClose }: FocusOverlayProps) {
       const active = document.activeElement
       if (!active || active === document.body || root?.contains(active)) restoreRef.current?.focus()
     }
-  }, [])
+  }, [visible])
+
+  useEffect(() => {
+    onRemainingChange(remaining)
+  }, [remaining, onRemainingChange])
 
   useEffect(() => {
     if (paused || done) return
@@ -157,7 +167,10 @@ export function FocusOverlay({ focus, onClose }: FocusOverlayProps) {
     <m.div
       className="w1-focus"
       role="dialog"
-      aria-modal="true"
+      aria-modal={visible ? true : undefined}
+      aria-hidden={!visible || undefined}
+      inert={!visible}
+      style={{ display: visible ? undefined : 'none' }}
       aria-label="专注模式"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -215,18 +228,25 @@ export function FocusOverlay({ focus, onClose }: FocusOverlayProps) {
           <span>{status}</span>
         </div>
         <div className="w1-focus-label">{focus.label}</div>
-        <div className={`w1-focus-time${done ? ' done' : ''}`}>{formatCountdown(remaining)}</div>
+        <div className={`w1-focus-time${done ? ' done' : ''}`}>
+          <RollingNumber value={remaining} format={formatCountdown} />
+        </div>
         <div className="w1-focus-track">
           <i style={{ transform: `scaleX(${progress})` }} />
         </div>
         <div className="w1-focus-meta">
           <span>单任务 · 本地 · 不发送上下文</span>
           <span>
-            {isPomodoro
-              ? `已完成 ${pomo.completedFocus} 轮 · ${phaseLabel(pomo.phase)} ${phaseRealMinutes} 分钟`
-              : done
-                ? '本轮完成 · 做得很棒～'
-                : `${focus.minutes} 分钟`}
+            {isPomodoro ? (
+              <>
+                已完成 <RollingNumber value={pomo.completedFocus} /> 轮 · {phaseLabel(pomo.phase)}{' '}
+                <RollingNumber value={phaseRealMinutes} /> 分钟
+              </>
+            ) : done ? (
+              '本轮完成 · 做得很棒～'
+            ) : (
+              `${focus.minutes} 分钟`
+            )}
           </span>
         </div>
         <div className="w1-focus-acts">
@@ -238,6 +258,9 @@ export function FocusOverlay({ focus, onClose }: FocusOverlayProps) {
             title="本地合成环境音，不联网"
           >
             {sound === 'off' ? '环境音 关' : sound === 'white' ? '白噪音' : '雨声'}
+          </button>
+          <button className="w1-pb" type="button" onClick={onMinimize}>
+            收起
           </button>
           <button
             ref={pauseRef}

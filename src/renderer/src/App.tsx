@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import {
   AnimatePresence,
   LazyMotion,
@@ -15,12 +15,13 @@ import { ReminderSheet } from './components/ReminderSheet'
 import { ShortcutSheet } from './components/ShortcutSheet'
 import { StatePlaceholder } from './components/StatePlaceholder'
 import { StatusBar } from './components/StatusBar'
+import { ToastStack } from './components/ToastStack'
 import { TodayDashboard } from './components/TodayDashboard'
 import { TopBar } from './components/TopBar'
 import { ViewErrorBoundary } from './components/ViewErrorBoundary'
 import { WorkspaceNav } from './components/WorkspaceNav'
 import { useWorkstation } from './store/useWorkstation'
-import { DURATION, EASE_OUT } from './lib/motion'
+import { pushToast, removeToast, type ToastEntry } from './lib/toast-stack'
 import { hydrateReminderMutes, hydrateTasks, refreshTasks } from './lib/persistence'
 import { hydrateAgent } from './lib/agent-persistence'
 import { hydrateNotes } from './lib/notes-persistence'
@@ -29,6 +30,7 @@ import { hydrateLearning } from './lib/learning-persistence'
 import { isTypingTarget } from './lib/shortcuts'
 import { installPointerEffects } from './lib/pointer-effects'
 import { installFallbackCacheInvalidation } from './lib/fallback-cache'
+import { EASE_OUT, motionDisabled } from './lib/motion'
 import { applyAccent, readStoredAccent } from './lib/accent'
 import { browserStorage } from './lib/theme'
 import { AmbientEffects } from './components/effects/AmbientEffects'
@@ -86,6 +88,9 @@ export default function App() {
   const motionOn = useWorkstation((state) => state.motionOn)
   const activeView = useWorkstation((state) => state.activeView)
   const focus = useWorkstation((state) => state.focus)
+  const focusOverlayOpen = useWorkstation((state) => state.focusOverlayOpen)
+  const minimizeFocus = useWorkstation((state) => state.minimizeFocus)
+  const setFocusRemaining = useWorkstation((state) => state.setFocusRemaining)
   const quickNoteOpen = useWorkstation((state) => state.quickNoteOpen)
   const openQuickNote = useWorkstation((state) => state.openQuickNote)
   const closeQuickNote = useWorkstation((state) => state.closeQuickNote)
@@ -103,16 +108,11 @@ export default function App() {
   const shortcutsTriggerRef = useRef<HTMLElement | null>(null)
   const fleetTriggerRef = useRef<HTMLElement | null>(null)
   const remindersTriggerRef = useRef<HTMLElement | null>(null)
-  const [notice, setNotice] = useState<{
-    id: number
-    text: string
-    action?: { label: string; run: () => void }
-    duration: number
-  } | null>(null)
-  const noticeTimer = useRef<number | null>(null)
+  const [notices, setNotices] = useState<ToastEntry[]>([])
   const noticeSeq = useRef(0)
   const paletteTriggerRef = useRef<HTMLElement | null>(null)
   const reducedMotion = useReducedMotion()
+  const viewMotionDisabled = !motionOn || reducedMotion === true || motionDisabled()
 
   useAgentRun()
 
@@ -125,11 +125,23 @@ export default function App() {
   const notify = useCallback(
     (text: string, action?: { label: string; run: () => void }, duration = 2400) => {
       noticeSeq.current += 1
-      setNotice({ id: noticeSeq.current, text, action, duration })
-      if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
-      noticeTimer.current = window.setTimeout(() => setNotice(null), duration)
+      const entry: ToastEntry = { id: noticeSeq.current, text, action, duration }
+      setNotices((current) => pushToast(current, entry))
     },
     []
+  )
+
+  const dismissToast = useCallback((id: number) => {
+    setNotices((current) => removeToast(current, id))
+  }, [])
+
+  const runToastAction = useCallback(
+    (id: number) => {
+      const entry = notices.find((item) => item.id === id)
+      entry?.action?.run()
+      setNotices((current) => removeToast(current, id))
+    },
+    [notices]
   )
 
   const persistenceError = useWorkstation((state) => state.persistenceError)
@@ -172,19 +184,13 @@ export default function App() {
     return () => unsubscribe?.()
   }, [])
 
-  useEffect(() => {
-    return () => {
-      if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
-    }
-  }, [])
-
   const openPalette = useCallback(() => {
-    if (focus || quickNoteOpen || commandOpen) return
+    if (focusOverlayOpen || quickNoteOpen || commandOpen) return
     paletteTriggerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     setPaletteSeq((seq) => seq + 1)
     setCommandOpen(true)
-  }, [commandOpen, focus, quickNoteOpen])
+  }, [commandOpen, focusOverlayOpen, quickNoteOpen])
 
   const closePalette = useCallback(() => {
     setCommandOpen(false)
@@ -228,14 +234,14 @@ export default function App() {
       const mod = event.ctrlKey || event.metaKey
       if (mod && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        if (focus || quickNoteOpen) return
+        if (focusOverlayOpen || quickNoteOpen) return
         if (commandOpen) closePalette()
         else openPalette()
         return
       }
       if (mod && event.key.toLowerCase() === 'n') {
         event.preventDefault()
-        if (!focus && !commandOpen && !quickNoteOpen) {
+        if (!focusOverlayOpen && !commandOpen && !quickNoteOpen) {
           if (event.shiftKey) composeTask()
           else openQuickNote()
         }
@@ -244,7 +250,7 @@ export default function App() {
       if (event.key === '?' && !mod && !event.altKey) {
         // 输入框里的问号是正文，不能抢走
         if (isTypingTarget(event.target)) return
-        if (commandOpen || quickNoteOpen || focus) return
+        if (commandOpen || quickNoteOpen || focusOverlayOpen) return
         if (shortcutsOpen) return
         event.preventDefault()
         shortcutsTriggerRef.current =
@@ -260,7 +266,7 @@ export default function App() {
         else if (shortcutsOpen) setShortcutsOpen(false)
         else if (commandOpen) closePalette()
         else if (quickNoteOpen) closeQuickNote()
-        else if (focus) closeFocus()
+        else if (focusOverlayOpen) closeFocus()
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -275,7 +281,7 @@ export default function App() {
     commandOpen,
     composeTask,
     fleetOpen,
-    focus,
+    focusOverlayOpen,
     openPalette,
     openQuickNote,
     quickNoteOpen,
@@ -303,7 +309,13 @@ export default function App() {
               onOpenFleet={openFleet}
             />
             <main className="w1-stage">
-              <div key={activeView} className="w1-view">
+              <m.div
+                key={activeView}
+                className="w1-view"
+                initial={{ opacity: viewMotionDisabled ? 1 : 0, y: viewMotionDisabled ? 0 : 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: viewMotionDisabled ? 0 : 0.14, ease: EASE_OUT }}
+              >
                 <ViewErrorBoundary
                   scope={VIEW_SCOPE[activeView] ?? activeView}
                   resetKey={activeView}
@@ -331,7 +343,7 @@ export default function App() {
                     </Suspense>
                   ) : null}
                 </ViewErrorBoundary>
-              </div>
+              </m.div>
             </main>
           </div>
           <StatusBar
@@ -346,7 +358,16 @@ export default function App() {
           </AnimatePresence>
 
           <AnimatePresence>
-            {focus ? <FocusOverlay key={focus.label} focus={focus} onClose={closeFocus} /> : null}
+            {focus ? (
+              <FocusOverlay
+                key={focus.id}
+                focus={focus}
+                visible={focusOverlayOpen}
+                onMinimize={minimizeFocus}
+                onRemainingChange={setFocusRemaining}
+                onClose={closeFocus}
+              />
+            ) : null}
           </AnimatePresence>
 
           <AnimatePresence>{quickNoteOpen ? <QuickNoteModal /> : null}</AnimatePresence>
@@ -418,40 +439,12 @@ export default function App() {
             ) : null}
           </AnimatePresence>
 
-          <AnimatePresence>
-            {notice ? (
-              <m.div
-                className="w1-toast"
-                role="status"
-                initial={{ opacity: 0, transform: 'translateY(8px)' }}
-                animate={{ opacity: 1, transform: 'translateY(0px)' }}
-                exit={{ opacity: 0, transform: 'translateY(6px)' }}
-                transition={{ duration: DURATION.toast, ease: EASE_OUT }}
-              >
-                <i />
-                {notice.text}
-                {notice.action ? (
-                  <button
-                    className="w1-toastact"
-                    type="button"
-                    onClick={() => {
-                      notice.action?.run()
-                      setNotice(null)
-                      if (noticeTimer.current) window.clearTimeout(noticeTimer.current)
-                    }}
-                  >
-                    {notice.action.label}
-                  </button>
-                ) : null}
-                <span
-                  className="w1-toastbar"
-                  key={notice.id}
-                  style={{ '--toast-life': `${notice.duration}ms` } as CSSProperties}
-                  aria-hidden="true"
-                />
-              </m.div>
-            ) : null}
-          </AnimatePresence>
+          <ToastStack
+            items={notices}
+            motionOff={!motionOn}
+            onDismiss={dismissToast}
+            onAction={runToastAction}
+          />
         </div>
       </LazyMotion>
     </MotionConfig>

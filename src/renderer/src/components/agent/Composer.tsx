@@ -6,9 +6,11 @@ import {
   type ClipboardEvent,
   type KeyboardEvent
 } from 'react'
+import { AnimatePresence, m } from 'motion/react'
 import { MAX_CONTEXT_FILES } from '../../../../shared/agent-context'
 import type { AgentImageRef, PromptTemplateRecord, WorkspaceEntry } from '../../../../shared/ipc'
 import { AGENT_META } from '../../lib/agent'
+import { DURATION, EASE_OUT, directionContentVariants, motionDisabled } from '../../lib/motion'
 import {
   filterWorkspaceFiles,
   matchMention,
@@ -19,6 +21,7 @@ import { applyTemplate, filterTemplates, matchSlash, type SlashMatch } from '../
 import type { AgentId } from '../../types'
 import { Popover } from '../fields/Popover'
 import { SendIcon } from '../Glyphs'
+import { MorphActionButton } from '../motion/MorphActionButton'
 import { AgentImageThumb } from './AgentImageThumb'
 
 interface ComposerProps {
@@ -88,6 +91,9 @@ export function Composer({
   const inputRef = useRef<HTMLInputElement | null>(null)
   const meta = AGENT_META[agent]
   const missingWorkspace = !workspace
+  const reduceMotion = motionDisabled()
+  const chipVariants = directionContentVariants(1, 8)
+  const chipContainerVariants = directionContentVariants(0, 8)
 
   // 「交给 Agent」只预填输入栏，不自动发送；草稿留在 store 里直到用户编辑或发送，
   // 这样只选工作区导致 Composer 重挂载时提示词还能重新填回来。
@@ -306,41 +312,72 @@ export function Composer({
           {planMode ? '切到执行' : '计划模式'}
         </button>
       </div>
-      {attachments.length > 0 || images.length > 0 || attachError ? (
-        <div className="w1-ctxchips">
-          {attachments.map((path) => (
-            <span className="w1-ctxchip" key={path}>
-              <span className="w1-ctxchip-path">@{path}</span>
-              <button
-                className="w1-ctxchip-x"
-                type="button"
-                aria-label={`移除附件 ${path}`}
-                onClick={() => detach(path)}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {images.map((image) => (
-            <span className="w1-imgchip" key={image.id} title={image.name}>
-              <AgentImageThumb image={image} className="w1-imgthumb" />
-              <span>{image.name}</span>
-              <button
-                className="w1-ctxchip-x"
-                type="button"
-                aria-label={`移除图片 ${image.name}`}
-                onClick={() => {
-                  setImages((list) => list.filter((item) => item.id !== image.id))
-                  void bridge?.discardImage(image)
-                }}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-          {attachError ? <span className="w1-ctxerr">{attachError}</span> : null}
-        </div>
-      ) : null}
+      <AnimatePresence initial={false}>
+        {attachments.length > 0 || images.length > 0 || attachError ? (
+          <m.div
+            key="chips"
+            className="w1-ctxchips"
+            variants={chipContainerVariants}
+            initial={reduceMotion ? false : 'initial'}
+            animate="animate"
+            exit={reduceMotion ? undefined : 'exit'}
+            transition={{ duration: DURATION.reveal, ease: EASE_OUT }}
+          >
+            <AnimatePresence initial={false}>
+              {attachments.map((path) => (
+                <m.span
+                  className="w1-ctxchip"
+                  key={path}
+                  layout={reduceMotion ? false : 'position'}
+                  variants={chipVariants}
+                  initial={reduceMotion ? false : 'initial'}
+                  animate="animate"
+                  exit={reduceMotion ? undefined : 'exit'}
+                  transition={{ duration: DURATION.fast, ease: EASE_OUT }}
+                >
+                  <span className="w1-ctxchip-path">@{path}</span>
+                  <button
+                    className="w1-ctxchip-x"
+                    type="button"
+                    aria-label={`移除附件 ${path}`}
+                    onClick={() => detach(path)}
+                  >
+                    ×
+                  </button>
+                </m.span>
+              ))}
+              {images.map((image) => (
+                <m.span
+                  className="w1-imgchip"
+                  key={image.id}
+                  title={image.name}
+                  layout={reduceMotion ? false : 'position'}
+                  variants={chipVariants}
+                  initial={reduceMotion ? false : 'initial'}
+                  animate="animate"
+                  exit={reduceMotion ? undefined : 'exit'}
+                  transition={{ duration: DURATION.fast, ease: EASE_OUT }}
+                >
+                  <AgentImageThumb image={image} className="w1-imgthumb" />
+                  <span>{image.name}</span>
+                  <button
+                    className="w1-ctxchip-x"
+                    type="button"
+                    aria-label={`移除图片 ${image.name}`}
+                    onClick={() => {
+                      setImages((list) => list.filter((item) => item.id !== image.id))
+                      void bridge?.discardImage(image)
+                    }}
+                  >
+                    ×
+                  </button>
+                </m.span>
+              ))}
+            </AnimatePresence>
+            {attachError ? <span className="w1-ctxerr">{attachError}</span> : null}
+          </m.div>
+        ) : null}
+      </AnimatePresence>
       <div className="w1-input">
         <span className="w1-iprompt">&gt;</span>
         <input
@@ -419,27 +456,28 @@ export function Composer({
           <span className="w1-ickey">
             <kbd>@</kbd>引用文件 · <kbd>Enter</kbd>发送
           </span>
-          {typing ? (
-            <button
-              className="w1-stop"
-              type="button"
-              aria-label="停止当前回复"
-              title={queued ? '停止当前回合；排队的提示词会继续发送' : '停止当前回合'}
-              disabled={!runId || stopping}
-              onClick={onStop}
-            >
-              {stopping ? '停止中' : '停止'}
-            </button>
-          ) : null}
-          <button
-            className="w1-send"
-            type="button"
-            aria-label="发送"
-            disabled={!draft.trim() || typing || blocked}
-            onClick={submit}
-          >
-            <SendIcon width={12} height={12} />
-          </button>
+          <MorphActionButton
+            className={typing ? 'w1-stop' : 'w1-send'}
+            state={typing ? (stopping ? 'stopping' : 'stop') : 'send'}
+            states={{
+              send: { label: '发送', icon: <SendIcon width={12} height={12} /> },
+              stop: { label: '停止', tone: 'danger' },
+              stopping: { label: '停止中', disabled: true }
+            }}
+            layoutId="composer-action"
+            title={
+              typing
+                ? queued
+                  ? '停止当前回合；排队的提示词会继续发送'
+                  : '停止当前回合'
+                : undefined
+            }
+            disabled={typing ? !runId || stopping : !draft.trim() || blocked}
+            onAction={(state) => {
+              if (state === 'stop') onStop()
+              else if (state === 'send') submit()
+            }}
+          />
         </div>
       </div>
       <Popover

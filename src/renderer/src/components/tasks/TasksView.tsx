@@ -1,5 +1,5 @@
-import { type DragEvent as ReactDragEvent, useEffect, useRef, useState } from 'react'
-import { AnimatePresence } from 'motion/react'
+import { type DragEvent as ReactDragEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, m } from 'motion/react'
 import { addDaysKey, dateKey } from '../../../../shared/date-key'
 import type { TaskDraft, TaskPatch } from '../../../../shared/ipc'
 import type { TaskScope, TaskViewMode } from '../../types'
@@ -19,7 +19,24 @@ import { dayCapacity } from '../../lib/capacity'
 import { topThree } from '../../lib/focus'
 import { scopeDropPatch, TASK_DRAG_TYPE } from '../../lib/dnd'
 import { weekTaskDate } from '../../lib/week'
+import {
+  createSharedTransitionTracker,
+  sharedElementName,
+  taskBoardCursor,
+  type SharedTransitionTracker,
+  type TaskBoardMode,
+  type TaskBoardReturnSource,
+  withSharedElementTransition
+} from '../../lib/shared-element'
 import { withViewTransition } from '../../lib/view-transition'
+import {
+  DURATION,
+  EASE_OUT,
+  directionContentVariants,
+  directionFromIndex,
+  motionDisabled,
+  type MotionDirection
+} from '../../lib/motion'
 import { CapacityBar } from './CapacityBar'
 import { InboxTriageSheet } from './InboxTriageSheet'
 import { MonthBoard } from './MonthBoard'
@@ -46,6 +63,8 @@ const EMPTY: Record<TaskViewMode, string> = {
 }
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
+const VIEW_MODES = ['list', 'week', 'month'] as const
+type TaskDisplayMode = (typeof VIEW_MODES)[number]
 
 function groupDateLabel(key: string, today: string): string {
   const [year, month, day] = key.split('-').map(Number)
@@ -85,7 +104,7 @@ export function TasksView({ notify }: TasksViewProps) {
   const addTask = useWorkstation((state) => state.addTask)
   const updateTask = useWorkstation((state) => state.updateTask)
   const removeTask = useWorkstation((state) => state.removeTask)
-  const undoRemoveTask = useWorkstation((state) => state.undoRemoveTask)
+  const restoreTask = useWorkstation((state) => state.restoreTask)
 
   const [query, setQuery] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
@@ -94,7 +113,26 @@ export function TasksView({ notify }: TasksViewProps) {
   const [triageOpen, setTriageOpen] = useState(false)
   const triageButtonRef = useRef<HTMLButtonElement>(null)
   const [dragTarget, setDragTarget] = useState<string | null>(null)
-  const [viewMode, setViewMode] = useState<'list' | 'week' | 'month'>('list')
+  const [viewMode, setViewMode] = useState<TaskDisplayMode>('list')
+  const [sharedTaskId, setSharedTaskId] = useState<string | null>(null)
+  const boardReturnRef = useRef<TaskBoardReturnSource | null>(null)
+  const boardReturnTokenRef = useRef(0)
+  const returnNameTimerRef = useRef<number | null>(null)
+  const [returningTaskId, setReturningTaskId] = useState<string | null>(null)
+  const [returnFocusTaskId, setReturnFocusTaskId] = useState<string | null>(null)
+  const [returnNameActive, setReturnNameActive] = useState(false)
+  const sharedTaskTransitionRef = useRef<SharedTransitionTracker | null>(null)
+  sharedTaskTransitionRef.current ??= createSharedTransitionTracker()
+  const sharedTaskTransition = sharedTaskTransitionRef.current
+  const [viewDirection, setViewDirection] = useState<MotionDirection>(1)
+  const [scopeDirection, setScopeDirection] = useState<MotionDirection>(0)
+  const reduceMotion = motionDisabled()
+  useEffect(
+    () => () => {
+      if (returnNameTimerRef.current) window.clearTimeout(returnNameTimerRef.current)
+    },
+    []
+  )
   const [dayFilter, setDayFilter] = useState<string | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const renameTaskList = useWorkstation((state) => state.renameTaskList)
@@ -112,6 +150,39 @@ export function TasksView({ notify }: TasksViewProps) {
   const activeList = scope.startsWith('list:') ? scope.slice('list:'.length) : undefined
   const lists = taskLists(tasks, activeList)
   const listNames = lists.map((item) => item.name)
+  const viewModeRef = useRef(viewMode)
+  const scopeRef = useRef(scope)
+  viewModeRef.current = viewMode
+  scopeRef.current = scope
+  const scopeTargets: TaskScope[] = [
+    ...SMART_LISTS.map((item) => item.scope),
+    ...lists.map((item) => `list:${item.name}` as const)
+  ]
+  const scopeTargetsRef = useRef(scopeTargets)
+  scopeTargetsRef.current = scopeTargets
+  const changeViewMode = useCallback((next: TaskDisplayMode) => {
+    const previous = viewModeRef.current
+    if (next === previous) return
+    setViewDirection(directionFromIndex(VIEW_MODES.indexOf(previous), VIEW_MODES.indexOf(next)))
+    viewModeRef.current = next
+    setViewMode(next)
+    setDayFilter(null)
+  }, [])
+  const changeScope = useCallback(
+    (next: TaskScope) => {
+      const previous = scopeRef.current
+      if (next === previous) return
+      const targets = scopeTargetsRef.current
+      const previousIndex = targets.indexOf(previous)
+      const nextIndex = targets.indexOf(next)
+      setScopeDirection(directionFromIndex(Math.max(previousIndex, 0), Math.max(nextIndex, 0)))
+      scopeRef.current = next
+      setScope(next)
+    },
+    [setScope]
+  )
+  const viewVariants = directionContentVariants(viewDirection)
+  const scopeVariants = directionContentVariants(scopeDirection)
   const searching = query.trim().length > 0
   // 三件事模式从「全部未完成」里挑，不受当前清单限制——它要回答的是「今天先做哪三件」
   const three = topThree(tasks, today)
@@ -130,10 +201,44 @@ export function TasksView({ notify }: TasksViewProps) {
         ? '本月'
         : (activeList ?? SMART_LISTS.find((item) => item.scope === scope)?.label ?? '任务')
 
-  const openFromBoard = (taskId: string) => {
-    setViewMode('list')
-    setDayFilter(null)
-    openTask(taskId)
+  const openFromBoard = (taskId: string, source: HTMLElement) => {
+    const task = tasks.find((item) => item.id === taskId)
+    if (!task) return
+    const board = source.closest<HTMLElement>('[data-week-start],[data-month-cursor]')
+    if (!board) return
+    const mode: TaskBoardMode = board?.dataset.weekStart ? 'week' : 'month'
+    const cursor = taskBoardCursor(source, mode)
+    if (!cursor) return
+    const returnSource: TaskBoardReturnSource = {
+      taskId,
+      mode,
+      cursor
+    }
+    boardReturnRef.current = returnSource
+    boardReturnTokenRef.current += 1
+    if (returnNameTimerRef.current) {
+      window.clearTimeout(returnNameTimerRef.current)
+      returnNameTimerRef.current = null
+    }
+    setReturningTaskId(null)
+    setReturnFocusTaskId(null)
+    setReturnNameActive(false)
+    const token = sharedTaskTransition.start(taskId)
+    const transition = withSharedElementTransition(
+      source,
+      sharedElementName('task', taskId),
+      () => {
+        setSharedTaskId(taskId)
+        changeViewMode('list')
+        setDayFilter(null)
+        openTask(taskId)
+      }
+    )
+    const clearShared = () => {
+      if (sharedTaskTransition.clear(token)) setSharedTaskId(null)
+    }
+    if (transition) void transition.finished.finally(clearShared).catch(() => {})
+    else clearShared()
   }
   const scheduleFromBoard = (taskId: string, date: string, options?: { instant?: boolean }) => {
     const task = tasks.find((item) => item.id === taskId)
@@ -152,8 +257,8 @@ export function TasksView({ notify }: TasksViewProps) {
     )
   }
   const openDayFromBoard = (date: string) => {
-    setViewMode('list')
-    setScope('all')
+    changeViewMode('list')
+    changeScope('all')
     setQuery('')
     setThreeOnly(false)
     setDayFilter(date)
@@ -178,7 +283,10 @@ export function TasksView({ notify }: TasksViewProps) {
       return
     }
     const next = renameDraft.trim()
-    if (next !== renaming) renameTaskList(renaming, next)
+    if (next !== renaming) {
+      setScopeDirection(0)
+      renameTaskList(renaming, next)
+    }
     setRenaming(null)
     setRenameError(null)
   }
@@ -194,7 +302,7 @@ export function TasksView({ notify }: TasksViewProps) {
   useEffect(() => {
     if (!taskJumpId) return
     jumpBusy.current = true
-    setViewMode('list')
+    changeViewMode('list')
     setQuery('')
     setThreeOnly(false)
     setExpandedId(taskJumpId)
@@ -213,7 +321,72 @@ export function TasksView({ notify }: TasksViewProps) {
       cancelAnimationFrame(frame)
       window.clearTimeout(timer)
     }
-  }, [taskJumpId, clearTaskJump])
+  }, [taskJumpId, clearTaskJump, changeViewMode])
+
+  const returnTaskToBoard = useCallback(
+    (taskId: string, update?: () => void) => {
+      const returnSource = boardReturnRef.current
+      const returnToken = boardReturnTokenRef.current
+      const row = Array.from(document.querySelectorAll<HTMLElement>('.w1-todorowwrap')).find(
+        (item) => item.dataset.taskId === taskId
+      )
+      if (!returnSource || returnSource.taskId !== taskId) {
+        if (update) {
+          withViewTransition(() => {
+            update()
+            setExpandedId(null)
+          })
+        } else {
+          setExpandedId(null)
+        }
+        requestAnimationFrame(() => document.getElementById(`todo-row-${taskId}`)?.focus())
+        return
+      }
+      const finish = () => {
+        let attempts = 0
+        const cleanup = () => {
+          if (returnToken !== boardReturnTokenRef.current) return
+          setReturnNameActive(false)
+          setReturnFocusTaskId(null)
+          boardReturnRef.current = null
+        }
+        const focusTarget = () => {
+          const target = Array.from(
+            document.querySelectorAll<HTMLElement>('.w1-wkchip, .w1-wktask, .w1-mtask')
+          ).find((item) => item.dataset.taskId === taskId)
+          if (target) {
+            target.focus()
+            cleanup()
+            return
+          }
+          attempts += 1
+          if (attempts < 12) window.setTimeout(focusTarget, 50)
+          else cleanup()
+        }
+        focusTarget()
+      }
+      const transition = withSharedElementTransition(row, sharedElementName('task', taskId), () => {
+        setExpandedId(null)
+        setSharedTaskId(null)
+        setReturningTaskId(taskId)
+        setReturnFocusTaskId(taskId)
+        setReturnNameActive(true)
+        update?.()
+        setQuery('')
+        setThreeOnly(false)
+        changeScope('all')
+        changeViewMode(returnSource.mode)
+        setDayFilter(null)
+      })
+      if (returnNameTimerRef.current) window.clearTimeout(returnNameTimerRef.current)
+      returnNameTimerRef.current = window.setTimeout(() => {
+        if (returnToken === boardReturnTokenRef.current) setReturnNameActive(false)
+      }, 800)
+      if (transition) void transition.finished.finally(finish).catch(() => {})
+      else finish()
+    },
+    [changeScope, changeViewMode]
+  )
 
   // 详情打开后焦点可能落在行外（日期、清单栏），Esc 仍应收起。
   useEffect(() => {
@@ -223,19 +396,18 @@ export function TasksView({ notify }: TasksViewProps) {
       if (event.isComposing || event.keyCode === 229) return
       // 事件目标可能是 window/document（合成事件或失焦），不能直接调 closest
       if (event.target instanceof Element && event.target.closest('.w1-todosearch')) return
-      setExpandedId(null)
-      requestAnimationFrame(() => document.getElementById(`todo-row-${expandedId}`)?.focus())
+      returnTaskToBoard(expandedId)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [expandedId])
+  }, [expandedId, returnTaskToBoard])
 
   useEffect(() => {
     if (taskComposerRequest === lastHandledComposeRequest) return
     lastHandledComposeRequest = taskComposerRequest
     setQuery('')
-    if (scope === 'done') setScope('today')
-  }, [taskComposerRequest, scope, setScope])
+    if (scope === 'done') changeScope('today')
+  }, [taskComposerRequest, scope, changeScope])
 
   useEffect(() => {
     if (!lastAddedTaskId) return
@@ -266,10 +438,6 @@ export function TasksView({ notify }: TasksViewProps) {
     }
   }
 
-  const focusRow = (taskId: string) => {
-    requestAnimationFrame(() => document.getElementById(`todo-row-${taskId}`)?.focus())
-  }
-
   const handleAdd = (draft: TaskDraft) => {
     withViewTransition(() => addTask(draft))
     const destination =
@@ -293,7 +461,12 @@ export function TasksView({ notify }: TasksViewProps) {
       : [{ key: scope, label: '', tasks: visible }]
 
   return (
-    <section className="w1-workspace w1-todos" aria-label="任务工作区">
+    <section
+      className="w1-workspace w1-todos"
+      aria-label="任务工作区"
+      data-return-source={boardReturnRef.current?.taskId ?? ''}
+      data-return-mode={boardReturnRef.current?.mode ?? ''}
+    >
       <aside className="w1-todorail" aria-label="任务视图与清单">
         <div className="w1-todorailhead">
           <span className="w1-eyebrow">// 视图</span>
@@ -314,11 +487,20 @@ export function TasksView({ notify }: TasksViewProps) {
               aria-pressed={scope === item.scope}
               onClick={() => {
                 setQuery('')
-                setViewMode('list')
-                setScope(item.scope)
+                changeViewMode('list')
+                changeScope(item.scope)
               }}
               {...dragProps(item.scope)}
             >
+              {scope === item.scope ? (
+                <m.span
+                  className="w1-todoselect"
+                  layoutId={reduceMotion ? undefined : 'task-scope-active'}
+                  transition={
+                    reduceMotion ? { duration: 0 } : { duration: DURATION.ui, ease: EASE_OUT }
+                  }
+                />
+              ) : null}
               <span className="w1-todokey">{item.key}</span>
               <span className="w1-todolabel">{item.label}</span>
               <span className="w1-todocount">{countFor(item.scope)}</span>
@@ -375,8 +557,8 @@ export function TasksView({ notify }: TasksViewProps) {
                     aria-pressed={scope === target}
                     onClick={() => {
                       setQuery('')
-                      setViewMode('list')
-                      setScope(target)
+                      changeViewMode('list')
+                      changeScope(target)
                     }}
                     onKeyDown={(event) => {
                       if (event.key === 'F2') {
@@ -386,6 +568,15 @@ export function TasksView({ notify }: TasksViewProps) {
                     }}
                     {...dragProps(target)}
                   >
+                    {scope === target ? (
+                      <m.span
+                        className="w1-todoselect"
+                        layoutId={reduceMotion ? undefined : 'task-scope-active'}
+                        transition={
+                          reduceMotion ? { duration: 0 } : { duration: DURATION.ui, ease: EASE_OUT }
+                        }
+                      />
+                    ) : null}
                     <span className="w1-todokey">#</span>
                     <span className="w1-todolabel">{item.name}</span>
                     <span className="w1-todocount">{item.count}</span>
@@ -488,16 +679,16 @@ export function TasksView({ notify }: TasksViewProps) {
             aria-pressed={threeOnly}
             title="从全部未完成任务里挑出最该动手的三件"
             onClick={() => {
-              setViewMode('list')
+              changeViewMode('list')
               setThreeOnly((current) => !current)
               setQuery('')
-              setScope('all')
+              changeScope('all')
             }}
           >
             只做三件事
           </button>
           <div className="w1-viewseg" role="group" aria-label="任务视图模式">
-            {(['list', 'week', 'month'] as const).map((mode) => (
+            {VIEW_MODES.map((mode) => (
               <button
                 key={mode}
                 className={`w1-planbtn${viewMode === mode ? ' on' : ''}`}
@@ -511,16 +702,27 @@ export function TasksView({ notify }: TasksViewProps) {
                       : '按月查看负载并拖拽改期'
                 }
                 onClick={() => {
-                  setViewMode(mode)
+                  changeViewMode(mode)
                   setDayFilter(null)
                   if (mode !== 'list') {
-                    setScope('all')
+                    changeScope('all')
                     setQuery('')
                     setThreeOnly(false)
                   }
                 }}
               >
-                {mode === 'list' ? '列表' : mode === 'week' ? '周' : '月'}
+                {viewMode === mode ? (
+                  <m.span
+                    className="w1-viewselect"
+                    layoutId={reduceMotion ? undefined : 'task-view-active'}
+                    transition={
+                      reduceMotion ? { duration: 0 } : { duration: DURATION.ui, ease: EASE_OUT }
+                    }
+                  />
+                ) : null}
+                <span className="w1-viewlabel">
+                  {mode === 'list' ? '列表' : mode === 'week' ? '周' : '月'}
+                </span>
               </button>
             ))}
           </div>
@@ -559,143 +761,229 @@ export function TasksView({ notify }: TasksViewProps) {
           />
         ) : null}
 
-        {(viewMode === 'week' || viewMode === 'month') && !searching && !threeOnly ? (
-          viewMode === 'week' ? (
-            <WeekBoard
-              tasks={tasks}
-              today={today}
-              onOpen={openFromBoard}
-              onSchedule={scheduleFromBoard}
-            />
-          ) : (
-            <MonthBoard
-              tasks={tasks}
-              today={today}
-              onOpen={openFromBoard}
-              onOpenDay={openDayFromBoard}
-              onSchedule={scheduleFromBoard}
-            />
-          )
-        ) : (
-          <div className="w1-todoscroll" key={scope}>
-            {groups.map((group) => (
-              <div
-                className="w1-todogroupblock"
-                key={group.key}
-                role="list"
-                aria-label={searching ? '搜索结果' : group.label || title}
-              >
-                {group.label ? (
-                  <div className="w1-todogroupdate">
-                    <span>{group.label}</span>
-                    <small>{group.tasks.length}</small>
-                  </div>
-                ) : null}
-
-                {group.tasks.map((task) => (
-                  <TaskItem
-                    key={task.id}
-                    task={task}
-                    tasks={tasks}
-                    today={today}
-                    lists={listNames}
-                    expanded={expandedId === task.id}
-                    highlight={task.id === lastAddedTaskId}
-                    onToggle={() => withViewTransition(() => toggleTask(task.id))}
-                    onAddSubtask={(title) => withViewTransition(() => addSubtask(task.id, title))}
-                    onToggleSubtask={(id) => withViewTransition(() => toggleTask(id))}
-                    onExpand={() =>
-                      setExpandedId((current) => (current === task.id ? null : task.id))
-                    }
-                    onHandoff={(prompt) => {
-                      composeAgent(prompt)
-                      setExpandedId(null)
-                    }}
-                    onSave={(patch: TaskPatch) => {
-                      withViewTransition(() => {
-                        updateTask(task.id, patch)
-                        setExpandedId(null)
-                      })
-                      focusRow(task.id)
-                    }}
-                    onDelete={() => {
-                      withViewTransition(() => {
-                        removeTask(task.id)
-                        setExpandedId(null)
-                      })
-                      notify(
-                        `已删除「${task.title}」`,
-                        { label: '撤销', run: () => withViewTransition(undoRemoveTask) },
-                        6000
-                      )
-                      requestAnimationFrame(() =>
-                        document.querySelector<HTMLInputElement>('.w1-todosearch input')?.focus()
-                      )
-                    }}
-                    onCollapse={() => {
-                      setExpandedId(null)
-                      focusRow(task.id)
-                    }}
-                  />
-                ))}
-              </div>
-            ))}
-
-            {!tasksReady ? (
-              <StatePlaceholder kind="loading" rows={4} />
-            ) : visible.length === 0 ? (
-              <div className="w1-todoempty">
-                <b>
-                  {searching
-                    ? '没有匹配的任务。'
-                    : (EMPTY[scope as TaskViewMode] ?? '这个清单还是空的。')}
-                </b>
-                <span>
-                  {searching
-                    ? '换个关键词，或清空搜索回到当前视图。'
-                    : scope === 'done'
-                      ? '完成任务后会出现在这里。'
-                      : '在下方输入一行，Enter 即可添加。'}
-                </span>
-              </div>
+        <AnimatePresence initial={false} mode="popLayout">
+          <m.div
+            key={viewMode}
+            className="w1-taskmode"
+            variants={viewVariants}
+            initial={
+              sharedTaskId || boardReturnRef.current ? false : reduceMotion ? false : 'initial'
+            }
+            animate="animate"
+            exit={reduceMotion || sharedTaskId || boardReturnRef.current ? undefined : 'exit'}
+            transition={{ duration: DURATION.ui, ease: EASE_OUT }}
+          >
+            {(viewMode === 'week' || viewMode === 'month') && !searching && !threeOnly ? (
+              viewMode === 'week' ? (
+                <WeekBoard
+                  tasks={tasks}
+                  today={today}
+                  onOpen={openFromBoard}
+                  onSchedule={scheduleFromBoard}
+                  returnTaskId={returningTaskId}
+                  returnFocusTaskId={returnFocusTaskId}
+                  returnTransitionActive={returnNameActive}
+                  returnCursor={boardReturnRef.current?.cursor ?? null}
+                />
+              ) : (
+                <MonthBoard
+                  tasks={tasks}
+                  today={today}
+                  onOpen={openFromBoard}
+                  onOpenDay={openDayFromBoard}
+                  onSchedule={scheduleFromBoard}
+                  returnTaskId={returningTaskId}
+                  returnFocusTaskId={returnFocusTaskId}
+                  returnTransitionActive={returnNameActive}
+                  returnCursor={boardReturnRef.current?.cursor ?? null}
+                />
+              )
             ) : (
-              <div className="w1-todoend">
-                <span>// END</span>
-                <b>
-                  {visible.length} 项{completedVisible > 0 ? ` · ${completedVisible} 完成` : ''}
-                </b>
-              </div>
+              <AnimatePresence initial={false} mode="popLayout">
+                <m.div
+                  key={scope}
+                  className="w1-taskscope"
+                  variants={scopeVariants}
+                  initial={
+                    sharedTaskId || boardReturnRef.current
+                      ? false
+                      : reduceMotion
+                        ? false
+                        : 'initial'
+                  }
+                  animate="animate"
+                  exit={reduceMotion || sharedTaskId || boardReturnRef.current ? undefined : 'exit'}
+                  transition={{ duration: DURATION.ui, ease: EASE_OUT }}
+                >
+                  <div className="w1-todoscroll">
+                    {groups.map((group) => (
+                      <div
+                        className="w1-todogroupblock"
+                        key={group.key}
+                        role="list"
+                        aria-label={searching ? '搜索结果' : group.label || title}
+                      >
+                        {group.label ? (
+                          <div className="w1-todogroupdate">
+                            <span>{group.label}</span>
+                            <small>{group.tasks.length}</small>
+                          </div>
+                        ) : null}
+
+                        {group.tasks.map((task) => (
+                          <TaskItem
+                            key={task.id}
+                            task={task}
+                            tasks={tasks}
+                            today={today}
+                            lists={listNames}
+                            expanded={expandedId === task.id}
+                            highlight={task.id === lastAddedTaskId}
+                            sharedTransitionName={
+                              task.id === sharedTaskId
+                                ? sharedElementName('task', task.id)
+                                : undefined
+                            }
+                            onToggle={() => withViewTransition(() => toggleTask(task.id))}
+                            onAddSubtask={(title) =>
+                              withViewTransition(() => addSubtask(task.id, title))
+                            }
+                            onToggleSubtask={(id) => withViewTransition(() => toggleTask(id))}
+                            onExpand={() => {
+                              if (expandedId === task.id) {
+                                returnTaskToBoard(task.id)
+                                return
+                              }
+                              if (boardReturnRef.current?.taskId !== task.id) {
+                                boardReturnTokenRef.current += 1
+                                if (returnNameTimerRef.current) {
+                                  window.clearTimeout(returnNameTimerRef.current)
+                                  returnNameTimerRef.current = null
+                                }
+                                boardReturnRef.current = null
+                                setReturningTaskId(null)
+                                setReturnFocusTaskId(null)
+                                setReturnNameActive(false)
+                              }
+                              setExpandedId(task.id)
+                            }}
+                            onHandoff={(prompt) => {
+                              composeAgent(prompt)
+                              boardReturnTokenRef.current += 1
+                              if (returnNameTimerRef.current) {
+                                window.clearTimeout(returnNameTimerRef.current)
+                                returnNameTimerRef.current = null
+                              }
+                              boardReturnRef.current = null
+                              setReturningTaskId(null)
+                              setReturnFocusTaskId(null)
+                              setReturnNameActive(false)
+                              setExpandedId(null)
+                            }}
+                            onSave={(patch: TaskPatch) => {
+                              returnTaskToBoard(task.id, () => updateTask(task.id, patch))
+                            }}
+                            onDelete={() => {
+                              const removedTask = task
+                              const removedIndex = tasks.findIndex((item) => item.id === task.id)
+                              boardReturnTokenRef.current += 1
+                              if (returnNameTimerRef.current) {
+                                window.clearTimeout(returnNameTimerRef.current)
+                                returnNameTimerRef.current = null
+                              }
+                              boardReturnRef.current = null
+                              setReturningTaskId(null)
+                              setReturnFocusTaskId(null)
+                              setReturnNameActive(false)
+                              withViewTransition(() => {
+                                removeTask(task.id)
+                                setExpandedId(null)
+                              })
+                              notify(
+                                `已删除「${task.title}」`,
+                                {
+                                  label: '撤销',
+                                  run: () =>
+                                    withViewTransition(() => restoreTask(removedTask, removedIndex))
+                                },
+                                6000
+                              )
+                              requestAnimationFrame(() =>
+                                document
+                                  .querySelector<HTMLInputElement>('.w1-todosearch input')
+                                  ?.focus()
+                              )
+                            }}
+                            onCollapse={() => returnTaskToBoard(task.id)}
+                          />
+                        ))}
+                      </div>
+                    ))}
+
+                    {!tasksReady ? (
+                      <StatePlaceholder kind="loading" rows={4} />
+                    ) : visible.length === 0 ? (
+                      <div className="w1-todoempty">
+                        <b>
+                          {searching
+                            ? '没有匹配的任务。'
+                            : (EMPTY[scope as TaskViewMode] ?? '这个清单还是空的。')}
+                        </b>
+                        <span>
+                          {searching
+                            ? '换个关键词，或清空搜索回到当前视图。'
+                            : scope === 'done'
+                              ? '完成任务后会出现在这里。'
+                              : '在下方输入一行，Enter 即可添加。'}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="w1-todoend">
+                        <span>// END</span>
+                        <b>
+                          {visible.length} 项
+                          {completedVisible > 0 ? ` · ${completedVisible} 完成` : ''}
+                        </b>
+                      </div>
+                    )}
+                  </div>
+                </m.div>
+              </AnimatePresence>
             )}
-          </div>
-        )}
+          </m.div>
+        </AnimatePresence>
       </div>
 
-      {scheduleOpen ? (
-        <SchedulePreview
-          tasks={tasks}
-          today={today}
-          nowMinutes={nowMinutes}
-          onAccept={(changes) => {
-            for (const change of changes) {
-              updateTask(change.taskId, { time: change.time, plannedFor: today })
-            }
-            setScheduleOpen(false)
-            notify(`已排入 ${changes.length} 项时间`)
-          }}
-          onClose={() => setScheduleOpen(false)}
-        />
-      ) : null}
+      <AnimatePresence>
+        {scheduleOpen ? (
+          <SchedulePreview
+            tasks={tasks}
+            today={today}
+            nowMinutes={nowMinutes}
+            onAccept={(changes) => {
+              for (const change of changes) {
+                updateTask(change.taskId, { time: change.time, plannedFor: today })
+              }
+              setScheduleOpen(false)
+              notify(`已排入 ${changes.length} 项时间`)
+            }}
+            onClose={() => setScheduleOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
 
-      {planningOpen ? (
-        <PlanningPanel
-          tasks={tasks}
-          today={today}
-          nowMinutes={nowMinutes}
-          onPlan={(taskId) => updateTask(taskId, { plannedFor: today })}
-          onUnplan={(taskId) => updateTask(taskId, { plannedFor: null })}
-          onClose={() => setPlanningOpen(false)}
-        />
-      ) : null}
+      <AnimatePresence>
+        {planningOpen ? (
+          <PlanningPanel
+            tasks={tasks}
+            today={today}
+            nowMinutes={nowMinutes}
+            onPlan={(taskId) => updateTask(taskId, { plannedFor: today })}
+            onUnplan={(taskId) => updateTask(taskId, { plannedFor: null })}
+            onClose={() => setPlanningOpen(false)}
+          />
+        ) : null}
+      </AnimatePresence>
 
       <AnimatePresence
         onExitComplete={() => {

@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { m } from 'motion/react'
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { AnimatePresence, m } from 'motion/react'
 import { noteLinkName } from '../../../shared/note-links'
 import type { NoteLinks, NotePatch, NoteRecord } from '../../../shared/ipc'
 import { applyLink, linkTrigger } from '../lib/note-link-input'
 import { noteToAgentPrompt, type NoteHandoffMode } from '../lib/agent-handoff'
 import { DURATION, EASE_OUT } from '../lib/motion'
 import { AgentMarkdown, type NoteLinkContext } from './agent/AgentMarkdown'
+import { AnimatedTabs } from './motion/AnimatedTabs'
 
 export interface NoteDetailValue {
   id: string
@@ -24,6 +25,11 @@ interface NoteDetailProps {
   onOpenNote: (note: NoteDetailValue) => void
   /** 把当前草稿交给 Agent：只预填输入栏，不自动发送 */
   onHandoff: (prompt: string) => void
+  /** 共享元素转场时跳过 Motion 初始态，确保新快照里的标题可见。 */
+  transitioning?: boolean
+  /** 仅打开转场期间持有共享名称；返回列表时由源行独占。 */
+  transitionName?: string
+  titleRef?: Ref<HTMLHeadingElement>
 }
 
 const MAX_TAG = 40
@@ -46,7 +52,10 @@ export function NoteDetail({
   onClose,
   onMakeCard,
   onOpenNote,
-  onHandoff
+  onHandoff,
+  transitioning = false,
+  transitionName,
+  titleRef
 }: NoteDetailProps) {
   const [text, setText] = useState(note.text)
   const [tag, setTag] = useState(note.tag ?? '')
@@ -55,6 +64,7 @@ export function NoteDetail({
   const [mode, setMode] = useState<'edit' | 'preview'>('edit')
   const [links, setLinks] = useState<NoteLinks | null>(null)
   const [suggestions, setSuggestions] = useState<string[]>([])
+  const [suggestPending, setSuggestPending] = useState(false)
   const [active, setActive] = useState(0)
   const [trigger, setTrigger] = useState<{ start: number; caret: number; query: string } | null>(
     null
@@ -136,6 +146,7 @@ export function NoteDetail({
     suggestSeq.current += 1
     if (suggestTimer.current) window.clearTimeout(suggestTimer.current)
     setSuggestions([])
+    setSuggestPending(false)
     setTrigger(null)
   }
 
@@ -147,17 +158,24 @@ export function NoteDetail({
     }
     setTrigger({ start: found.start, caret, query: found.query })
     setActive(0)
+    setSuggestPending(true)
     if (suggestTimer.current) window.clearTimeout(suggestTimer.current)
     const seq = ++suggestSeq.current
     suggestTimer.current = window.setTimeout(() => {
       void api
         ?.titles(found.query, SUGGEST_LIMIT, note.id)
         .then((names) => {
-          if (seq === suggestSeq.current) setSuggestions(names)
+          if (seq === suggestSeq.current) {
+            setSuggestions(names)
+            setSuggestPending(false)
+          }
         })
         .catch((cause) => {
           console.error('[notes] 读取补全失败', cause)
-          if (seq === suggestSeq.current) setSuggestions([])
+          if (seq === suggestSeq.current) {
+            setSuggestions([])
+            setSuggestPending(false)
+          }
         })
     }, 120)
   }
@@ -208,7 +226,7 @@ export function NoteDetail({
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={{ opacity: 0 }}
+      initial={transitioning ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: DURATION.modalBackdrop }}
@@ -223,7 +241,7 @@ export function NoteDetail({
         aria-modal="true"
         aria-label="笔记详情"
         tabIndex={-1}
-        initial={{ opacity: 0, transform: 'translateY(12px)' }}
+        initial={transitioning ? false : { opacity: 0, transform: 'translateY(12px)' }}
         animate={{ opacity: 1, transform: 'translateY(0px)' }}
         exit={{ opacity: 0, transform: 'translateY(8px)' }}
         transition={{ duration: DURATION.modal, ease: EASE_OUT }}
@@ -238,79 +256,103 @@ export function NoteDetail({
         <div className="w1-modalhead">
           <span className="w1-eyebrow">// 笔记 · {note.time}</span>
           <div className="w1-modalheadacts">
-            <button
-              type="button"
-              className="w1-nlpreviewbtn"
-              aria-pressed={mode === 'preview'}
-              onClick={() => {
-                if (mode === 'edit') {
-                  closeSuggestions()
-                  setMode('preview')
-                  return
-                }
-                setMode('edit')
-              }}
-            >
-              {mode === 'preview' ? '编辑' : '预览'}
-            </button>
             <button className="w1-modalx" type="button" aria-label="关闭" onClick={onClose}>
               ×
             </button>
           </div>
         </div>
 
-        {mode === 'edit' ? (
-          <textarea
-            ref={textRef}
-            className="w1-noteinput w1-notedetail-text"
-            value={text}
-            rows={8}
-            maxLength={4000}
-            aria-label="笔记正文"
-            onChange={(event) => {
-              const value = event.target.value
-              setText(value)
-              syncTrigger(value, event.target.selectionStart ?? value.length)
-            }}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              if (suggestions.length > 0) {
-                if (event.key === 'ArrowDown') {
+        <h2
+          ref={titleRef}
+          className="w1-notedetail-title"
+          style={transitionName ? { viewTransitionName: transitionName } : undefined}
+        >
+          {noteLinkName(note.text) || '未命名笔记'}
+        </h2>
+
+        <AnimatedTabs
+          className="w1-nlmodes"
+          listClassName="w1-nlmodeslist"
+          items={[
+            { id: 'edit', label: '编辑' },
+            { id: 'preview', label: '预览' }
+          ]}
+          value={mode}
+          layoutId="note-detail-mode"
+          onChange={(next) => {
+            if (next === 'preview') closeSuggestions()
+            setMode(next as 'edit' | 'preview')
+          }}
+        >
+          {mode === 'edit' ? (
+            <textarea
+              ref={textRef}
+              className="w1-noteinput w1-notedetail-text"
+              value={text}
+              rows={8}
+              maxLength={4000}
+              aria-label="笔记正文"
+              onChange={(event) => {
+                const value = event.target.value
+                setText(value)
+                syncTrigger(value, event.target.selectionStart ?? value.length)
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return
+                if (suggestions.length > 0) {
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault()
+                    setActive((index) => (index + 1) % suggestions.length)
+                    return
+                  }
+                  if (event.key === 'ArrowUp') {
+                    event.preventDefault()
+                    setActive((index) => (index - 1 + suggestions.length) % suggestions.length)
+                    return
+                  }
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    choose(suggestions[active] ?? suggestions[0])
+                    return
+                  }
+                  if (event.key === 'Escape') {
+                    event.stopPropagation()
+                    closeSuggestions()
+                    return
+                  }
+                }
+                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
                   event.preventDefault()
-                  setActive((index) => (index + 1) % suggestions.length)
-                  return
+                  save()
                 }
-                if (event.key === 'ArrowUp') {
-                  event.preventDefault()
-                  setActive((index) => (index - 1 + suggestions.length) % suggestions.length)
-                  return
-                }
-                if (event.key === 'Enter') {
-                  event.preventDefault()
-                  choose(suggestions[active] ?? suggestions[0])
-                  return
-                }
-                if (event.key === 'Escape') {
-                  event.stopPropagation()
-                  closeSuggestions()
-                  return
-                }
-              }
-              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                event.preventDefault()
-                save()
-              }
-            }}
-          />
-        ) : (
-          <div className="w1-npreview" role="region" aria-label="笔记预览">
-            <AgentMarkdown text={text} noteLinks={noteLinks} />
-          </div>
-        )}
+              }}
+            />
+          ) : (
+            <div className="w1-npreview" role="region" aria-label="笔记预览">
+              <AgentMarkdown text={text} noteLinks={noteLinks} />
+            </div>
+          )}
+        </AnimatedTabs>
 
         {mode === 'preview' && dirty ? (
           <p className="w1-nlhint">双链按已保存的内容解析，保存后更新。</p>
         ) : null}
+
+        <AnimatePresence initial={false}>
+          {suggestPending ? (
+            <m.div
+              key="pending"
+              className="w1-nlsuggestpending"
+              role="status"
+              initial={{ opacity: 0, y: -3 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: DURATION.fast }}
+            >
+              正在查找链接笔记…
+            </m.div>
+          ) : null}
+        </AnimatePresence>
 
         {suggestions.length > 0 ? (
           <div className="w1-nlsuggest" role="listbox" aria-label="链接笔记建议">

@@ -11,6 +11,7 @@ import { AgentImageThumb } from './AgentImageThumb'
 import { ToolCardRow } from './ToolCardRow'
 import { TurnChanges } from './TurnChanges'
 import { splitErrorText } from '../../lib/errors'
+import { streamPresentation } from '../../lib/agent-stream-ui'
 
 function ErrorDetail({ raw }: { raw: string }) {
   const [open, setOpen] = useState(false)
@@ -106,6 +107,7 @@ interface MessageRowProps {
   message: ChatMessage
   agent: AgentId
   animate?: boolean
+  streaming?: boolean
   onRetry?: () => void
   onFork?: () => void
   onSaveNote?: () => void
@@ -127,6 +129,7 @@ export const MessageRow = memo(function MessageRow({
   message,
   agent,
   animate = false,
+  streaming = false,
   onRetry,
   onFork,
   onSaveNote,
@@ -193,6 +196,10 @@ export const MessageRow = memo(function MessageRow({
     )
   }
 
+  const presentation = streamPresentation({
+    streaming: streaming && !message.error,
+    hasText: message.text.trim().length > 0
+  })
   const content = (
     <>
       <span className="w1-av">{meta.badge}</span>
@@ -269,8 +276,26 @@ export const MessageRow = memo(function MessageRow({
             )
           })()
         ) : (
-          <div className="w1-atext">
-            <AgentMarkdown text={message.text} />
+          <div
+            className={`w1-atext${presentation === 'text' ? ' w1-streamtext w1-atext-streaming' : ''}`}
+            key={presentation === 'waiting' ? 'waiting' : 'text'}
+          >
+            {presentation === 'waiting' ? (
+              <div
+                className="w1-streamwaiting w1-typing"
+                role="status"
+                aria-label={`${meta.name} 正在读取上下文`}
+              >
+                <span className="w1-typing-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <span>正在读取上下文</span>
+              </div>
+            ) : (
+              <AgentMarkdown text={message.text} />
+            )}
           </div>
         )}
         {message.error && onRetry ? (

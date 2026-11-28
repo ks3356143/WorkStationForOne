@@ -1,3 +1,5 @@
+export const MCP_PERMISSION_TIMEOUT_MS = 60_000
+
 export const MCP_DOMAINS = ['task', 'habit', 'learning', 'note'] as const
 export type McpDomain = (typeof MCP_DOMAINS)[number]
 export type McpMode = 'read' | 'ask' | 'write'

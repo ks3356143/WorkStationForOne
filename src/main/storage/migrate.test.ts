@@ -61,7 +61,7 @@ describe('migrateRoot', () => {
       skipSpaceCheck: true
     })
 
-    expect(result.ok).toBe(true)
+    expect(result.ok, result.error).toBe(true)
     expect(result.root).toBe(target)
     expect(result.removedOld).toBe(true)
     expect(existsSync(source)).toBe(false)
@@ -173,7 +173,7 @@ describe('migrateRoot', () => {
       skipSpaceCheck: true
     })
 
-    expect(result.ok).toBe(true)
+    expect(result.ok, result.error).toBe(true)
     expect(result.removedOld).toBe(false)
     expect(existsSync(source)).toBe(true)
     expect(readLocation(locationFile).root).toBe(target)
@@ -195,7 +195,7 @@ describe('migrateRoot', () => {
       location: readLocation(locationFile),
       skipSpaceCheck: true
     })
-    expect(result.ok).toBe(true)
+    expect(result.ok, result.error).toBe(true)
 
     const after = createHash('sha256')
       .update(readFileSync(resolveLayout(target).dbFile))

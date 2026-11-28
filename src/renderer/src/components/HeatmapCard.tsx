@@ -13,7 +13,7 @@ export function HeatmapCard() {
 
   return (
     <section className="w1-card w1-heat" aria-label="完成记录" data-spotlight>
-      <SpotlightLayer />
+      <SpotlightLayer shift />
       <div className="w1-heathead">
         <div>
           <div className="w1-date">

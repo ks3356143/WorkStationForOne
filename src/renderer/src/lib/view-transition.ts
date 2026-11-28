@@ -25,7 +25,7 @@ function currentEnv(): ViewTransitionEnv {
  * 用浏览器原生的 View Transitions 包住一次状态更新：列表重排时行会平滑归位，
  * 且动画天然可中断。降级时直接同步更新，行为不变。
  */
-export function withViewTransition(update: () => void): void {
+export function withViewTransition(update: () => void): ViewTransition | undefined {
   if (!shouldUseViewTransition(currentEnv())) {
     update()
     return
@@ -34,4 +34,5 @@ export function withViewTransition(update: () => void): void {
   // 新过渡会打断旧过渡；这是预期行为，吞掉 AbortError，别让冒烟把它当控制台错误。
   transition.ready.catch(() => {})
   transition.finished.catch(() => {})
+  return transition
 }

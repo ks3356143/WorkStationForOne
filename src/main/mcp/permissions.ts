@@ -1,5 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import type { McpDomain, McpPermissionRequest } from '../../shared/ipc'
+import {
+  MCP_PERMISSION_TIMEOUT_MS,
+  type McpDomain,
+  type McpPermissionRequest
+} from '../../shared/ipc'
 import type { AuditLog } from '../db/audit'
 
 export type McpPermissionOutcome = 'once' | 'session' | 'workspace' | 'deny' | 'timeout'
@@ -29,8 +33,6 @@ export interface McpPermissionBrokerOptions {
   grantWorkspace?: (request: McpPermissionRequest) => void
 }
 
-const DEFAULT_TIMEOUT = 60_000
-
 /**
  * MCP 写入询问队列：一次只展示一张卡。
  * 会话 / 工作区规则由 ApprovalRuleService 持有；这里只负责排队、超时与审计。
@@ -43,7 +45,7 @@ export class McpPermissionBroker {
   private readonly timeoutMs: number
 
   constructor(private readonly options: McpPermissionBrokerOptions) {
-    this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT
+    this.timeoutMs = options.timeoutMs ?? MCP_PERMISSION_TIMEOUT_MS
   }
 
   request(input: McpPermissionInput): Promise<McpPermissionOutcome> {

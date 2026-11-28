@@ -39,7 +39,9 @@ import {
   persistSkin,
   persistTheme,
   readStoredSkin,
-  readStoredTheme
+  readStoredTheme,
+  revealTheme,
+  type ThemeRevealOrigin
 } from '../lib/theme'
 import { ERROR_DETAIL_SEPARATOR, friendlyMessage, redactErrorDetail } from '../lib/errors'
 import type {
@@ -168,6 +170,7 @@ interface WorkstationActions {
   addSubtask: (parentId: string, title: string) => void
   updateTask: (taskId: string, patch: TaskPatch) => void
   removeTask: (taskId: string) => void
+  restoreTask: (task: Task, index: number) => void
   renameTaskList: (from: string, to: string) => void
   setReminderMutes: (day: string, taskIds: string[]) => void
   muteReminder: (taskId: string, day: string) => void
@@ -228,10 +231,13 @@ interface WorkstationActions {
   receiveReply: (text: string, tools?: ToolCall[]) => void
   resolvePermission: (decision: 'allow' | 'deny') => void
   toggleMotion: () => void
-  toggleTheme: () => void
+  toggleTheme: (origin?: ThemeRevealOrigin) => void
   toggleSkin: () => void
   startFocus: (label: string, minutes: number) => void
   startPomodoro: (label: string, taskId?: string | null) => void
+  openFocusOverlay: () => void
+  minimizeFocus: () => void
+  setFocusRemaining: (remaining: number) => void
   closeFocus: () => void
   openQuickNote: () => void
   closeQuickNote: () => void
@@ -572,17 +578,21 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     persistQuietly(() => persistence?.remove(taskId) ?? Promise.resolve())
   },
 
+  restoreTask: (task, index) => {
+    set((state) => {
+      if (state.tasks.some((item) => item.id === task.id)) return state
+      const tasks = [...state.tasks]
+      tasks.splice(Math.min(Math.max(index, 0), tasks.length), 0, task)
+      return { tasks }
+    })
+    persistQuietly(() => persistence?.restore(task.id) ?? Promise.resolve())
+  },
+
   undoRemoveTask: () => {
     const removed = get().lastRemovedTask
     if (!removed) return
-    const { task, index } = removed
-    set((state) => {
-      if (state.tasks.some((item) => item.id === task.id)) return { lastRemovedTask: null }
-      const tasks = [...state.tasks]
-      tasks.splice(Math.min(Math.max(index, 0), tasks.length), 0, task)
-      return { tasks, lastRemovedTask: null }
-    })
-    persistQuietly(() => persistence?.restore(task.id) ?? Promise.resolve())
+    get().restoreTask(removed.task, removed.index)
+    set({ lastRemovedTask: null })
   },
 
   toggleHabitToday: (habitId) => {
@@ -1448,10 +1458,10 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
 
   toggleMotion: () => set((state) => ({ motionOn: !state.motionOn })),
 
-  toggleTheme: () => {
-    const theme = otherTheme(get().theme)
-    persistTheme(theme, browserStorage())
-    set({ theme })
+  toggleTheme: (origin?: ThemeRevealOrigin) => {
+    const next = otherTheme(get().theme)
+    set({ theme: next })
+    revealTheme(() => persistTheme(next, browserStorage()), origin)
   },
 
   toggleSkin: () => {
@@ -1460,14 +1470,31 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     set({ skin })
   },
 
-  startFocus: (label, minutes) => set({ focus: { label, minutes } satisfies FocusSession }),
+  startFocus: (label, minutes) =>
+    set({
+      focus: { id: crypto.randomUUID(), label, minutes } satisfies FocusSession,
+      focusOverlayOpen: true,
+      focusRemaining: Math.max(0, Math.round(minutes * 60))
+    }),
 
   startPomodoro: (label, taskId) =>
     set({
-      focus: { label, minutes: 25, mode: 'pomodoro', taskId: taskId ?? null } satisfies FocusSession
+      focus: {
+        id: crypto.randomUUID(),
+        label,
+        minutes: 25,
+        mode: 'pomodoro',
+        taskId: taskId ?? null
+      } satisfies FocusSession,
+      focusOverlayOpen: true,
+      focusRemaining: 25 * 60
     }),
 
-  closeFocus: () => set({ focus: null }),
+  openFocusOverlay: () => set({ focusOverlayOpen: Boolean(get().focus) }),
+  minimizeFocus: () => set({ focusOverlayOpen: false }),
+  setFocusRemaining: (remaining) =>
+    set({ focusRemaining: Number.isFinite(remaining) ? Math.max(0, Math.ceil(remaining)) : 0 }),
+  closeFocus: () => set({ focus: null, focusOverlayOpen: false, focusRemaining: null }),
 
   openQuickNote: () => set({ quickNoteOpen: true }),
 
@@ -1853,6 +1880,38 @@ export function selectVisibleTasks(state: WorkstationState): Task[] {
 
 export function selectActiveSession(state: WorkstationState) {
   return state.sessions.find((session) => session.id === state.activeSessionId) ?? state.sessions[0]
+}
+
+function hasPendingApproval(state: WorkstationState, sessionId: string): boolean {
+  return (
+    state.permission?.sessionId === sessionId ||
+    Boolean(
+      state.toolPermissions[sessionId] ||
+        state.mcpPermissions[sessionId] ||
+        state.agentQuestions[sessionId]
+    )
+  )
+}
+
+export function selectApprovalCount(state: WorkstationState): number {
+  return state.sessions.reduce(
+    (count, session) =>
+      count +
+      (state.permission?.sessionId === session.id ? 1 : 0) +
+      (state.toolPermissions[session.id] ? 1 : 0) +
+      (state.toolPermissionQueues[session.id]?.length ?? 0) +
+      (state.mcpPermissions[session.id] ? 1 : 0) +
+      (state.agentQuestions[session.id] ? 1 : 0),
+    0
+  )
+}
+
+export function selectPendingSessionId(state: WorkstationState): string {
+  return state.sessions.find((session) => hasPendingApproval(state, session.id))?.id ?? ''
+}
+
+export function selectFirstRunningSessionId(state: WorkstationState): string {
+  return state.sessions.find((session) => session.status === 'run')?.id ?? ''
 }
 
 const EMPTY_THREAD: ChatMessage[] = []

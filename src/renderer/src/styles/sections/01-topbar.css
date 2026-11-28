@@ -158,6 +158,78 @@
   animation: ledPulse 2.4s ease-in-out infinite;
 }
 
+/* 顶栏动态状态岛：只在状态变化时形变，不设置常驻循环。 */
+.w1-topbarstatus {
+  min-width: 0;
+  flex: none;
+}
+
+.w1-statusisland {
+  --island-accent: var(--mu);
+  --island-accent-rgb: var(--mu-rgb);
+  height: 30px;
+  max-width: 196px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border: 1px solid rgb(var(--island-accent-rgb) / 0.34);
+  border-radius: 0;
+  background: rgb(var(--field-rgb) / 0.42);
+  color: var(--fg);
+  font: 11px / 1 var(--mono);
+  cursor: pointer;
+}
+
+.w1-statusisland[data-kind="approval"] {
+  --island-accent: var(--wn-fg);
+  --island-accent-rgb: var(--wn-rgb);
+  background: rgb(var(--wn-rgb) / 0.08);
+}
+
+.w1-statusisland[data-kind="agent"] {
+  --island-accent: var(--ac-fg);
+  --island-accent-rgb: var(--ac-rgb);
+  background: rgb(var(--ac-rgb) / 0.08);
+}
+
+.w1-statusisland[data-kind="focus"] {
+  --island-accent: var(--ac2-fg);
+  --island-accent-rgb: var(--ac2-rgb);
+  background: rgb(var(--ac2-rgb) / 0.07);
+}
+
+.w1-statusisland:disabled {
+  cursor: default;
+  opacity: 0.76;
+}
+
+.w1-statusislandcontent {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.w1-statusislandicon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--island-accent);
+}
+
+.w1-statusislandlabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w1-statusislandcount {
+  flex: none;
+  color: var(--island-accent);
+  font-weight: 600;
+}
+
 .w1-winctl {
   display: flex;
   align-items: center;

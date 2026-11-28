@@ -1,8 +1,15 @@
 import { BeamLayer } from '../effects/BeamLayer'
 import { useState } from 'react'
 import { m } from 'motion/react'
-import type { McpDomain, McpPermissionDecision, McpPermissionRequest } from '../../../../shared/ipc'
+import {
+  MCP_PERMISSION_TIMEOUT_MS,
+  type McpDomain,
+  type McpPermissionDecision,
+  type McpPermissionRequest
+} from '../../../../shared/ipc'
 import { DURATION, EASE_OUT } from '../../lib/motion'
+import { clearMcpApprovalDeadline, mcpApprovalExpiresAt } from '../../lib/mcp-approval-deadline'
+import { DeadlineRing } from '../motion/DeadlineRing'
 
 interface McpApprovalCardProps {
   request: McpPermissionRequest
@@ -18,10 +25,12 @@ const DOMAIN_LABELS: Record<McpDomain, string> = {
 
 export function McpApprovalCard({ request, onResolve }: McpApprovalCardProps) {
   const [busy, setBusy] = useState(false)
+  const [expiresAt] = useState(() => mcpApprovalExpiresAt(request.requestId))
 
   const resolve = (decision: McpPermissionDecision) => {
     if (busy) return
     setBusy(true)
+    clearMcpApprovalDeadline(request.requestId)
     onResolve(decision)
   }
 
@@ -42,6 +51,7 @@ export function McpApprovalCard({ request, onResolve }: McpApprovalCardProps) {
         <time>
           {DOMAIN_LABELS[request.domain]} · {request.tool}
         </time>
+        <DeadlineRing expiresAt={expiresAt} totalMs={MCP_PERMISSION_TIMEOUT_MS} warningMs={10000} />
       </div>
       <p>{request.detail || `Agent 请求写入${DOMAIN_LABELS[request.domain]}数据。`}</p>
       <div className="w1-toolinput">

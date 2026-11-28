@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { m } from 'motion/react'
 import { dateKey } from '../../../shared/date-key'
-import { averageEnergy, averageMood, moodEmoji, moodTrend, type MoodPoint } from '../lib/mood'
+import { averageEnergy, averageMood, moodTrend, type MoodPoint } from '../lib/mood'
 import { DURATION, EASE_OUT } from '../lib/motion'
 import { useMood } from '../lib/use-mood'
+import { RollingNumber } from './RollingNumber'
+import { RollingStatBar } from './RollingStatBar'
 
 interface MoodStatsSheetProps {
   onClose: () => void
@@ -67,10 +69,29 @@ export function MoodStatsSheet({ onClose }: MoodStatsSheetProps) {
         <div className="w1-moodstatshead">
           <h2>近 30 天。</h2>
           <p>
-            平均心情 <b>{formatAvg(avgMood)}</b>{' '}
-            {avgMood !== null ? moodEmoji(Math.round(avgMood)) : ''} · 平均精力{' '}
-            <b>{formatAvg(avgEnergy)}</b> · 已记录 <b>{recent.length}</b> 天
+            已记录{' '}
+            <b>
+              <RollingNumber value={recent.length} />
+            </b>{' '}
+            天 · 心情 / 精力均为 1–5 分
           </p>
+        </div>
+
+        <div className="w1-moodaverages">
+          <RollingStatBar
+            label="平均心情"
+            value={avgMood ?? 0}
+            max={5}
+            format={() => formatAvg(avgMood)}
+            className="w1-rollstat-mood"
+          />
+          <RollingStatBar
+            label="平均精力"
+            value={avgEnergy ?? 0}
+            max={5}
+            format={() => formatAvg(avgEnergy)}
+            className="w1-rollstat-energy"
+          />
         </div>
 
         <div className="w1-moodstatsbody">

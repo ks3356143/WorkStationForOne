@@ -103,7 +103,7 @@ export type {
   WorkspaceFile,
   AgentApi
 } from './ipc/agent'
-export { MCP_DOMAINS, MCP_DEFAULT_MODES } from './ipc/mcp'
+export { MCP_DOMAINS, MCP_DEFAULT_MODES, MCP_PERMISSION_TIMEOUT_MS } from './ipc/mcp'
 export type {
   McpDomain,
   McpMode,

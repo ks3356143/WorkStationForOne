@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import type { TaskPatch } from '../../../../shared/ipc'
 import { TASK_DRAG_TYPE } from '../../lib/dnd'
 import type { Task } from '../../types'
 import { DURATION, EASE_OUT } from '../../lib/motion'
 import { repeatLabel } from '../../lib/repeat'
+import { taskRowTransitionName } from '../../lib/shared-element'
 import { subtaskProgress } from '../../lib/subtasks'
 import { isStale, staleDays, taskDueLabel } from '../../lib/todo'
 import { CheckIcon } from '../Glyphs'
@@ -20,6 +21,8 @@ interface TaskItemProps {
   lists: string[]
   expanded: boolean
   highlight?: boolean
+  /** 仅共享元素转场目标临时使用；普通列表名称按组件实例隔离。 */
+  sharedTransitionName?: string
   onToggle: () => void
   onExpand: () => void
   onSave: (patch: TaskPatch) => void
@@ -37,6 +40,7 @@ export function TaskItem({
   lists,
   expanded,
   highlight = false,
+  sharedTransitionName,
   onToggle,
   onExpand,
   onSave,
@@ -46,6 +50,7 @@ export function TaskItem({
   onToggleSubtask,
   onHandoff
 }: TaskItemProps) {
+  const instanceId = useId()
   const due = taskDueLabel(task, today)
   const overdue = Boolean(task.dueDate && task.dueDate < today && !task.done)
   // 挂了很久又一直没有截止日期提醒的任务：给一个「N 天未动」的小标记
@@ -56,6 +61,7 @@ export function TaskItem({
   const editorId = `todo-edit-${task.id}`
   const wasDone = useRef(task.done)
   const [celebrate, setCelebrate] = useState(false)
+  const [dragging, setDragging] = useState(false)
 
   // 只庆祝本回合从未完成变成完成；过滤/重挂载已完成任务不再闪一次。
   useEffect(() => {
@@ -72,10 +78,13 @@ export function TaskItem({
     <div
       className={`w1-todorowwrap${task.done ? ' done' : ''}${highlight ? ' landing' : ''}${
         celebrate ? ' celebrate' : ''
-      }`}
+      }${dragging ? ' dragging' : ''}`}
       role="listitem"
-      style={{ viewTransitionName: `task-${task.id}` }}
+      style={{
+        viewTransitionName: taskRowTransitionName(instanceId, task.id, sharedTransitionName)
+      }}
       data-task-id={task.id}
+      data-dragging={dragging ? 'true' : undefined}
     >
       <div className="w1-todorowmain">
         <span
@@ -86,7 +95,9 @@ export function TaskItem({
           onDragStart={(event) => {
             event.dataTransfer.setData(TASK_DRAG_TYPE, task.id)
             event.dataTransfer.effectAllowed = 'move'
+            setDragging(true)
           }}
+          onDragEnd={() => setDragging(false)}
         >
           ⋮⋮
         </span>

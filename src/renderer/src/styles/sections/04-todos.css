@@ -70,6 +70,7 @@
 }
 
 .w1-todorow {
+  position: relative;
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr) auto;
   align-items: center;
@@ -92,10 +93,24 @@
 }
 
 .w1-todorow.on {
-  border-color: rgb(var(--ac-rgb) / 0.34);
-  background: linear-gradient(90deg, rgb(var(--vio-rgb) / 0.17), rgb(var(--vio-rgb) / 0.04));
+  border-color: transparent;
+  background: transparent;
   color: var(--fg-strong);
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.05);
+  box-shadow: none;
+}
+
+.w1-todorow > :not(.w1-todoselect) {
+  position: relative;
+  z-index: 1;
+}
+
+.w1-todoselect {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(var(--ac-rgb) / 0.34);
+  background: linear-gradient(90deg, rgb(var(--vio-rgb) / 0.17), rgb(var(--vio-rgb) / 0.04));
+  box-shadow: inset 0 1px rgb(var(--glass-hi-rgb) / 0.05);
+  pointer-events: none;
 }
 
 .w1-todokey {
@@ -158,6 +173,14 @@
   flex-direction: column;
   padding: 20px 26px 0;
   overflow: hidden;
+}
+
+.w1-taskmode,
+.w1-taskscope {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .w1-todohead {
@@ -428,8 +451,11 @@
 }
 
 .w1-todorowwrap {
+  position: relative;
   border-bottom: 1px solid rgb(var(--ac-rgb) / 0.09);
-  transition: opacity var(--dur-base);
+  transition:
+    opacity var(--dur-base),
+    transform var(--dur-ui) var(--ease-out);
 }
 
 .w1-todorowwrap.done {
@@ -439,6 +465,20 @@
 .w1-todorowwrap.done:hover,
 .w1-todorowwrap.done:focus-within {
   opacity: 1;
+}
+
+/* 原生拖拽期间源项留在原布局位置，只做抬升 / 缩放与半透明占位；阴影保持静态。 */
+.w1-todorowwrap.dragging,
+.w1-todorowwrap.dragging.done,
+.w1-todorowwrap.dragging.done:hover,
+.w1-todorowwrap.dragging.done:focus-within {
+  z-index: 8;
+  opacity: 0.38;
+  transform: translateY(-4px) scale(1.03);
+}
+
+.w1-todorowwrap.dragging {
+  will-change: transform, opacity;
 }
 
 .w1-todorowwrap.landing .w1-todorowmain {
@@ -507,6 +547,12 @@
 .w1-todorowwrap.celebrate .w1-todocb {
   position: relative;
   animation: taskCheckPop 440ms var(--ease-out);
+}
+
+.w1-todorowwrap.celebrate .w1-todocb svg {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: checkPivotIn var(--dur-check) var(--ease-out);
 }
 
 .w1-todorowwrap.celebrate .w1-todocb::after {
@@ -583,6 +629,9 @@
 }
 
 .w1-todotitletext {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
   font-size: 15px;
   line-height: 1.45;
@@ -595,14 +644,30 @@
     opacity var(--dur-base);
 }
 
+.w1-todotitletext::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1px;
+  pointer-events: none;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
 .w1-todobody:hover .w1-todotitletext {
   color: var(--fg-strong);
 }
 
 .w1-todorowwrap.done .w1-todotitletext {
   color: var(--su);
-  text-decoration: line-through;
-  text-decoration-color: var(--su);
+}
+
+.w1-todorowwrap.done .w1-todotitletext::after {
+  transform: scaleX(1);
 }
 
 .w1-todolisttag {
@@ -1103,6 +1168,52 @@
   box-shadow: inset 0 0 0 1px rgb(var(--ac2-rgb) / 0.45);
 }
 
+/* 周 / 月日期格共用的投放层：光晕是独立子层，不拦截日期与任务按钮。 */
+.w1-drophalo {
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.w1-drophalo > i {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 2px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 250deg,
+    rgb(var(--ac2-rgb) / 0.18) 290deg,
+    rgb(var(--ac2-rgb) / 0.9) 326deg,
+    rgb(var(--prism-1-rgb) / 0.72) 344deg,
+    transparent 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0.92;
+}
+
+.w1-dropplaceholder {
+  flex: none;
+  min-height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  border: 1px dashed rgb(var(--ac2-rgb) / 0.55);
+  background: rgb(var(--ac2-rgb) / 0.08);
+  color: var(--ac2-fg);
+  font: 10px / 1.3 var(--mono);
+  text-align: center;
+}
+
 /* ---------- 清单重命名 ---------- */
 
 .w1-todolistrow {
@@ -1294,9 +1405,31 @@
   color: var(--fs);
 }
 
-.w1-todosubrow .done {
+.w1-todosubtext {
+  position: relative;
+  min-width: 0;
+}
+
+.w1-todosubtext::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1px;
+  pointer-events: none;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.w1-todosubtext.done {
   color: var(--su);
-  text-decoration: line-through;
+}
+
+.w1-todosubtext.done::after {
+  transform: scaleX(1);
 }
 
 .w1-todocb.small {
@@ -1315,6 +1448,11 @@
 .w1-todocb.small.on {
   background: linear-gradient(135deg, var(--ac), var(--ac2));
   border-color: transparent;
+}
+
+.w1-todocb.small.pivot span {
+  transform-origin: center;
+  animation: checkPivotIn var(--dur-check) var(--ease-out);
 }
 
 .w1-todosubadd input {
@@ -1354,7 +1492,9 @@
 }
 
 .w1-stateline {
+  position: relative;
   height: 12px;
+  overflow: hidden;
   border-radius: 1px;
   background: linear-gradient(
     90deg,
@@ -1362,16 +1502,27 @@
     rgb(var(--ac2-rgb) / 0.1),
     rgb(var(--ac-rgb) / 0.16)
   );
-  background-size: 220% 100%;
-  animation: w1-statepane-sweep 1.6s var(--ease-soft) infinite;
 }
 
-@keyframes w1-statepane-sweep {
+.w1-stateline::after {
+  content: "";
+  position: absolute;
+  left: -40%;
+  top: 0;
+  bottom: 0;
+  width: 40%;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(var(--glass-hi-rgb) / 0.16), transparent);
+  transform: translateX(-110%);
+  animation: w1-statepane-shimmer 1.6s var(--ease-soft) infinite;
+}
+
+@keyframes w1-statepane-shimmer {
   from {
-    background-position: 120% 0;
+    transform: translateX(-110%);
   }
   to {
-    background-position: -60% 0;
+    transform: translateX(360%);
   }
 }
 
@@ -1512,6 +1663,8 @@
 }
 
 .w1-wkday {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1519,6 +1672,15 @@
   padding: 7px 6px;
   border: 1px solid rgb(var(--bd-rgb) / 0.35);
   background: rgb(var(--field-rgb) / 0.14);
+}
+
+.w1-wkday > :not(.w1-drophalo) {
+  position: relative;
+  z-index: 1;
+}
+
+.w1-wkday:has(.dragging) {
+  z-index: 4;
 }
 
 .w1-wkday.weekend {
@@ -1600,6 +1762,14 @@
 
 .w1-wktask.done .w1-wktitle {
   text-decoration: line-through;
+}
+
+.w1-wkchip.dragging,
+.w1-wktask.dragging {
+  position: relative;
+  z-index: 8;
+  opacity: 0.38;
+  transform: translateY(-4px) scale(1.03);
 }
 
 .w1-wkchip.moved,
@@ -1684,6 +1854,31 @@
   gap: 4px;
 }
 
+.w1-viewseg button {
+  position: relative;
+}
+
+.w1-viewseg .w1-planbtn.on {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ac2-fg);
+}
+
+.w1-viewlabel {
+  position: relative;
+  z-index: 1;
+}
+
+.w1-viewselect {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(var(--ac-rgb) / 0.42);
+  background: rgb(var(--ac-rgb) / 0.12);
+  box-shadow: inset 0 -1px rgb(var(--ac-rgb) / 0.6);
+  pointer-events: none;
+}
+
 .w1-monthview {
   display: flex;
   flex-direction: column;
@@ -1711,6 +1906,8 @@
 }
 
 .w1-mday {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1721,6 +1918,15 @@
   transition:
     border-color var(--dur-ui),
     background-color var(--dur-ui);
+}
+
+.w1-mday > :not(.w1-drophalo) {
+  position: relative;
+  z-index: 1;
+}
+
+.w1-mday:has(.dragging) {
+  z-index: 4;
 }
 
 .w1-mday.out {
@@ -1815,6 +2021,19 @@
 
 .w1-mtask.done {
   opacity: 0.45;
+}
+
+.w1-mtask.dragging {
+  position: relative;
+  z-index: 8;
+  opacity: 0.38;
+  transform: translateY(-4px) scale(1.03);
+}
+
+.w1-mday .w1-dropplaceholder {
+  min-height: 21px;
+  padding: 3px 4px;
+  font-size: 9px;
 }
 
 .w1-mmore {

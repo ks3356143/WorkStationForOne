@@ -1,5 +1,10 @@
-import { selectActiveSession, useWorkstation } from '../store/useWorkstation'
-import { Ticker } from './effects/Ticker'
+import {
+  selectActiveSession,
+  selectApprovalCount,
+  selectPendingSessionId,
+  useWorkstation
+} from '../store/useWorkstation'
+import { RollingNumber } from './RollingNumber'
 import { useNow } from '../lib/useNow'
 import { formatHM } from '../lib/date'
 import { reminderBuckets } from '../lib/reminder-center'
@@ -17,29 +22,8 @@ export function StatusBar({ notify, onShortcuts, onFleet, onReminders }: StatusB
   const sessionCount = useWorkstation((state) => state.sessions.length)
   const session = useWorkstation(selectActiveSession)
   // 审批卡按会话分开保存；状态栏汇总，点击跳到第一个有卡的会话
-  const approvalCount = useWorkstation((state) =>
-    state.sessions.reduce(
-      (count, item) =>
-        count +
-        (state.permission?.sessionId === item.id ? 1 : 0) +
-        (state.toolPermissions[item.id] ? 1 : 0) +
-        (state.mcpPermissions[item.id] ? 1 : 0) +
-        (state.agentQuestions[item.id] ? 1 : 0),
-      0
-    )
-  )
-  const pendingSessionId = useWorkstation((state) => {
-    const pending = state.sessions.find(
-      (item) =>
-        state.permission?.sessionId === item.id ||
-        Boolean(
-          state.toolPermissions[item.id] ||
-            state.mcpPermissions[item.id] ||
-            state.agentQuestions[item.id]
-        )
-    )
-    return pending?.id ?? ''
-  })
+  const approvalCount = useWorkstation(selectApprovalCount)
+  const pendingSessionId = useWorkstation(selectPendingSessionId)
   const motionOn = useWorkstation((state) => state.motionOn)
   const theme = useWorkstation((state) => state.theme)
   const skin = useWorkstation((state) => state.skin)
@@ -88,7 +72,7 @@ export function StatusBar({ notify, onShortcuts, onFleet, onReminders }: StatusB
         title="打开舰队控制台"
         onClick={onFleet}
       >
-        舰队 <Ticker value={sessionCount} />
+        舰队 <RollingNumber value={sessionCount} />
       </button>
       <button
         className={`w1-sbtn w1-st-reminders${reminders.missed.length > 0 ? ' pending' : ''}`}
@@ -96,7 +80,7 @@ export function StatusBar({ notify, onShortcuts, onFleet, onReminders }: StatusB
         title="提醒中心：今天已错过与稍后"
         onClick={onReminders}
       >
-        提醒 {reminders.missed.length > 0 ? <Ticker value={reminders.missed.length} /> : ''}
+        提醒 {reminders.missed.length > 0 ? <RollingNumber value={reminders.missed.length} /> : ''}
       </button>
       {approvalCount > 0 ? (
         <button
@@ -104,7 +88,7 @@ export function StatusBar({ notify, onShortcuts, onFleet, onReminders }: StatusB
           type="button"
           onClick={() => openAgentSession(pendingSessionId)}
         >
-          待审批 {approvalCount}
+          待审批 <RollingNumber value={approvalCount} />
         </button>
       ) : (
         <span>无待审批</span>
@@ -125,8 +109,13 @@ export function StatusBar({ notify, onShortcuts, onFleet, onReminders }: StatusB
         type="button"
         aria-pressed={theme === 'light'}
         aria-label={`当前${themeLabel(theme)}模式，切换主题`}
-        onClick={() => {
-          toggleTheme()
+        onClick={(event) => {
+          const rect = event.currentTarget.getBoundingClientRect()
+          const origin =
+            event.detail === 0
+              ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+              : { x: event.clientX, y: event.clientY }
+          toggleTheme(origin)
           notify(theme === 'dark' ? '已切换到白天模式' : '已切换到夜间模式')
         }}
         title="切换白天与夜间模式"

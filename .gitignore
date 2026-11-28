@@ -3,6 +3,7 @@ out/
 dist/
 .screenshots/
 .superpowers/
+.qoder/
 .pb/
 .probe/
 *.log

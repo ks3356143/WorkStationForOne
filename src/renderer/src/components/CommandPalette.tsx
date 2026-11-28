@@ -15,6 +15,7 @@ import {
   type PaletteGroup
 } from '../lib/commands'
 import { selectActiveSession, useWorkstation } from '../store/useWorkstation'
+import type { ThemeRevealOrigin } from '../lib/theme'
 
 interface CommandPaletteProps {
   onClose: () => void
@@ -100,6 +101,8 @@ export function CommandPalette({
   }>({ notes: [], sessions: [] })
   const [searching, setSearching] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const paletteRef = useRef<HTMLDivElement>(null)
+  const commandOriginRef = useRef<ThemeRevealOrigin | null>(null)
   const closingRef = useRef(false)
   const searchSeq = useRef(0)
   const trimmed = query.trim()
@@ -255,7 +258,12 @@ export function CommandPalette({
     onClose()
   }
 
-  const run = (command: PaletteCommand) => {
+  const panelOrigin = (): ThemeRevealOrigin | undefined => {
+    const rect = paletteRef.current?.getBoundingClientRect()
+    return rect ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : undefined
+  }
+
+  const run = (command: PaletteCommand, origin?: ThemeRevealOrigin) => {
     if (command.disabled || closingRef.current) return
     closingRef.current = true
 
@@ -289,7 +297,7 @@ export function CommandPalette({
         notify(motionOn ? '动效已暂停' : '动效已恢复')
         break
       case 'theme':
-        toggleTheme()
+        toggleTheme(origin ?? panelOrigin())
         notify(theme === 'dark' ? '已切换到白天模式' : '已切换到夜间模式')
         break
       case 'shortcuts':
@@ -349,6 +357,7 @@ export function CommandPalette({
       }}
     >
       <m.div
+        ref={paletteRef}
         className="w1-palette"
         role="dialog"
         aria-modal="true"
@@ -358,6 +367,7 @@ export function CommandPalette({
         exit={{ opacity: 0, transform: 'translateY(-8px)' }}
         transition={{ duration: DURATION.palette, ease: EASE_OUT }}
         onKeyDown={(event) => {
+          commandOriginRef.current = null
           if (event.key === 'Tab') event.preventDefault()
         }}
       >
@@ -408,7 +418,20 @@ export function CommandPalette({
                       value={command.value}
                       disabled={command.disabled}
                       className="w1-paletteitem"
-                      onSelect={() => run(command)}
+                      onPointerDown={(event) => {
+                        commandOriginRef.current = { x: event.clientX, y: event.clientY }
+                      }}
+                      onPointerLeave={() => {
+                        commandOriginRef.current = null
+                      }}
+                      onPointerCancel={() => {
+                        commandOriginRef.current = null
+                      }}
+                      onSelect={() => {
+                        const origin = commandOriginRef.current ?? undefined
+                        commandOriginRef.current = null
+                        run(command, origin)
+                      }}
                     >
                       <span className={`w1-palettebadge${command.badge ? ' agent' : ''}`}>
                         {command.badge ?? ACTION_GLYPH[command.action.kind]}

@@ -10,6 +10,169 @@
   transition-duration: var(--dur-press) !important;
 }
 
+/* 看板任务的位置归位由 Motion layout 驱动，CSS 不再同时过渡 transform。 */
+.w1 .w1-wkchip,
+.w1 .w1-wktask,
+.w1 .w1-mtask {
+  transition-property: border-color, background-color, opacity;
+}
+
+/* 次级 / 工具按钮的内凹按压：固定阴影只改伪元素透明度，不触发布局与阴影重绘。 */
+.w1-inset-press,
+.w1-setbtn {
+  position: relative;
+}
+
+.w1-inset-press::after,
+.w1-setbtn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  box-shadow:
+    inset 0 2px 4px rgb(var(--neu-lo-rgb) / 0.42),
+    inset 0 -1px 0 rgb(var(--glass-hi-rgb) / 0.14);
+  opacity: 0;
+  transition: opacity var(--dur-press) var(--ease-out);
+}
+
+.w1-inset-press:not(:disabled):active::after,
+.w1-setbtn:not(:disabled):active::after {
+  opacity: 1;
+  transition-duration: var(--dur-press);
+}
+
+/* 任务投放：只旋转静态光晕子层，避免动画 CSS 变量触发渐变重绘。 */
+.w1-drophalo > i {
+  animation: w1-drop-spin 2.4s linear infinite;
+}
+
+@keyframes w1-drop-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.w1-dropplaceholder {
+  animation: w1-drop-placeholder-in var(--dur-ui) var(--ease-out) both;
+}
+
+@keyframes w1-drop-placeholder-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scaleY(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 数字滚轮与统计条：只过渡 transform，首次出现从 0 / 空条开始。 */
+.w1-rolling {
+  display: inline-flex;
+  align-items: flex-end;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.w1-rolling-window {
+  position: relative;
+  display: inline-block;
+  width: 1ch;
+  height: 1em;
+  overflow: hidden;
+  vertical-align: bottom;
+  visibility: hidden;
+}
+
+.w1-rolling-reel {
+  position: absolute;
+  inset: 0;
+  display: block;
+  visibility: visible;
+  transform: translateY(calc(var(--rolling-digit) * -1em));
+  transition-timing-function: var(--ease-out);
+}
+
+.w1-rolling-reel::before {
+  content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9";
+  display: block;
+  white-space: pre;
+  line-height: 1;
+}
+
+.w1-rolling-static {
+  display: block;
+  height: 1em;
+  line-height: 1;
+  white-space: pre;
+}
+
+.w1-rollstat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.w1-rollstathead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  font: 11px / 1.2 var(--mono);
+  color: var(--su);
+}
+
+.w1-rollstathead > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.w1-rollstathead b {
+  flex: none;
+  color: var(--fg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.w1-rollstattrack {
+  height: 4px;
+  overflow: hidden;
+  background: rgb(var(--bd-rgb) / 0.35);
+}
+
+.w1-rollstattrack i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, rgb(var(--ac-rgb) / 0.4), var(--ac));
+  transform-origin: left;
+  transition: transform 450ms var(--ease-out);
+}
+
+.w1-rollstat-energy .w1-rollstattrack i,
+.w1-rollstat-habit .w1-rollstattrack i {
+  background: linear-gradient(90deg, rgb(var(--ac2-rgb) / 0.4), var(--ac2));
+}
+
+@starting-style {
+  /* 位数变化新挂载的 reel 从 0 位滚入，已有位继续按稳定 key 过渡。 */
+  .w1-rolling-window .w1-rolling-reel {
+    transform: translateY(0);
+  }
+
+  .w1-rollstattrack i {
+    transform: scaleX(0);
+  }
+}
+
 /* 平滑滚动定位：非虚拟列表容器缓动滚动（虚拟列表保持瞬时以免错位）；reduced-motion 禁用 */
 @media (prefers-reduced-motion: no-preference) {
   .w1-todoscroll,
@@ -194,6 +357,7 @@
 .w1-palette,
 .w1-focus-box,
 .w1-toast,
+.w1-toastexpand,
 .w1-lcard,
 .w1-pop {
   --glass-rim: conic-gradient(from var(--edge-angle), var(--glass-edge));
@@ -252,11 +416,8 @@
   position: relative;
   opacity: 1;
   /* 静止态必须为 none：非 none transform 会成为 fixed 后代的包含块，
-     使视图内模态遮罩只压暗舞台、背景仍可点击。入场靠 @starting-style 过渡。 */
+     使视图内模态遮罩只压暗舞台、背景仍可点击。入场由 Motion 负责。 */
   transform: none;
-  transition:
-    opacity var(--dur-view) var(--ease-out),
-    transform var(--dur-view) var(--ease-out);
 }
 
 /* HUD 过场扫线：只画在视图顶层，不参与布局 */
@@ -289,13 +450,6 @@
   100% {
     opacity: 0;
     transform: translateY(100vh);
-  }
-}
-
-@starting-style {
-  .w1-view {
-    opacity: 0;
-    transform: translateY(6px);
   }
 }
 
@@ -388,6 +542,30 @@
   animation: none;
   opacity: 1;
   mix-blend-mode: normal;
+}
+
+/* 主题换肤：旧快照保持不动，只让新快照从触发点向外铺开。 */
+html.theme-revealing::view-transition-old(root) {
+  animation: none;
+  opacity: 1;
+}
+
+html.theme-revealing::view-transition-new(root) {
+  animation: theme-reveal 520ms var(--ease-out) both;
+  clip-path: circle(
+    var(--theme-reveal-r, 100vmax) at var(--theme-reveal-x, 50vw) var(--theme-reveal-y, 50vh)
+  );
+}
+
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(0px at var(--theme-reveal-x, 50vw) var(--theme-reveal-y, 50vh));
+  }
+  to {
+    clip-path: circle(
+      var(--theme-reveal-r, 100vmax) at var(--theme-reveal-x, 50vw) var(--theme-reveal-y, 50vh)
+    );
+  }
 }
 
 ::view-transition-group(*) {
@@ -624,6 +802,39 @@
   opacity: 1;
 }
 
+/* Shift Card：独立错层只做 transform / opacity，不碰卡片本身的微倾 transform。 */
+.w1-shiftlayer {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  transform: translate3d(-4px, 4px, 0) rotate(-0.6deg);
+  transition:
+    transform var(--dur-reveal) var(--ease-out),
+    opacity var(--dur-reveal) var(--ease-out);
+}
+
+.w1-shiftlayer i {
+  position: absolute;
+  inset: 9px;
+  border: 1px solid rgb(var(--prism-1-rgb) / 0.26);
+  background: linear-gradient(
+    135deg,
+    rgb(var(--prism-1-rgb) / 0.16),
+    transparent 45%,
+    rgb(var(--prism-2-rgb) / 0.2)
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .w1-bento .w1-card:hover .w1-shiftlayer {
+    opacity: 0.72;
+    transform: translate3d(3px, -2px, 0) rotate(0.7deg);
+  }
+}
+
 /* 流光边框：1px 的旋转光束，只给运行中 / 待审批 / 首选这类状态面 */
 @property --beam-angle {
   syntax: "<angle>";
@@ -749,6 +960,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .w1-spot,
+  .w1-shiftlayer,
   .w1-beamlayer,
   .w1-ripple {
     display: none;
@@ -764,9 +976,14 @@
     color: var(--fg);
     -webkit-text-fill-color: var(--fg);
   }
+
+  .w1-toaststack .w1-toast {
+    transition: none !important;
+  }
 }
 
 .w1.motion-off .w1-spot,
+.w1.motion-off .w1-shiftlayer,
 .w1.motion-off .w1-spotborder,
 .w1.motion-off .w1-beamlayer,
 .w1.motion-off .w1-focus-foil,
@@ -786,4 +1003,203 @@
 .w1.motion-off .w1-send,
 .w1.motion-off .w1-todoadd {
   translate: none;
+}
+
+.w1.motion-off .w1-toaststack .w1-toast {
+  transition: none !important;
+}
+
+/* 控件微反馈（v0.94.0）：减少动效时保留终态，不播放旋入、划线、微光或内凹过渡。 */
+@media (prefers-reduced-motion: reduce) {
+  .w1-task.celebrate .w1-cb svg,
+  .w1-todorowwrap.celebrate .w1-todocb svg,
+  .w1-todocb.small.pivot span,
+  .w1-hdot.pivot svg,
+  .w1-stateline::after,
+  .w1-rolling-reel,
+  .w1-rollstattrack i {
+    animation: none !important;
+  }
+
+  .w1-rolling-reel,
+  .w1-rollstattrack i {
+    transition: none !important;
+  }
+
+  .w1-ttext::after,
+  .w1-todotitletext::after,
+  .w1-todosubtext::after,
+  .w1-hnametext::after,
+  .w1-inset-press::after,
+  .w1-setbtn::after {
+    transition: none !important;
+  }
+
+  .w1-stateline::after,
+  .w1-inset-press::after,
+  .w1-setbtn::after {
+    opacity: 0 !important;
+  }
+
+  .w1-drophalo {
+    display: none;
+  }
+
+  .w1-dropplaceholder {
+    animation: none !important;
+  }
+
+  .w1-todorowwrap.dragging,
+  .w1-wkchip.dragging,
+  .w1-wktask.dragging,
+  .w1-mtask.dragging {
+    transform: none !important;
+    transition: none !important;
+  }
+}
+
+.w1.motion-off .w1-task.celebrate .w1-cb svg,
+.w1.motion-off .w1-todorowwrap.celebrate .w1-todocb svg,
+.w1.motion-off .w1-todocb.small.pivot span,
+.w1.motion-off .w1-hdot.pivot svg,
+.w1.motion-off .w1-stateline::after,
+.w1.motion-off .w1-rolling-reel,
+.w1.motion-off .w1-rollstattrack i {
+  animation: none !important;
+  transition: none !important;
+}
+
+.w1.motion-off .w1-ttext::after,
+.w1.motion-off .w1-todotitletext::after,
+.w1.motion-off .w1-todosubtext::after,
+.w1.motion-off .w1-hnametext::after,
+.w1.motion-off .w1-inset-press::after,
+.w1.motion-off .w1-setbtn::after {
+  transition: none !important;
+}
+
+.w1-deadlinering {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ac-fg);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.w1-deadlinering svg {
+  transform: rotate(-90deg);
+}
+
+.w1-deadlinetrack,
+.w1-deadlineprogress {
+  fill: none;
+}
+
+.w1-deadlinetrack {
+  stroke: rgb(var(--bd-rgb) / 0.72);
+}
+
+.w1-deadlineprogress {
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.w1-deadlinering.warning {
+  color: var(--wn-fg);
+}
+
+.w1-deadlinering.expired {
+  color: var(--dg-fg);
+}
+
+.w1-morphaction-content {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.w1-spring-accordion {
+  min-width: 0;
+  transform-origin: top;
+}
+
+.w1-animatedtabslist {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.w1-animatedtab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  isolation: isolate;
+}
+
+.w1-animatedtabindicator {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid rgb(var(--ac-rgb) / 0.42);
+  background: rgb(var(--ac-rgb) / 0.12);
+}
+
+.w1-animatedtabcount {
+  font-variant-numeric: tabular-nums;
+}
+
+.w1-animatedtabpanel {
+  min-width: 0;
+}
+
+.w1.motion-off .w1-stateline::after,
+.w1.motion-off .w1-inset-press::after,
+.w1.motion-off .w1-setbtn::after {
+  opacity: 0 !important;
+}
+
+.w1.motion-off .w1-drophalo {
+  display: none;
+}
+
+.w1.motion-off .w1-dropplaceholder {
+  animation: none !important;
+}
+
+.w1.motion-off .w1-todorowwrap.dragging,
+.w1.motion-off .w1-wkchip.dragging,
+.w1.motion-off .w1-wktask.dragging,
+.w1.motion-off .w1-mtask.dragging {
+  transform: none !important;
+  transition: none !important;
+}
+
+/* Agent 流式反馈：减少动效时等待点静止、首段直接显示、句尾光标不闪。 */
+@media (prefers-reduced-motion: reduce) {
+  .w1-streamtext,
+  .w1-streamwaiting .w1-typing-dots i,
+  .w1-atext-streaming > .w1-md > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
+  .w1-atext-streaming
+    > .w1-md
+    > blockquote:last-child
+    > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
+  .w1-atext-streaming > .w1-md > :is(ul, ol):last-child > li:last-child::after {
+    animation: none !important;
+  }
+}
+
+.w1.motion-off .w1-streamtext,
+.w1.motion-off .w1-streamwaiting .w1-typing-dots i,
+.w1.motion-off .w1-atext-streaming > .w1-md > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
+.w1.motion-off
+  .w1-atext-streaming
+  > .w1-md
+  > blockquote:last-child
+  > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
+.w1.motion-off .w1-atext-streaming > .w1-md > :is(ul, ol):last-child > li:last-child::after {
+  animation: none !important;
 }

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
+import { m } from 'motion/react'
 import { formatClock, planDay } from '../../lib/planner'
+import { DURATION, EASE_OUT, directionContentVariants, motionDisabled } from '../../lib/motion'
 import type { Task } from '../../types'
 
 interface SchedulePreviewProps {
@@ -18,6 +20,8 @@ export function SchedulePreview({
   onClose
 }: SchedulePreviewProps) {
   const closeRef = useRef<HTMLButtonElement>(null)
+  const reduceMotion = motionDisabled()
+  const backdropVariants = directionContentVariants(0)
   const plan = planDay(tasks, today, nowMinutes)
   const byId = new Map(tasks.map((task) => [task.id, task]))
   const blocks = plan.blocks.filter((block) => byId.has(block.taskId))
@@ -44,20 +48,28 @@ export function SchedulePreview({
   }, [onClose])
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: 点击遮罩关闭是模态惯用交互，键盘用户走 Esc
-    <div
+    <m.div
       className="w1-modalbackdrop"
       role="presentation"
+      variants={backdropVariants}
+      initial={reduceMotion ? false : 'initial'}
+      animate="animate"
+      exit={reduceMotion ? undefined : 'exit'}
+      transition={{ duration: DURATION.modalBackdrop, ease: EASE_OUT }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div
+      <m.div
         className="w1-modal w1-sched"
         role="dialog"
         aria-modal="true"
         aria-label="排程预览"
         tabIndex={-1}
+        initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={reduceMotion ? undefined : { opacity: 0, y: 8 }}
+        transition={{ duration: DURATION.view, ease: EASE_OUT }}
       >
         <div className="w1-modalhead">
           <span className="w1-eyebrow">// 排程预览</span>
@@ -127,7 +139,7 @@ export function SchedulePreview({
             </button>
           </div>
         </div>
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   )
 }

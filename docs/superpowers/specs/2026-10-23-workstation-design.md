@@ -508,6 +508,21 @@ B‴ 极光 HUD：深靛黑背景上的紫→青极光，每张卡片玻璃，�
 - 窗口失焦/最小化：给根节点加 `.app-blurred`，暂停常驻 CSS 动画。
 - 目标 60fps；单次长任务 ≤ 50ms；动效不得触发布局抖动。
 
+### 10.7 v0.94.0 实现补充
+
+- 详细方案以 [全站高感知动效反馈层设计](2026-11-24-motion-feedback-layer-design.md) 为实现基线；本节只记录主规格的衔接，不复制动效清单与验证计数。
+- 技术分工在原表上补一层：Motion 负责 React 编排、方向标签、面板进退场与 layout；View Transition 负责列表重排、任务/笔记共享元素与主题圆形扩散；CSS 负责 press、拖拽光晕、骨架等合成层动画。
+- 主视图只播 140ms 淡入 + 6px 位移，不等待退场；Shift Card 仅限今日 bento。状态岛按 `contentKey` 设置 `layoutDependency`，只在状态变化时 morph，不新增常驻循环。
+- 原生拖拽在 capture 阶段初始化/清理，目标按嵌套深度处理 dragleave；共享元素使用唯一临时名并在更新前清名、结束后按代次释放。主题连点由最新序列落地，Toast action 只移除当前通知，流式问题卡与已有消息会门控独立 typing。
+- 本版不改业务数据规则、数据库与 preload；所有效果在 `prefers-reduced-motion` 或 `.motion-off` 下直接呈现终态，或只保留静态颜色反馈。最终回归结论统一记录在 [docs/status.md](../../status.md)。
+
+### 10.8 v0.95.0 共享原语补充
+
+- 详细方案以 [Motion 交互完整性与共享原语设计](2026-11-28-motion-primitives-design.md) 为实现基线；本轮只叠加反馈，不删除、不替换、不静默禁用 v0.94.0 及更早动效。
+- `components/motion/` 提供 `SpringAccordion`、`MorphActionButton`、`AnimatedTabs`、`DeadlineRing`、`SpringLayout` 五个共享原语；业务状态仍留在调用组件，不新增数据库、IPC 或 preload。
+- 页签退场面板进入 `inert` 且不接收指针事件；看板返回期间旧列表立即卸载，避免冻结旧行与目标 chip 同时持有共享元素名。MCP 审批环与主进程共用 `MCP_PERMISSION_TIMEOUT_MS`，按展示起点倒计时。
+- 所有原语复用 `useReducedMotion()` 与 `motionDisabled()`；layout 只用于低频面板和跨列调度，长列表与虚拟线程不接管。
+
 ## 11. 技术栈与依赖策略
 
 > 实现状态（2026-10-28）：实际依赖与打包方式已简化（无 electron-builder、无 SDK、格式与 lint 用 Biome），以 `package.json` 与 §0 为准；本节保留原始选型记录。

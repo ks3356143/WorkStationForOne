@@ -1,7 +1,84 @@
 import { describe, expect, it } from 'vitest'
-import { minutesFromRatio, scopeDropPatch, timeFromRatio } from './dnd'
+import {
+  clearDropZones,
+  enterDropZone,
+  isDropZoneRelated,
+  leaveDropZone,
+  minutesFromRatio,
+  scopeDropPatch,
+  timeFromRatio
+} from './dnd'
 
 const TODAY = '2026-10-27'
+
+describe('drop zone depth', () => {
+  it('同格嵌套 enter/leave 逐层计数，离开后不会变成负数', () => {
+    const depths = new Map<string, number>()
+
+    expect(enterDropZone(depths, 'A')).toBe(1)
+    expect(enterDropZone(depths, 'A')).toBe(2)
+    expect(leaveDropZone(depths, 'A')).toEqual({ depth: 1, active: true })
+    expect(depths.get('A')).toBe(1)
+    expect(leaveDropZone(depths, 'A')).toEqual({ depth: 0, active: false })
+    expect(depths.has('A')).toBe(false)
+    expect(leaveDropZone(depths, 'A')).toEqual({ depth: 0, active: false })
+  })
+
+  it('内部离开也减深度但保留高亮，真正离开后清除高亮', () => {
+    const depths = new Map<string, number>()
+
+    enterDropZone(depths, 'A')
+    enterDropZone(depths, 'A')
+
+    expect(leaveDropZone(depths, 'A', true)).toEqual({ depth: 1, active: true })
+    expect(depths.get('A')).toBe(1)
+    expect(leaveDropZone(depths, 'A', false)).toEqual({ depth: 0, active: false })
+    expect(depths.has('A')).toBe(false)
+  })
+
+  it('跨目标格 A/B 的深度与高亮互不影响', () => {
+    const depths = new Map<string, number>()
+
+    enterDropZone(depths, 'A')
+    enterDropZone(depths, 'A')
+    enterDropZone(depths, 'B')
+
+    expect([...depths]).toEqual([
+      ['A', 2],
+      ['B', 1]
+    ])
+    expect(leaveDropZone(depths, 'A', true)).toEqual({ depth: 1, active: true })
+    expect(depths.get('B')).toBe(1)
+    expect(leaveDropZone(depths, 'B')).toEqual({ depth: 0, active: false })
+    expect(depths.get('A')).toBe(1)
+  })
+
+  it('清空所有目标格深度后可以重新进入', () => {
+    const depths = new Map<string, number>()
+
+    enterDropZone(depths, 'A')
+    enterDropZone(depths, 'B')
+    clearDropZones(depths)
+
+    expect(depths.size).toBe(0)
+    expect(enterDropZone(depths, 'A')).toBe(1)
+  })
+})
+
+describe('isDropZoneRelated', () => {
+  const child = { nodeType: 1 } as unknown as EventTarget
+  const outside = { nodeType: 1 } as unknown as EventTarget
+
+  it('目标子元素之间的 dragleave 仍视为位于目标内', () => {
+    expect(isDropZoneRelated({ contains: (node) => node === child }, child)).toBe(true)
+  })
+
+  it('移到目标外或缺少 relatedTarget 时结束高亮', () => {
+    expect(isDropZoneRelated({ contains: (node) => node === child }, outside)).toBe(false)
+    expect(isDropZoneRelated({ contains: () => true }, null)).toBe(false)
+    expect(isDropZoneRelated({ contains: () => true }, {} as EventTarget)).toBe(false)
+  })
+})
 
 describe('scopeDropPatch', () => {
   it('今天与即将到来分别把截止日期设为今天和明天', () => {

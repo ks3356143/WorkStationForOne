@@ -4,6 +4,8 @@ import { dateKey } from '../../../shared/date-key'
 import { habitHeatmap, habitStats } from '../lib/habit-stats'
 import { DURATION, EASE_OUT } from '../lib/motion'
 import type { Habit } from '../types'
+import { RollingNumber } from './RollingNumber'
+import { RollingStatBar } from './RollingStatBar'
 
 interface HabitStatsSheetProps {
   habits: Habit[]
@@ -61,7 +63,7 @@ export function HabitStatsSheet({ habits, onClose }: HabitStatsSheetProps) {
           <div>
             <h2>近 26 周。</h2>
             <p>
-              {habits.length} 个习惯 · 截至 {today}
+              <RollingNumber value={habits.length} /> 个习惯 · 截至 {today}
             </p>
           </div>
         </div>
@@ -94,19 +96,35 @@ function HabitStatsRow({ habit, today }: { habit: Habit; today: string }) {
         <b className="w1-hstatname">{habit.name}</b>
         <span className="w1-hstatmeta">
           <span>
-            当前 <b>{stats.current}</b> 天
+            当前{' '}
+            <b>
+              <RollingNumber value={stats.current} />
+            </b>{' '}
+            天
           </span>
           <span>
-            最佳 <b>{stats.best}</b> 天
+            最佳{' '}
+            <b>
+              <RollingNumber value={stats.best} />
+            </b>{' '}
+            天
           </span>
           <span>
-            近 30 天 <b>{rate}%</b>
-          </span>
-          <span>
-            累计 <b>{stats.total}</b> 次
+            累计{' '}
+            <b>
+              <RollingNumber value={stats.total} />
+            </b>{' '}
+            次
           </span>
         </span>
       </header>
+      <RollingStatBar
+        label="近 30 天完成率"
+        value={rate}
+        max={100}
+        format={(value) => `${value}%`}
+        className="w1-rollstat-habit w1-hstatrate"
+      />
       <div
         className="w1-hstatgrid"
         role="img"

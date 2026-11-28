@@ -140,6 +140,7 @@ export interface Permission {
 }
 
 export interface FocusSession {
+  id: string
   label: string
   minutes: number
   /** free=单次倒计时（默认）；pomodoro=结构化番茄钟 */
@@ -243,6 +244,10 @@ export interface WorkstationData {
   theme: Theme
   skin: Skin
   focus: FocusSession | null
+  /** 专注层是否可见；收起时计时器仍持续运行。 */
+  focusOverlayOpen: boolean
+  /** 当前剩余秒数，供顶栏状态岛显示；没有专注时为 null。 */
+  focusRemaining: number | null
   quickNoteOpen: boolean
   persistenceError: string | null
 }

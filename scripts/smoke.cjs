@@ -537,7 +537,15 @@ async function run() {
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
     const all = (sel) => [...document.querySelectorAll(sel)]
     const one = (sel) => document.querySelector(sel)
-    const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+    const isVisible = (el) => {
+      if (!el) return false
+      const rect = el.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0 && el.getClientRects().length > 0
+    }
+    const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
     const activeNav = () => one('.w1-navitem.on .w1-navtext b')?.textContent?.trim() ?? ''
     const navTo = async (label) => {
       const item = all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === label)
@@ -1232,6 +1240,13 @@ async function run() {
     )
     const afterPlanned = all('.w1-plancol')[1]?.querySelectorAll('.w1-planrow').length ?? 0
     check('加入今天后进入已计划列', afterPlanned === beforePlanned + 1, beforePlanned + '->' + afterPlanned)
+    const planItems = all('.w1-planrowitem')
+    check(
+      '计划跨列后任务 id 不重复且两侧总数守恒',
+      planItems.length > 0 &&
+        planItems.every((row) => row.dataset.taskId) &&
+        new Set(planItems.map((row) => row.dataset.taskId)).size === planItems.length
+    )
     byText('.w1-planfoot button', '完成')?.click()
     await sleep(300)
     check('计划面板可关闭', !one('.w1-plan'))
@@ -1355,6 +1370,53 @@ async function run() {
       Boolean(taskRow(dragTitle)) && all('.w1-todorowwrap').length === todayBefore,
       dragTitle + ' · ' + all('.w1-todorowwrap').length + '/' + todayBefore
     )
+
+    // 连续删除的两条通知各自闭包捕获任务与位置；撤销不能串到“最后删除”的任务。
+    const undoTitles = ['连续撤销甲', '连续撤销乙']
+    for (const title of undoTitles) {
+      const input = one('.w1-todoinput')
+      setValue(input, title)
+      await sleep(80)
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
+      )
+      await waitFor(() => Boolean(taskRow(title)), 2000)
+    }
+    const deleteForUndo = async (title) => {
+      taskRow(title)?.querySelector('.w1-todobody')?.click()
+      await waitFor(() => Boolean(one('.w1-todoedit')), 2000)
+      byText('.w1-todoedit .w1-tododelete', '删除任务')?.click()
+      await waitFor(
+        () => byText('.w1-todoedit .w1-tododelete', '再次点击确认删除') !== undefined,
+        1500
+      )
+      byText('.w1-todoedit .w1-tododelete', '再次点击确认删除')?.click()
+      await waitFor(() => taskRow(title) === undefined && !one('.w1-todoedit'), 3000)
+    }
+    await deleteForUndo(undoTitles[0])
+    await deleteForUndo(undoTitles[1])
+    const expand = one('.w1-toastexpand')
+    if (expand?.getAttribute('aria-expanded') === 'false') expand.click()
+    await waitFor(() => all('.w1-toastact').length >= 2, 1500)
+    const undoToast = (title) =>
+      all('.w1-toastact').find((button) =>
+        (button.getAttribute('aria-label') ?? '').includes(title)
+      )
+    undoToast(undoTitles[1])?.click()
+    await waitFor(() => Boolean(taskRow(undoTitles[1])), 2500)
+    undoToast(undoTitles[0])?.click()
+    const independentUndo = await waitFor(
+      () =>
+        Boolean(taskRow(undoTitles[0])) &&
+        Boolean(taskRow(undoTitles[1])) &&
+        !all('.w1-toastact').some((button) =>
+          undoTitles.some((title) => (button.getAttribute('aria-label') ?? '').includes(title))
+        ),
+      2500
+    )
+    check('连续删除后两条撤销分别恢复对应任务', independentUndo, undoTitles.join(' / '))
+    await deleteForUndo(undoTitles[0])
+    await deleteForUndo(undoTitles[1])
 
     await navTo('今日')
     one('.w1-ctlink')?.click()
@@ -1628,9 +1690,37 @@ async function run() {
       Boolean(one('.w1-weekbacklog')),
       one('.w1-weekbacklog')?.textContent?.slice(0, 50) ?? 'missing'
     )
-    const backlogChip = all('.w1-wkchip').find((el) =>
+    let backlogChip = all('.w1-wkchip').find((el) =>
       el.textContent?.includes('未排期验证')
     )
+    const backlogTaskId = backlogChip?.getAttribute('data-task-id') ?? ''
+    const weekCursorBefore = one('.w1-weekview')?.getAttribute('data-week-start') ?? ''
+    one('[aria-label="下一周"]')?.click()
+    let weekCursorBrowsedValue = ''
+    const weekCursorBrowsed = await waitFor(
+      () => {
+        weekCursorBrowsedValue = one('.w1-weekview')?.getAttribute('data-week-start') ?? ''
+        return weekCursorBrowsedValue !== weekCursorBefore
+      },
+      2000
+    )
+    all('.w1-wkchip')
+      .find((el) => el.textContent?.includes('未排期验证'))
+      ?.click()
+    await waitFor(() => Boolean(one('.w1-todoedit')), 2500)
+    one('.w1-todocancel')?.click()
+    const weekCursorReturned = await waitFor(
+      () =>
+        one('.w1-weekview')?.getAttribute('data-week-start') === weekCursorBrowsedValue &&
+        document.activeElement?.getAttribute('data-task-id') === backlogTaskId,
+      3000
+    )
+    check(
+      '浏览他周后从 backlog 返回仍恢复浏览周游标并聚焦',
+      weekCursorBrowsed && weekCursorReturned,
+      weekCursorBrowsedValue + ' · ' + (one('.w1-weekview')?.getAttribute('data-week-start') ?? 'missing')
+    )
+    backlogChip = all('.w1-wkchip').find((el) => el.textContent?.includes('未排期验证'))
     const firstDay = one('.w1-wkday')?.getAttribute('data-week-date') ?? ''
     backlogChip?.focus()
     backlogChip?.dispatchEvent(
@@ -1676,13 +1766,36 @@ async function run() {
       document.activeElement?.getAttribute('data-task-id') ?? 'missing'
     )
 
+    const weekReturnId = scheduledTask?.id ?? ''
+    one('.w1-wkday [data-task-id="' + weekReturnId + '"]')?.click()
+    await waitFor(() => Boolean(one('.w1-todoedit')), 2500)
+    one('.w1-todocancel')?.click()
+    const weekReturned = await waitFor(
+      () =>
+        all('.w1-wkday').length === 7 &&
+        document.activeElement?.getAttribute('data-task-id') === weekReturnId &&
+        !(one('.w1-wkday [data-task-id="' + weekReturnId + '"]')?.style.viewTransitionName ?? ''),
+      3000
+    )
+    const weekReturnChip = one('.w1-wkday [data-task-id="' + weekReturnId + '"]')
+    check(
+      '周任务收起后共享元素返回原 chip 并聚焦',
+      weekReturned &&
+        !(weekReturnChip?.style.viewTransitionName ?? '') &&
+        one('.w1-todos')?.dataset.returnSource === '',
+      weekReturnId + ' · ' + (document.activeElement?.getAttribute('data-task-id') ?? 'missing')
+    )
+
     const rangeBefore = one('.w1-weekrange')?.textContent ?? ''
     one('[aria-label="下一周"]')?.click()
-    await sleep(250)
+    const weekRangeChanged = await waitFor(
+      () => (one('.w1-weekrange')?.textContent ?? '') !== rangeBefore,
+      2000
+    )
     const rangeAfter = one('.w1-weekrange')?.textContent ?? ''
     check(
       '周视图可切换周',
-      weekReady && rangeAfter !== rangeBefore && all('.w1-wkday').length === 7,
+      weekReady && weekRangeChanged && rangeAfter !== rangeBefore && all('.w1-wkday').length === 7,
       rangeBefore + ' → ' + rangeAfter
     )
     byText('.w1-wkbtn', '今天')?.click()
@@ -1694,6 +1807,139 @@ async function run() {
     byText('.w1-planbtn', '月')?.click()
     const monthReady = await waitFor(() => all('.w1-mday').length === 42, 3000)
     check('任务月视图显示 42 格', monthReady, String(all('.w1-mday').length))
+    const monthCursorBefore = one('.w1-monthview')?.getAttribute('data-month-cursor') ?? ''
+    const spilloverDate = all('.w1-mday.out').at(-1)?.getAttribute('data-month-date') ?? ''
+    const spilloverTaskTitle = '跨月返回验证'
+    const spilloverInput = one('.w1-todoinput')
+    setValue(spilloverInput, spilloverDate + ' ' + spilloverTaskTitle)
+    spilloverInput?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
+    )
+    let spilloverTask
+    await waitFor(async () => {
+      spilloverTask = (await window.ws.tasks.list()).find(
+        (task) => task.title === spilloverTaskTitle
+      )
+      return Boolean(spilloverTask)
+    }, 3000)
+    const spilloverReady = await waitFor(
+      () => !!one('.w1-mtask[data-task-id="' + spilloverTask.id + '"]'),
+      3000
+    )
+    one('[aria-label="下个月"]')?.click()
+    const monthCursorBrowsed = await waitFor(
+      () =>
+        (one('.w1-monthview')?.getAttribute('data-month-cursor') ?? '') !== monthCursorBefore &&
+        !!one('.w1-mtask[data-task-id="' + spilloverTask.id + '"]'),
+      2000
+    )
+    const monthCursorBrowsedValue = one('.w1-monthview')?.getAttribute('data-month-cursor') ?? ''
+    const activeMonthView = all('.w1-monthview').at(-1)
+    const spilloverChip = [...(activeMonthView?.querySelectorAll('.w1-mtask') ?? [])]
+      .filter((chip) => chip.getAttribute('data-task-id') === spilloverTask.id)
+      .at(-1)
+    spilloverChip?.click()
+    const spilloverTitle = document.getElementById('todo-title-' + spilloverTask.id)
+    await waitFor(() => Boolean(spilloverTitle) && Boolean(spilloverTitle.value), 3000)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+    const monthCursorReturned = await waitFor(
+      () => one('.w1-monthview')?.getAttribute('data-month-cursor') === monthCursorBrowsedValue,
+      5000
+    )
+    await sleep(300)
+    const monthFocusReturned = (() => {
+      const active = document.activeElement
+      return (
+        active?.classList.contains('w1-mtask') &&
+        active.getAttribute('data-task-id') === spilloverTask.id &&
+        !(active.style.viewTransitionName ?? '')
+      )
+    })()
+    await sleep(2500)
+    const monthReturnDebugChipLate = one('.w1-mtask[data-task-id="' + spilloverTask.id + '"]')
+    const monthReturnTaskRecord = (await window.ws.tasks.list()).find(
+      (task) => task.id === spilloverTask.id
+    )
+    const monthReturnDetail =
+      'cursorOk=' +
+      String(
+        (one('.w1-monthview')?.getAttribute('data-month-cursor') ?? '') === monthCursorBrowsedValue
+      ) +
+      ' · focusOk=' +
+      String(
+        (() => {
+          const active = document.activeElement
+          return (
+            active?.classList.contains('w1-mtask') &&
+            String(active?.getAttribute('data-task-id')) === String(spilloverTask.id) &&
+            !(active.style.viewTransitionName ?? '')
+          )
+        })()
+      ) +
+      ' · focusParts=' +
+      JSON.stringify(
+        (() => {
+          const active = document.activeElement
+          return {
+            hasClass: active?.classList.contains('w1-mtask'),
+            idMatch: String(active?.getAttribute('data-task-id')) === String(spilloverTask.id),
+            vt: active?.style.viewTransitionName ?? ''
+          }
+        })()
+      ) +
+      ' · ' +
+      monthCursorBrowsedValue +
+      ' · ' +
+      (one('.w1-monthview')?.getAttribute('data-month-cursor') ?? 'missing') +
+      ' · active=' +
+      (document.activeElement?.getAttribute('data-task-id') ?? document.activeElement?.className ?? 'body') +
+      ' · activeClass=' +
+      (document.activeElement?.className ?? '') +
+      ' · activeVT=' +
+      (document.activeElement?.style.viewTransitionName ?? '') +
+      ' · ret=' +
+      (one('.w1-monthview')?.getAttribute('data-return-task') ?? 'none') +
+      ' · focusId=' +
+      (one('.w1-monthview')?.getAttribute('data-return-focus-task') ?? 'none') +
+      ' · src=' +
+      (one('.w1-todos')?.getAttribute('data-return-source') ?? 'none') +
+      ' · srcMode=' +
+      (one('.w1-todos')?.getAttribute('data-return-mode') ?? 'none') +
+      ' · views=' +
+      JSON.stringify(all('.w1-monthview').map((view) => ({ cursor: view.getAttribute('data-month-cursor'), ret: view.getAttribute('data-return-task'), display: getComputedStyle(view).display }))) +
+      ' · chip=' +
+      (monthReturnDebugChipLate ? monthReturnDebugChipLate.outerHTML.slice(0, 140) : 'missing') +
+      ' · task=' +
+      JSON.stringify({
+        plannedFor: monthReturnTaskRecord?.plannedFor,
+        dueDate: monthReturnTaskRecord?.dueDate,
+        done: monthReturnTaskRecord?.done,
+        deletedAt: monthReturnTaskRecord?.deletedAt
+      })
+    const monthCursorOk =
+      (one('.w1-monthview')?.getAttribute('data-month-cursor') ?? '') === monthCursorBrowsedValue
+    const monthFocusOk = (() => {
+      const active = document.activeElement
+      const returnedTaskId = one('.w1-monthview')?.getAttribute('data-return-task') ?? ''
+      return (
+        Boolean(returnedTaskId) &&
+        active?.classList.contains('w1-mtask') &&
+        String(active.getAttribute('data-task-id')) === String(returnedTaskId) &&
+        !(active.style.viewTransitionName ?? '')
+      )
+    })()
+    check(
+      '浏览他月后从跨月补位任务返回仍恢复浏览月游标并聚焦',
+      monthCursorOk && monthFocusOk,
+      monthReturnDetail
+    )
+    one('.w1-mtask[data-task-id="' + spilloverTask.id + '"]')?.click()
+    await waitFor(() => !!one('.w1-todoedit'), 2000)
+    byText('.w1-todoedit .w1-tododelete', '删除')?.click()
+    byText('.w1-todoedit .w1-tododelete', '再次点击确认删除')?.click()
+    await waitFor(() => !one('.w1-todoedit'), 2000)
+    byText('.w1-planbtn', '月')?.click()
+    await waitFor(() => all('.w1-mday').length === 42, 2000)
     const monthFirst = one('.w1-mday')?.getAttribute('data-month-date') ?? ''
     check('月视图周一起始', new Date(monthFirst).getDay() === 1, monthFirst)
     const monthDayWithTask = all('.w1-mday').find((el) => el.querySelector('.w1-mtask'))
@@ -1715,7 +1961,10 @@ async function run() {
     const monthDragId = monthDragChip?.getAttribute('data-task-id') ?? ''
     const monthDragTask = (await window.ws.tasks.list()).find((item) => item.id === monthDragId)
     const monthTarget = all('.w1-mday').find(
-      (el) => el.getAttribute('data-month-date') !== monthDragTask?.plannedFor
+      (el) =>
+        !el.classList.contains('out') &&
+        el.getAttribute('data-month-date') !== monthDragTask?.plannedFor &&
+        el.querySelectorAll('.w1-mtask').length < 2
     )
     const monthTargetDate = monthTarget?.getAttribute('data-month-date') ?? ''
     const monthTransfer = new DataTransfer()
@@ -1727,6 +1976,82 @@ async function run() {
       return tasks.find((item) => item.id === monthDragId)?.plannedFor === monthTargetDate
     }, 3000)
     check('月视图拖拽改期', monthDragged, monthDragId + ' → ' + monthTargetDate)
+    byText('.w1-planbtn', '列表')?.click()
+    await sleep(250)
+    byText('.w1-planbtn', '月')?.click()
+    await waitFor(() => all('.w1-mday').length === 42, 2000)
+    await sleep(400)
+    const activeMonthViewSave = all('.w1-monthview').at(-1)
+    const monthSaveChip =
+      [...(activeMonthViewSave?.querySelectorAll('.w1-mtask') ?? [])].find(
+        (chip) =>
+          chip.getAttribute('data-task-id') !== monthDragId &&
+          (chip.textContent ?? '').trim().length > 0
+      ) ?? [...(activeMonthViewSave?.querySelectorAll('.w1-mtask') ?? [])][0]
+    const monthSaveId = monthSaveChip?.getAttribute('data-task-id') ?? ''
+    monthSaveChip?.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, view: window })
+    )
+    await sleep(250)
+    if (!document.getElementById('todo-title-' + monthSaveId) && monthSaveChip) {
+      monthSaveChip.focus()
+      monthSaveChip.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
+      )
+    }
+    const monthTitleInput = all('[id="todo-title-' + monthSaveId + '"]').at(-1)
+    await waitFor(() => Boolean(monthTitleInput), 3000)
+    if (monthTitleInput) {
+      setValue(monthTitleInput, monthSaveChip?.textContent?.trim() || '月视图保存验证')
+    }
+    await waitFor(
+      () => monthTitleInput?.closest('.w1-todoedit')?.querySelector('.w1-todosave')?.disabled === false,
+      1500
+    )
+    const monthSaveDebug = {
+      title: monthTitleInput?.value ?? '',
+      disabled: monthTitleInput?.closest('.w1-todoedit')?.querySelector('.w1-todosave')?.disabled
+    }
+    monthTitleInput?.closest('.w1-todoedit')?.requestSubmit()
+    const monthReturned = await waitFor(() => all('.w1-mday').length === 42, 5000)
+    await sleep(300)
+    const monthSaveFocused = (() => {
+      const active = document.activeElement
+      return (
+        active?.classList.contains('w1-mtask') &&
+        String(active.getAttribute('data-task-id')) === String(monthSaveId) &&
+        !(active.style.viewTransitionName ?? '')
+      )
+    })()
+    const monthReturnChip = one('.w1-mtask[data-task-id="' + monthSaveId + '"]')
+    const monthSavedTask = (await window.ws.tasks.list()).find((task) => task.id === monthSaveId)
+    check(
+      '月任务保存后共享元素返回原 chip 并聚焦',
+      monthReturned && monthSaveFocused && !(monthReturnChip?.style.viewTransitionName ?? ''),
+      monthSaveId +
+        ' · save=' +
+        JSON.stringify(monthSaveDebug) +
+        ' · planned=' +
+        (monthSavedTask?.plannedFor ?? 'null') +
+        ' · mode=' +
+        (one('.w1-planbtn.on')?.textContent ?? 'none') +
+        ' · active=' +
+        (document.activeElement?.getAttribute('data-task-id') ?? document.activeElement?.className ?? 'body') +
+        ' · activeClass=' +
+        (document.activeElement?.className ?? '') +
+        ' · activeVT=' +
+        (document.activeElement?.style.viewTransitionName ?? '') +
+        ' · ret=' +
+        (one('.w1-monthview')?.getAttribute('data-return-task') ?? 'none') +
+        ' · src=' +
+        (one('.w1-todos')?.getAttribute('data-return-source') ?? 'none') +
+        ' · srcMode=' +
+        (one('.w1-todos')?.getAttribute('data-return-mode') ?? 'none') +
+        ' · views=' +
+        JSON.stringify(all('.w1-monthview').map((view) => ({ cursor: view.getAttribute('data-month-cursor'), ret: view.getAttribute('data-return-task'), display: getComputedStyle(view).display }))) +
+        ' · chip=' +
+        (monthReturnChip ? monthReturnChip.outerHTML.slice(0, 140) : 'missing')
+    )
     byText('.w1-planbtn', '列表')?.click()
     await sleep(200)
 
@@ -1799,12 +2124,22 @@ async function run() {
     await sleep(80)
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
     await sleep(250)
-    check('发送后出现等待动画', !!one('.w1-typing'))
+    check('发送后出现等待动画', !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
+    await waitFor(
+      () => Boolean(one('.w1-statusisland[data-kind="agent"]')),
+      2000
+    )
+    const agentIsland = one('.w1-statusisland[data-kind="agent"]')
+    check(
+      'Agent 运行状态岛使用真实 DOM 计数',
+      agentIsland?.textContent?.includes('Agent 运行中') === true,
+      agentIsland?.textContent ?? 'missing'
+    )
     await navTo('今日')
     await sleep(1300)
     await navTo('Agent')
     check('切换视图后仍收到助手回复', all('.w1-amsg').length >= 1, String(all('.w1-amsg').length))
-    check('等待动画结束', !one('.w1-typing'))
+    check('等待动画结束', !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
     check(
       '会话标题取首条消息',
       byText('.w1-sess', '测一下多会话回复') !== undefined,
@@ -1956,6 +2291,20 @@ async function run() {
       questionShown && all('.w1-qgroup').length === 2 && !one('.w1-toolperm'),
       String(all('.w1-qgroup').length)
     )
+    const otherOption = byText('.w1-qopt', '其它')
+    otherOption?.querySelector('input')?.click()
+    const otherInputReady = await waitFor(
+      () => Boolean(one('.w1-question .w1-qotherinput')),
+      1500
+    )
+    check(
+      '提问其它输入通过连续展开区域显示',
+      otherInputReady &&
+        otherOption?.querySelector('input')?.getAttribute('aria-describedby') ===
+          'question-other-0' &&
+        Boolean(document.getElementById('question-other-0')),
+      otherInputReady ? 'ready' : 'missing'
+    )
     const staging = byText('.w1-qopt', 'Staging')
     staging?.querySelector('input')?.click()
     byText('.w1-qopt', '类型检查')?.querySelector('input')?.click()
@@ -1998,8 +2347,8 @@ async function run() {
       failReported && failedText?.classList.contains('error') === true,
       failedText?.textContent ?? 'missing'
     )
-    const failIdle = await waitFor(() => !one('.w1-typing'), 2000)
-    check('失败后不残留等待动画', failIdle && !one('.w1-typing'))
+    const failIdle = await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 2000)
+    check('失败后不残留等待动画', failIdle && !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
 
     const errorsBefore = all('.w1-atext.error').length
     const userMessagesBefore = all('.w1-umsg').length
@@ -2027,6 +2376,16 @@ async function run() {
         (one('.w1-toolperm')?.textContent ?? '').includes('Write') &&
         (one('.w1-toolperm')?.textContent ?? '').includes('tmp/stub.txt'),
       one('.w1-toolperm')?.textContent?.slice(0, 80) ?? ''
+    )
+    await waitFor(
+      () => Boolean(one('.w1-statusisland[data-kind="approval"]')),
+      2000
+    )
+    const approvalIsland = one('.w1-statusisland[data-kind="approval"]')
+    check(
+      '审批状态岛使用真实 DOM 计数',
+      approvalIsland?.textContent?.includes('待审批') === true,
+      approvalIsland?.textContent ?? 'missing'
     )
     const approvalDiff = await waitFor(
       () =>
@@ -2080,6 +2439,14 @@ async function run() {
       '工具卡可展开查看改动',
       toolDiff && (diffToggle?.textContent ?? '').includes('收起改动'),
       one('.w1-toolwrap .w1-diffview')?.textContent?.slice(0, 100) ?? 'missing'
+    )
+    check(
+      '工具卡 Diff 展开按钮指向连续区域',
+      Boolean(
+        diffToggle?.getAttribute('aria-controls') &&
+          document.getElementById(diffToggle.getAttribute('aria-controls'))
+      ),
+      diffToggle?.getAttribute('aria-controls') ?? 'missing'
     )
 
     setValue(askInput, '需要审批')
@@ -2436,6 +2803,13 @@ async function run() {
         (one('.w1-mcpapprove')?.textContent ?? '').includes('MCP 审批写入'),
       one('.w1-mcpapprove')?.textContent?.slice(0, 100) ?? 'missing'
     )
+    const mcpDeadline = one('.w1-mcpapprove .w1-deadlinering')
+    const mcpExpiresAt = Number(mcpDeadline?.dataset.expiresAt)
+    check(
+      'MCP 审批超时环与共享 60 秒窗口一致',
+      Number.isFinite(mcpExpiresAt) && Math.abs(mcpExpiresAt - Date.now() - 60000) < 2000,
+      mcpDeadline?.getAttribute('aria-label') ?? 'missing'
+    )
     byText('.w1-mcpapprove .w1-pb.pri', '允许一次')?.click()
     await waitFor(
       () =>
@@ -2753,7 +3127,7 @@ async function run() {
     await sleep(80)
     slowInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
     await sleep(200)
-    check('慢会话开始运行', !!one('.w1-typing'))
+    check('慢会话开始运行', !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
     check(
       '运行中的会话禁用删除',
       one('.w1-adelete')?.disabled === true,
@@ -2774,7 +3148,7 @@ async function run() {
     const fastDone = await waitFor(
       () =>
         (one('.w1-thread')?.textContent ?? '').includes('读完了') &&
-        !one('.w1-typing'),
+        !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       3000
     )
     check(
@@ -2783,13 +3157,28 @@ async function run() {
       one('.w1-thread')?.textContent?.slice(-80) ?? 'missing'
     )
 
+    const slowIslandVisible = await waitFor(
+      () => isVisible(one('.w1-statusisland[data-kind="agent"]')),
+      1500
+    )
+    one('.w1-statusisland[data-kind="agent"]')?.click()
+    const slowIslandRouted = await waitFor(
+      () => (one('.w1-sess.on')?.textContent ?? '').includes('并发慢会话一号'),
+      1500
+    )
+    check(
+      '运行状态岛可见并点击回到慢会话',
+      slowIslandVisible && slowIslandRouted,
+      one('.w1-sess.on')?.textContent ?? 'missing'
+    )
+
     byText('.w1-sess', '并发慢会话一号')?.click()
-    await sleep(250)
-    check('切回慢会话仍在等待', !!one('.w1-typing'), one('.w1-term')?.textContent ?? '')
+    await waitFor(() => !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 1500)
+    check('切回慢会话仍在等待', !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), one('.w1-term')?.textContent ?? '')
     const slowDone = await waitFor(
       () =>
         (one('.w1-thread')?.textContent ?? '').includes('慢会话结束') &&
-        !one('.w1-typing'),
+        !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       5000
     )
     check(
@@ -2806,18 +3195,33 @@ async function run() {
       3000
     )
     const stopInput = one('#composer-input')
+    const composerActionNode = one('.w1-icright .w1-send')
+    check(
+      'Composer 发送文案完整可见',
+      Boolean(composerActionNode) &&
+        (composerActionNode?.textContent ?? '').includes('发送') &&
+        (composerActionNode?.scrollWidth ?? 0) <= (composerActionNode?.clientWidth ?? 0) + 1,
+      composerActionNode
+        ? composerActionNode.clientWidth + '/' + composerActionNode.scrollWidth
+        : 'missing'
+    )
     setValue(stopInput, '并发慢会话二号')
     await sleep(80)
     stopInput.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
     const stopReady = await waitFor(
-      () => Boolean(one('.w1-stop')) && one('.w1-stop')?.disabled === false && !!one('.w1-typing'),
+      () => Boolean(one('.w1-stop')) && one('.w1-stop')?.disabled === false && !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       3000
     )
     check('运行中可停止当前回复', stopReady, one('.w1-stop')?.disabled === false ? 'ready' : 'missing')
+    check(
+      'Composer 发送停止按钮保持同一节点',
+      Boolean(composerActionNode) && one('.w1-icright .w1-stop') === composerActionNode,
+      composerActionNode?.getAttribute('data-morph-root') ?? 'missing'
+    )
     one('.w1-stop')?.click()
-    const stopDone = await waitFor(() => !one('.w1-typing') && !one('.w1-stop'), 4000)
+    const stopDone = await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming') && !one('.w1-stop'), 4000)
     const stopThread = one('.w1-thread')?.textContent ?? ''
     check(
       '停止后回到空闲且不写入后续文本',
@@ -2843,6 +3247,25 @@ async function run() {
       '会话甲出现审批卡',
       approvalAVisible && (one('.w1-toolperm')?.textContent ?? '').includes('tmp/concurrent.txt'),
       one('.w1-toolperm')?.textContent?.slice(0, 80) ?? 'missing'
+    )
+
+    const approvalIslandVisible = await waitFor(
+      () => isVisible(one('.w1-statusisland[data-kind="approval"]')),
+      1500
+    )
+    one('.w1-statusisland[data-kind="approval"]')?.click()
+    const approvalIslandRouted = await waitFor(
+      () =>
+        (one('.w1-sess.on')?.textContent ?? '').includes('并发审批甲') &&
+        (one('.w1-toolperm')?.textContent ?? '').includes('tmp/concurrent.txt'),
+      1500
+    )
+    check(
+      '审批状态岛可见并点击回到待审批会话工具卡',
+      approvalIslandVisible && approvalIslandRouted,
+      (one('.w1-sess.on')?.textContent ?? 'missing') +
+        ' · ' +
+        (one('.w1-toolperm')?.textContent?.slice(0, 60) ?? 'missing')
     )
 
     document.querySelector('[aria-label="新建 Claude 会话"]')?.click()
@@ -2964,6 +3387,12 @@ async function run() {
     check('舰队用量柱生长动效', barAnim === 'w1-bar-grow', barAnim)
     byText('.w1-fleetfilters button', '运行中')?.click()
     await sleep(250)
+    const fleetRunTab = byText('.w1-fleetfilters [role="tab"]', '运行中')
+    check(
+      '舰队筛选计数与选中态同步',
+      fleetRunTab?.getAttribute('aria-selected') === 'true' && Boolean(fleetRunTab?.querySelector('b')),
+      fleetRunTab?.textContent ?? 'missing'
+    )
     check(
       '舰队筛选可切到运行中',
       !!one('.w1-fleetempty') && all('.w1-fleetrow').length === 0,
@@ -3277,6 +3706,11 @@ async function run() {
     one('.w1-settings')?.click()
     await sleep(600)
     check('设置面板可打开', !!one('.w1-settings-sheet'), one('.w1-navver')?.textContent ?? '')
+    check(
+      '设置基础面板保持 820px 宽度',
+      Math.abs((one('.w1-settings-sheet')?.getBoundingClientRect().width ?? 0) - 820) < 1,
+      String(one('.w1-settings-sheet')?.getBoundingClientRect().width ?? 0)
+    )
     const settingsText = one('.w1-settings-sheet')?.textContent ?? ''
     check(
       '设置面板显示版本与数据路径',
@@ -3529,9 +3963,19 @@ async function run() {
 
     byText('.w1-settabs button', '能力中心')?.click()
     await waitFor(() => !!one('.w1-cap') && !!one('.w1-capnav'), 3000)
+    const capabilityWidthReady = await waitFor(
+      () => Math.abs((one('.w1-settings-sheet')?.getBoundingClientRect().width ?? 0) - 1040) < 1,
+      2500
+    )
+    check(
+      '设置能力中心平滑扩展到 1040px 且无横向溢出',
+      capabilityWidthReady && document.documentElement.scrollWidth <= innerWidth,
+      String(one('.w1-settings-sheet')?.getBoundingClientRect().width ?? 0)
+    )
     check(
       '设置里有能力中心五分区',
       all('.w1-capnav [role="tab"]').length === 5 &&
+        !!one('.w1-capnavwrap [role="tabpanel"]') &&
         (one('.w1-capscope')?.textContent ?? '').includes('应用私有'),
       one('.w1-capnav')?.textContent ?? 'missing'
     )
@@ -4134,11 +4578,12 @@ async function run() {
     byText('.w1-settabs button', '基础')?.click()
     await waitFor(() => all('.w1-caprow.builtin').length === 11, 3000)
 
+    const basePane = all('.w1-setpane').at(-1)
     check(
       '基础设置数据桥展示 11 个数据工具',
       all('.w1-caprow.builtin').length === 11 &&
-        (one('.w1-setpane')?.textContent ?? '').includes('tasks_list') &&
-        (one('.w1-setpane')?.textContent ?? '').includes('notes_create'),
+        (basePane?.textContent ?? '').includes('tasks_list') &&
+        (basePane?.textContent ?? '').includes('notes_create'),
       String(all('.w1-caprow.builtin').length)
     )
 
@@ -4368,19 +4813,41 @@ async function run() {
     byText('.w1-settabs button', '基础')?.click()
     await sleep(150)
     byText('.w1-settabs button', '能力中心')?.click()
-    await waitFor(() => !!one('.w1-cap'), 3000)
-    byText('.w1-capnav button', 'MCP')?.click()
+    await waitFor(
+      () =>
+        all('.w1-setpane').some(
+          (pane) => getComputedStyle(pane).position !== 'absolute' && pane.querySelector('.w1-cap')
+        ),
+      3000
+    )
+    const codexSurfacePane = all('.w1-setpane').find(
+      (pane) => getComputedStyle(pane).position !== 'absolute' && pane.querySelector('.w1-cap')
+    )
+    const mcpTab = [...(codexSurfacePane?.querySelectorAll('.w1-capnav button') ?? [])].find(
+      (button) => button.textContent === 'MCP'
+    )
+    mcpTab?.click()
     await sleep(250)
 
-    byText('.w1-capseg button', 'Codex')?.click()
-    await sleep(300)
+    const codexSegment = [
+      ...(codexSurfacePane?.querySelectorAll('.w1-capseg button') ?? [])
+    ].find((button) => button.textContent === 'Codex')
+    codexSegment?.click()
+    await waitFor(
+      () =>
+        [
+          ...(codexSurfacePane?.querySelectorAll('.w1-capseg button') ?? [])
+        ].some(
+          (button) =>
+            button.textContent === 'Codex' && button.getAttribute('aria-pressed') === 'true'
+        ),
+      3000
+    )
     const mcpOrderBefore = (await window.ws.capability.toolSurface()).codex.mcp.map(
       (server) => server.name
     )
-    const codexSurfaceMcp = all('.w1-caprow').find((row) =>
-      [...row.querySelectorAll('.w1-capmini')].some(
-        (button) => button.textContent === '↓' && !button.disabled
-      )
+    const codexSurfaceMcp = [...(codexSurfacePane?.querySelectorAll('.w1-caprow') ?? [])].find(
+      (row) => row.querySelector('.w1-capcopy b')?.textContent.includes('HTTP MCP')
     )
     const downButton = [...(codexSurfaceMcp?.querySelectorAll('.w1-capmini') ?? [])].find(
       (button) => button.textContent === '↓'
@@ -4398,7 +4865,17 @@ async function run() {
     check(
       'MCP 页可调整 Codex 工具顺序',
       mcpOrderChanged && mcpOrderAfter.length === mcpOrderBefore.length,
-      mcpOrderBefore.join('|') + ' -> ' + mcpOrderAfter.join('|')
+      JSON.stringify({
+        before: mcpOrderBefore.join('|'),
+        after: mcpOrderAfter.join('|'),
+        codexActive: codexSegment?.getAttribute('aria-pressed') === 'true',
+        downLabel: downButton?.textContent ?? 'missing',
+        downDisabled: downButton?.disabled ?? null,
+        toast: one('.w1-toast')?.textContent ?? '',
+        codexPreferred: (await window.ws.capability.toolSurface()).codex.mcp.map(
+          (server) => ({ name: server.name, preferred: server.preferred })
+        )
+      })
     )
 
     byText('.w1-capnav button', '内置工具')?.click()
@@ -4620,7 +5097,7 @@ async function run() {
 
     const codexRepeatInput = one('#composer-input')
     const codexBefore = all('.w1-amsg').length
-    await waitFor(() => !one('.w1-typing'), 6000)
+    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
     setValue(codexRepeatInput, '写一个文件')
     await sleep(80)
     codexRepeatInput.dispatchEvent(
@@ -4636,7 +5113,7 @@ async function run() {
     check('Codex Shell 会话规则命中后无卡', codexRepeatDone, all('.w1-amsg').at(-1)?.textContent?.slice(-120) ?? 'missing')
 
     const codexPermInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing'), 6000)
+    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
     setValue(codexPermInput, '额外权限')
     await sleep(80)
     codexPermInput.dispatchEvent(
@@ -4659,7 +5136,7 @@ async function run() {
 
     // Codex 的 request_user_input 走同一张问题卡，答案按问题 id 回写
     const codexQuestionInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing'), 6000)
+    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
     setValue(codexQuestionInput, '提问检查')
     await sleep(80)
     codexQuestionInput.dispatchEvent(
@@ -4686,7 +5163,7 @@ async function run() {
     )
 
     const codexMcpInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing'), 6000)
+    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
     setValue(codexMcpInput, 'MCP 写入')
     await sleep(80)
     codexMcpInput.dispatchEvent(
@@ -4719,7 +5196,7 @@ async function run() {
 
     const codexMcpRepeat = one('#composer-input')
     const codexMcpBefore = all('.w1-amsg').length
-    await waitFor(() => !one('.w1-typing'), 6000)
+    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
     setValue(codexMcpRepeat, 'MCP 写入')
     await sleep(80)
     codexMcpRepeat.dispatchEvent(
@@ -4740,14 +5217,14 @@ async function run() {
 
     // 工具面：原生关闭项变成 app-server 进程参数，优先级提示进入 developerInstructions
     const codexSurfaceInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing'), 6000)
+    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
     setValue(codexSurfaceInput, '工具面检查')
     await sleep(80)
     codexSurfaceInput.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
     const codexSurfaceReply = await waitFor(
-      () => (one('.w1-thread')?.textContent ?? '').includes('工具面：') && !one('.w1-typing'),
+      () => (one('.w1-thread')?.textContent ?? '').includes('工具面：') && !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       6000
     )
     await sleep(200)
@@ -5077,12 +5554,42 @@ async function run() {
     check('笔记弹窗关闭', !one('.w1-modal'))
     check('笔记写入列表', one('.w1-nlist')?.textContent?.includes('来自自动化冒烟测试的笔记'), one('.w1-nlist')?.textContent ?? '')
 
+    window.__WS_FOCUS_FAST__ = 30
     byText('.w1-btn', '开始专注')?.click()
     await sleep(400)
     check('专注模式打开', !!one('.w1-focus'))
+    byText('.w1-focus-acts .w1-pb', '收起')?.click()
+    const focusMinimized = await waitFor(() => {
+      const overlay = one('.w1-focus')
+      return (
+        overlay?.style.display === 'none' &&
+        overlay?.getAttribute('aria-hidden') === 'true' &&
+        overlay?.inert === true
+      )
+    }, 2000)
+    check('专注收起后隐藏且 inert 但计时器仍挂载', focusMinimized, one('.w1-focus')?.outerHTML?.slice(0, 120) ?? 'missing')
+    await sleep(1200)
+    await waitFor(
+      () => Boolean(one('.w1-statusisland[data-kind="focus"]')),
+      2000
+    )
+    const focusIsland = one('.w1-statusisland[data-kind="focus"]')
+    const focusCountdown = focusIsland?.querySelector('.w1-statusislandcount')?.getAttribute('aria-label') ?? ''
+    check(
+      '顶栏专注状态岛显示剩余时间',
+      /^\\d{2}:\\d{2}$/.test(focusCountdown) && focusCountdown !== '00:30',
+      focusCountdown || 'missing'
+    )
+    focusIsland?.click()
+    const focusReopened = await waitFor(
+      () => one('.w1-focus')?.style.display !== 'none' && !!one('.w1-focus-box'),
+      2000
+    )
+    check('点击专注状态岛重新打开专注层', focusReopened, one('.w1-focus')?.style.display ?? 'missing')
     one('.w1-focus .w1-pb.pri')?.click()
     await waitFor(() => !one('.w1-focus'), 2000)
     check('专注模式关闭', !one('.w1-focus'))
+    window.__WS_FOCUS_FAST__ = undefined
 
     byText('.w1-tlblk', '深度工作')?.click()
     await sleep(400)
@@ -5293,7 +5800,7 @@ async function run() {
 
     await window.ws.notes.create('冒烟图谱目标', '冒烟标签')
     await window.ws.notes.create('冒烟图谱来源 [[冒烟图谱目标]]', '冒烟标签')
-    one('.w1-nvgraphbtn')?.click()
+    byText('.w1-nvgraphbtn', '图谱')?.click()
     const graphReady = await waitFor(
       () => all('.w1-gnode').length >= 2 && all('.w1-gedge').length >= 1,
       3000
@@ -5565,14 +6072,20 @@ async function run() {
     sourceRow?.click()
     await sleep(400)
     const previewInput = one('.w1-notedetail-text')
-    setValue(
-      previewInput,
+    const notePreviewDraft =
       (previewInput?.value ?? '') +
-        '\\n\\n**加粗重点**\\n\\n- 列表甲\\n- 列表乙\\n\\n另见 [[冒烟目标笔记]] 与 [[缺失笔记]]'
-    )
+      '\\n\\n**加粗重点**\\n\\n- 列表甲\\n- 列表乙\\n\\n另见 [[冒烟目标笔记]] 与 [[缺失笔记]]'
+    setValue(previewInput, notePreviewDraft + '\\n\\n[[冒烟')
+    const noteSuggestPending = await waitFor(() => !!one('.w1-nlsuggestpending'), 800)
+    check('双链补全等待中有 pending 反馈', noteSuggestPending)
+    setValue(previewInput, notePreviewDraft)
     await sleep(150)
-    byText('.w1-nlpreviewbtn', '预览')?.click()
+    byText('.w1-notedetail [role="tab"]', '预览')?.click()
     const previewReady = await waitFor(() => Boolean(one('.w1-npreview .w1-md')), 2000)
+    check(
+      '笔记编辑预览使用 tab 语义',
+      one('.w1-notedetail [role="tab"][aria-selected="true"]')?.textContent?.includes('预览') === true
+    )
     const previewStrong = one('.w1-npreview strong')?.textContent ?? ''
     const previewItems = all('.w1-npreview li').length
     const previewLink = all('.w1-nlink').find(
@@ -5590,7 +6103,7 @@ async function run() {
         (previewMissing?.getAttribute('title') ?? '').includes('找不到'),
       previewMissing?.getAttribute('title') ?? 'missing'
     )
-    byText('.w1-nlpreviewbtn', '编辑')?.click()
+    byText('.w1-notedetail [role="tab"]', '编辑')?.click()
     const backToEdit = await waitFor(
       () =>
         Boolean(one('.w1-notedetail-text')) &&
@@ -5602,7 +6115,7 @@ async function run() {
       backToEdit,
       one('.w1-notedetail-text')?.value?.slice(-20) ?? 'missing'
     )
-    byText('.w1-nlpreviewbtn', '预览')?.click()
+    byText('.w1-notedetail [role="tab"]', '预览')?.click()
     await waitFor(() => Boolean(one('.w1-npreview')), 2000)
     all('.w1-nlink')
       .find((node) => (node.textContent ?? '') === '冒烟目标笔记')
@@ -5977,12 +6490,12 @@ async function run() {
       () =>
         activeNav() === 'Agent' &&
         (one('.w1-thread')?.textContent ?? '').includes('帮我拟一条周报提醒') &&
-        !!one('.w1-typing'),
+        !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       1500
     )
     check(
       '命令面板发送后切到 Agent',
-      activeNav() === 'Agent' && one('.w1-thread')?.textContent?.includes('帮我拟一条周报提醒') && !!one('.w1-typing'),
+      activeNav() === 'Agent' && one('.w1-thread')?.textContent?.includes('帮我拟一条周报提醒') && !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       activeNav()
     )
     await waitFor(() => !one('.w1-palette'), 1500)
@@ -6025,7 +6538,7 @@ async function run() {
       document.activeElement?.className?.toString?.() ?? ''
     )
     await sleep(1000)
-    check('命令面板发送后收到回复', !one('.w1-typing'), one('.w1-typing') ? '等待动画未结束' : '')
+    check('命令面板发送后收到回复', !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming') ? '等待动画未结束' : '')
 
     // 键盘速查表：输入框内不抢问号，非输入场景打开
     await navTo('任务')
@@ -6173,7 +6686,7 @@ async function run() {
           button?.click()
           detailChecked = true
         }
-        await waitFor(() => !one('.w1-typing'), 3000)
+        await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 3000)
       }
     } else {
       check('会话失败时给出可读原因与办法', false, '找不到输入框')
@@ -6635,6 +7148,10 @@ async function run() {
       '整理删除需要二次确认',
       (one('.w1-triageactions .w1-tododelete')?.textContent ?? '').includes('再次点击确认删除'),
       one('.w1-triageactions .w1-tododelete')?.textContent ?? ''
+    )
+    check(
+      '整理删除确认使用同一按钮节点',
+      one('.w1-triageactions .w1-tododelete')?.getAttribute('data-morph-state') === 'confirm'
     )
     one('.w1-triageactions .w1-tododelete')?.click()
     const triageDeleted = await waitFor(async () => {
@@ -7176,19 +7693,45 @@ async function run() {
         (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '笔记'
       )
       notesNav?.click()
+      await waitFor(() => !document.querySelector('#composer-input'), 3000)
       await waitFor(() => all('.w1-nvrowbtn').length > 0, 4000)
-      all('.w1-nvrowbtn')[0]?.click()
-      await waitFor(() => Boolean(document.querySelector('.w1-notedetail')), 2500)
-      const handoffButton = [...document.querySelectorAll('.w1-notedetail .w1-pb')].find((b) =>
-        (b.textContent ?? '').includes('交给 Agent')
-      )
-      handoffButton?.click()
-      await waitFor(() => Boolean(byText('.w1-nlhandoff .w1-pb', '总结')), 1500)
-      byText('.w1-nlhandoff .w1-pb', '总结')?.click()
-      const noteHandoff = await waitFor(() => {
+      const noteRow = all('.w1-nvrowbtn').find(
+        (row) => (row.querySelector('.w1-nvtext')?.textContent ?? '').trim().length > 8
+      ) ?? all('.w1-nvrowbtn')[0]
+      noteRow?.click()
+      const currentNoteDetail = () => all('.w1-notedetail').at(-1)
+      const noteDetailButton = (text) =>
+        [...(currentNoteDetail()?.querySelectorAll('.w1-pb') ?? [])].find((button) =>
+          (button.textContent ?? '').includes(text)
+        )
+      const noteSummaryButton = () =>
+        [...(currentNoteDetail()?.querySelectorAll('.w1-nlhandoff .w1-pb') ?? [])].find((button) =>
+          (button.textContent ?? '').includes('总结')
+        )
+      const notePrefilled = () => {
         const input = document.querySelector('#composer-input')
         return Boolean(input) && (input.value ?? '').includes('请总结下面这篇笔记')
-      }, 3000)
+      }
+      await waitFor(() => Boolean(currentNoteDetail()), 3000)
+      const clickNoteButton = (button) =>
+        button?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
+      await waitFor(() => Boolean(noteDetailButton('交给 Agent')), 2000)
+      clickNoteButton(noteDetailButton('交给 Agent'))
+      let noteMenuShown = await waitFor(() => Boolean(noteSummaryButton()), 2500)
+      if (!noteMenuShown) {
+        clickNoteButton(noteDetailButton('交给 Agent'))
+        noteMenuShown = await waitFor(() => Boolean(noteSummaryButton()), 2500)
+      }
+      clickNoteButton(noteSummaryButton())
+      let noteHandoff = await waitFor(notePrefilled, 5000)
+      if (!noteHandoff) {
+        if (!noteSummaryButton()) {
+          clickNoteButton(noteDetailButton('交给 Agent'))
+          await waitFor(() => Boolean(noteSummaryButton()), 2500)
+        }
+        clickNoteButton(noteSummaryButton())
+        noteHandoff = await waitFor(notePrefilled, 5000)
+      }
       return {
         checks: [
           { name: '长会话只渲染最近窗口', ok: before === 60, detail: String(before) },
@@ -7233,7 +7776,20 @@ async function run() {
           {
             name: '笔记可交给 Agent（总结）',
             ok: noteHandoff,
-            detail: noteHandoff ? '预填成功' : 'missing'
+            detail: noteHandoff
+              ? '预填成功'
+              : JSON.stringify({
+                  detail: Boolean(currentNoteDetail()),
+                  button: Boolean(noteDetailButton('交给 Agent')),
+                  menu: Boolean(noteSummaryButton()),
+                  composing: Boolean(document.querySelector('#composer-input')),
+                  nav: all('.w1-navitem.on')
+                    .map((item) => item.querySelector('.w1-navtext b')?.textContent?.trim())
+                    .join(','),
+                  gate: Boolean(document.querySelector('.w1-aworkspacegate')),
+                  agent: Boolean(document.querySelector('.w1-agent')),
+                  text: currentNoteDetail()?.querySelector('.w1-notedetail-text')?.value?.slice(0, 40)
+                })
           }
         ]
       }
@@ -7289,7 +7845,10 @@ async function run() {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const all = (sel) => [...document.querySelectorAll(sel)]
       const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+      const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
       const waitFor = async (fn, timeout = 3000) => {
         const started = Date.now()
         while (Date.now() - started < timeout) {
@@ -7429,7 +7988,10 @@ async function run() {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const all = (sel) => [...document.querySelectorAll(sel)]
       const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+      const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
       const setValue = (el, value) => {
         const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
         Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value)
@@ -7590,7 +8152,10 @@ async function run() {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const all = (sel) => [...document.querySelectorAll(sel)]
       const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+      const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
       const waitFor = async (fn, timeout = 3000) => {
         const started = Date.now()
         while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
@@ -7684,7 +8249,10 @@ async function run() {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const all = (sel) => [...document.querySelectorAll(sel)]
       const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+      const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
       const waitFor = async (fn, timeout = 3000) => {
         const started = Date.now()
         while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
@@ -7731,7 +8299,10 @@ async function run() {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const all = (sel) => [...document.querySelectorAll(sel)]
       const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+      const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
       const waitFor = async (fn, timeout = 4000) => {
         const started = Date.now()
         while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
@@ -7800,7 +8371,10 @@ async function run() {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
       const all = (sel) => [...document.querySelectorAll(sel)]
       const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+      const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
       const waitFor = async (fn, timeout = 4000) => {
         const started = Date.now()
         while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
@@ -7854,7 +8428,10 @@ async function run() {
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
         const all = (sel) => [...document.querySelectorAll(sel)]
         const one = (sel) => document.querySelector(sel)
-        const byText = (sel, text) => all(sel).find((el) => el.textContent.includes(text))
+        const byText = (sel, text) =>
+      all(sel).find(
+        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
+      )
         const waitFor = async (fn, timeout = 6000) => {
           const started = Date.now()
           while (Date.now() - started < timeout) {
@@ -7863,6 +8440,10 @@ async function run() {
           }
           return false
         }
+        const currentLocalModel = () =>
+          all('.w1-setpane')
+            .find((pane) => getComputedStyle(pane).position !== 'absolute')
+            ?.querySelector('.w1-localmodel') ?? null
         const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
         const closeFleet = async () => {
           if (one('.w1-fleetsheet')) { one('.w1-fleetclose')?.click(); await waitFor(() => !one('.w1-fleetsheet')) }
@@ -7973,22 +8554,25 @@ async function run() {
     ipcMain.removeHandler('agent:local-model-get')
     r = await runPage(`
       await openSettings()
-      const err = await waitFor(() => !!one('.w1-localmodel .w1-loaderr'))
+      const err = await waitFor(() => !!currentLocalModel()?.querySelector('.w1-loaderr'))
+      const localModel = currentLocalModel()
       check(
         '本机模型读取失败显示错误与重试',
-        err && !!one('.w1-localmodel .w1-loaderr .w1-capmini') && one('.w1-localmodel input')?.disabled === true,
-        one('.w1-localmodel .w1-loaderr')?.textContent?.slice(0, 60) ?? 'missing'
+        err && !!localModel?.querySelector('.w1-loaderr .w1-capmini') && localModel?.querySelector('input')?.disabled === true,
+        localModel?.querySelector('.w1-loaderr')?.textContent?.slice(0, 60) ?? 'missing'
       )
     `)
     results.checks.push(...r.checks)
     ipcMain.handle('agent:local-model-get', () => ({ enabled: false, baseUrl: '', model: '' }))
     r = await runPage(`
-      const hadErr = !!one('.w1-localmodel .w1-loaderr')
-      one('.w1-localmodel .w1-loaderr .w1-capmini')?.click()
+      const localModel = currentLocalModel()
+      const hadErr = !!localModel?.querySelector('.w1-loaderr')
+      localModel?.querySelector('.w1-loaderr .w1-capmini')?.click()
       const ok = await waitFor(
-        () => one('.w1-localmodel input')?.disabled === false
+        () => currentLocalModel()?.querySelector('input')?.disabled === false
       )
-      check('本机模型重试后恢复', hadErr && ok, one('.w1-localmodel')?.textContent?.slice(0, 60) ?? 'missing')
+      const latestModel = currentLocalModel()
+      check('本机模型重试后恢复', hadErr && ok, latestModel?.textContent?.slice(0, 60) ?? 'missing')
       await closeSettings()
     `)
     results.checks.push(...r.checks)

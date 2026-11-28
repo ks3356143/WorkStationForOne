@@ -131,7 +131,7 @@ export function WorkspaceNav({ notify, onOpenSettings, onOpenFleet }: WorkspaceN
       </div>
 
       <div className="w1-rfoot">
-        <button className="w1-settings" type="button" onClick={onOpenSettings}>
+        <button className="w1-settings w1-inset-press" type="button" onClick={onOpenSettings}>
           <SettingsIcon width={12} height={12} />
           设置
         </button>

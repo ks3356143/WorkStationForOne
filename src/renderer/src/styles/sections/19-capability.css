@@ -14,6 +14,7 @@
 }
 
 .w1-settabs button {
+  position: relative;
   flex: none;
   padding: 7px 14px;
   border: 1px solid transparent;
@@ -33,10 +34,24 @@
 }
 
 .w1-settabs button.on {
-  border-color: rgb(var(--ac-rgb) / 0.42);
-  background: rgb(var(--ac-rgb) / 0.1);
+  border-color: transparent;
+  background: transparent;
   color: var(--ac-fg);
+  box-shadow: none;
+}
+
+.w1-settablabel {
+  position: relative;
+  z-index: 1;
+}
+
+.w1-settabselect {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(var(--ac-rgb) / 0.42);
+  background: rgb(var(--ac-rgb) / 0.1);
   box-shadow: inset 0 -1px rgb(var(--ac-rgb) / 0.6);
+  pointer-events: none;
 }
 
 .w1-cap {

@@ -15,6 +15,7 @@ import { SkillsTab } from './SkillsTab'
 import { McpTab } from './McpTab'
 import { NativeToolsTab } from './NativeToolsTab'
 import { RecommendationsTab } from './RecommendationsTab'
+import { AnimatedTabs } from '../motion/AnimatedTabs'
 
 interface CapabilityPanelProps {
   notify: (text: string) => void
@@ -391,99 +392,97 @@ export function CapabilityPanel({ notify }: CapabilityPanelProps) {
           ) : null}
         </>
       ) : null}
-      <div className="w1-capnav" role="tablist" aria-label="能力中心">
-        {TABS.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            className={tab === value ? 'on' : ''}
-            onClick={() => setTab(value)}
-          >
-            {label}
-          </button>
-        ))}
-        <span className="w1-capscope">应用私有 · 不写全局配置</span>
-        <button type="button" className="w1-capmini" disabled={checkBusy} onClick={checkNow}>
-          {checkBusy ? '检查中…' : '检查更新'}
-        </button>
-      </div>
+      <AnimatedTabs
+        className="w1-capnavwrap"
+        listClassName="w1-capnav"
+        tablistExtra={
+          <>
+            <span className="w1-capscope">应用私有 · 不写全局配置</span>
+            <button type="button" className="w1-capmini" disabled={checkBusy} onClick={checkNow}>
+              {checkBusy ? '检查中…' : '检查更新'}
+            </button>
+          </>
+        }
+        items={TABS.map(([id, label]) => ({ id, label }))}
+        value={tab}
+        layoutId="capability-tab-active"
+        onChange={(id) => setTab(id as PanelTab)}
+      >
+        {error ? (
+          <div className="w1-caperror" role="alert">
+            {error}
+            <button type="button" className="w1-capmini pri" onClick={loadCore}>
+              重试
+            </button>
+            <button type="button" onClick={() => setError(null)}>
+              关闭
+            </button>
+          </div>
+        ) : null}
 
-      {error ? (
-        <div className="w1-caperror" role="alert">
-          {error}
-          <button type="button" className="w1-capmini pri" onClick={loadCore}>
-            重试
-          </button>
-          <button type="button" onClick={() => setError(null)}>
-            关闭
-          </button>
-        </div>
-      ) : null}
+        {tab === 'plugins' ? (
+          <PluginsTab
+            notify={notify}
+            loading={loading}
+            skills={skills}
+            installedCodex={installedCodex}
+            onSkillsChanged={refreshLists}
+            onOpenSkills={() => setTab('skills')}
+            marketToken={marketToken}
+          />
+        ) : null}
 
-      {tab === 'plugins' ? (
-        <PluginsTab
-          notify={notify}
-          loading={loading}
-          skills={skills}
-          installedCodex={installedCodex}
-          onSkillsChanged={refreshLists}
-          onOpenSkills={() => setTab('skills')}
-          marketToken={marketToken}
-        />
-      ) : null}
+        {tab === 'skills' ? (
+          <SkillsTab
+            agent={surfaceAgent}
+            skills={skills}
+            surface={currentSurface}
+            busy={surfaceBusy}
+            notify={notify}
+            onAgent={setSurfaceAgent}
+            onToggle={toggleSkillRuntime}
+            onPreferred={togglePreferred}
+            onNote={saveToolNote}
+            onMove={moveTool}
+          />
+        ) : null}
 
-      {tab === 'skills' ? (
-        <SkillsTab
-          agent={surfaceAgent}
-          skills={skills}
-          surface={currentSurface}
-          busy={surfaceBusy}
-          notify={notify}
-          onAgent={setSurfaceAgent}
-          onToggle={toggleSkillRuntime}
-          onPreferred={togglePreferred}
-          onNote={saveToolNote}
-          onMove={moveTool}
-        />
-      ) : null}
+        {tab === 'mcp' ? (
+          <McpTab
+            notify={notify}
+            agent={surfaceAgent}
+            surfaceMcp={currentSurface?.mcp ?? []}
+            priorityBusy={surfaceBusy}
+            onAgent={setSurfaceAgent}
+            onPreferred={togglePreferred}
+            onNote={saveToolNote}
+            onMove={moveTool}
+            onSurfaceDirty={refreshSurface}
+          />
+        ) : null}
 
-      {tab === 'mcp' ? (
-        <McpTab
-          notify={notify}
-          agent={surfaceAgent}
-          surfaceMcp={currentSurface?.mcp ?? []}
-          priorityBusy={surfaceBusy}
-          onAgent={setSurfaceAgent}
-          onPreferred={togglePreferred}
-          onNote={saveToolNote}
-          onMove={moveTool}
-          onSurfaceDirty={refreshSurface}
-        />
-      ) : null}
+        {tab === 'native' ? (
+          <NativeToolsTab
+            agent={surfaceAgent}
+            surface={currentSurface}
+            busy={surfaceBusy}
+            notify={notify}
+            onAgent={setSurfaceAgent}
+            onToggleNative={toggleNativeTool}
+            promptPreview={promptPreview}
+          />
+        ) : null}
 
-      {tab === 'native' ? (
-        <NativeToolsTab
-          agent={surfaceAgent}
-          surface={currentSurface}
-          busy={surfaceBusy}
-          notify={notify}
-          onAgent={setSurfaceAgent}
-          onToggleNative={toggleNativeTool}
-          promptPreview={promptPreview}
-        />
-      ) : null}
-
-      {tab === 'recommend' ? (
-        <RecommendationsTab
-          notify={notify}
-          onOpenMarket={() => {
-            setTab('plugins')
-            setMarketToken((token) => token + 1)
-          }}
-        />
-      ) : null}
+        {tab === 'recommend' ? (
+          <RecommendationsTab
+            notify={notify}
+            onOpenMarket={() => {
+              setTab('plugins')
+              setMarketToken((token) => token + 1)
+            }}
+          />
+        ) : null}
+      </AnimatedTabs>
     </div>
   )
 }

@@ -8,6 +8,7 @@ import {
   nextMonday,
   parseMonth,
   parseTime,
+  popoverGeometry,
   shiftMonth,
   snapMinute,
   weekdayIndex,
@@ -100,6 +101,114 @@ describe('nextMonday', () => {
 
   it('今天就是周一时返回今天', () => {
     expect(nextMonday('2026-10-26')).toBe('2026-10-26')
+  })
+})
+
+describe('Popover 几何', () => {
+  const viewportWidth = 1000
+  const viewportHeight = 800
+
+  it('默认在锚点下方展开，原点跟随锚点中心', () => {
+    expect(
+      popoverGeometry({
+        anchor: { left: 100, right: 180, top: 100, bottom: 124 },
+        width: 240,
+        height: 160,
+        viewportWidth,
+        viewportHeight,
+        gap: 8,
+        edge: 12
+      })
+    ).toEqual({
+      left: 100,
+      top: 132,
+      originX: 40,
+      originY: 0,
+      placement: 'bottom',
+      align: 'start'
+    })
+  })
+
+  it('下方放不下且上方放得下时翻到锚点上方', () => {
+    expect(
+      popoverGeometry({
+        anchor: { left: 100, right: 180, top: 676, bottom: 700 },
+        width: 240,
+        height: 160,
+        viewportWidth,
+        viewportHeight,
+        gap: 8,
+        edge: 12
+      })
+    ).toEqual({
+      left: 100,
+      top: 508,
+      originX: 40,
+      originY: 160,
+      placement: 'top',
+      align: 'start'
+    })
+  })
+  it('右侧放不下且左侧放得下时右对齐展开', () => {
+    expect(
+      popoverGeometry({
+        anchor: { left: 760, right: 840, top: 100, bottom: 124 },
+        width: 240,
+        height: 160,
+        viewportWidth,
+        viewportHeight,
+        gap: 8,
+        edge: 12
+      })
+    ).toEqual({
+      left: 600,
+      top: 132,
+      originX: 200,
+      originY: 0,
+      placement: 'bottom',
+      align: 'end'
+    })
+  })
+
+  it('两侧都放不下时夹在视口内，原点仍落在锚点中心', () => {
+    expect(
+      popoverGeometry({
+        anchor: { left: 220, right: 280, top: 100, bottom: 124 },
+        width: 600,
+        height: 160,
+        viewportWidth: 500,
+        viewportHeight,
+        gap: 8,
+        edge: 12
+      })
+    ).toEqual({
+      left: 12,
+      top: 132,
+      originX: 238,
+      originY: 0,
+      placement: 'bottom',
+      align: 'start'
+    })
+  })
+  it('上下都放不下时选择余量更大的一侧并夹在视口内', () => {
+    expect(
+      popoverGeometry({
+        anchor: { left: 100, right: 180, top: 500, bottom: 524 },
+        width: 240,
+        height: 550,
+        viewportWidth,
+        viewportHeight: 600,
+        gap: 8,
+        edge: 12
+      })
+    ).toEqual({
+      left: 100,
+      top: 12,
+      originX: 40,
+      originY: 488,
+      placement: 'top',
+      align: 'start'
+    })
   })
 })
 

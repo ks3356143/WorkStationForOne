@@ -142,19 +142,52 @@
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   font-size: 13.5px;
   line-height: 1.2;
   color: var(--fs);
   white-space: nowrap;
 }
 
+.w1-hnametext {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.w1-hnametext::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1px;
+  pointer-events: none;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+.w1-hname.done .w1-hnametext {
+  color: var(--su);
+}
+
+.w1-hname.done .w1-hnametext::after {
+  transform: scaleX(1);
+}
+
 .w1-hdot {
   width: 18px;
   height: 18px;
+  display: grid;
+  place-items: center;
   margin: 0 auto;
   padding: 0;
   border: 1px solid var(--ctl);
   background: transparent;
+  color: var(--on-accent);
   transition:
     transform var(--dur-ui) var(--ease-out),
     border-color var(--dur-ui),
@@ -166,19 +199,15 @@
   border-color: var(--ok);
   background: var(--ok);
   opacity: 0.82;
-  animation: dotPop var(--dur-pop) var(--ease-out);
 }
 
-@keyframes dotPop {
-  0% {
-    transform: scale(0.6);
-  }
-  65% {
-    transform: scale(1.12);
-  }
-  100% {
-    transform: scale(1);
-  }
+.w1-hdot svg {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.w1-hdot.pivot svg {
+  animation: checkPivotIn var(--dur-check) var(--ease-out);
 }
 
 .w1-hdot.miss {
@@ -310,6 +339,10 @@
 .w1-hstatmeta b {
   color: var(--fg);
   font-variant-numeric: tabular-nums;
+}
+
+.w1-hstatrate {
+  margin-top: 10px;
 }
 
 .w1-hstatgrid {

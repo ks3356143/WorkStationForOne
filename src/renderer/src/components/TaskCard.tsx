@@ -63,7 +63,7 @@ export function TaskCard({ nextTaskId }: TaskCardProps) {
 
   return (
     <section className="w1-card w1-tasks" data-spotlight>
-      <SpotlightLayer />
+      <SpotlightLayer shift />
       <div className="w1-ct">
         <b>
           <em>//</em>任务与日程
@@ -72,11 +72,15 @@ export function TaskCard({ nextTaskId }: TaskCardProps) {
           <span>
             {todayTasks.length} 项 · {doneCount} 完成
           </span>
-          <button className="w1-quickadd" type="button" onClick={composeTask}>
+          <button className="w1-quickadd w1-inset-press" type="button" onClick={composeTask}>
             <PlusIcon width={9} height={9} />
             快速添加
           </button>
-          <button className="w1-ctlink" type="button" onClick={() => setView('tasks')}>
+          <button
+            className="w1-ctlink w1-inset-press"
+            type="button"
+            onClick={() => setView('tasks')}
+          >
             任务工作区 ›
           </button>
         </div>

@@ -12,6 +12,7 @@ import { ClaudeGlyph, CodexGlyph, PlusIcon } from './Glyphs'
 import { ExpertsPanel } from './fleet/ExpertsPanel'
 import { TeamsPanel } from './fleet/TeamsPanel'
 import { TimelinePanel } from './fleet/TimelinePanel'
+import { AnimatedTabs } from './motion/AnimatedTabs'
 
 interface FleetSheetProps {
   onClose: () => void
@@ -360,30 +361,31 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
           </div>
         </header>
 
-        <div className="w1-fleetfilters" role="tablist" aria-label="会话筛选">
-          {FILTERS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={filter === item.id}
-              className={filter === item.id ? 'on' : ''}
-              onClick={() => setFilter(item.id)}
-            >
-              {item.label}
-              <b>{counts[item.id]}</b>
-            </button>
-          ))}
-          <span className="w1-fleetspacer" />
-          <button type="button" className="w1-fleetnew" onClick={() => launch('claude')}>
-            <PlusIcon width={9} height={9} />
-            Claude
-          </button>
-          <button type="button" className="w1-fleetnew" onClick={() => launch('codex')}>
-            <PlusIcon width={9} height={9} />
-            Codex
-          </button>
-        </div>
+        <AnimatedTabs
+          className="w1-fleetfilterwrap"
+          listClassName="w1-fleetfilters"
+          tablistExtra={
+            <>
+              <span className="w1-fleetspacer" />
+              <button type="button" className="w1-fleetnew" onClick={() => launch('claude')}>
+                <PlusIcon width={9} height={9} />
+                Claude
+              </button>
+              <button type="button" className="w1-fleetnew" onClick={() => launch('codex')}>
+                <PlusIcon width={9} height={9} />
+                Codex
+              </button>
+            </>
+          }
+          items={FILTERS.map((item) => ({
+            id: item.id,
+            label: item.label,
+            count: counts[item.id]
+          }))}
+          value={filter}
+          layoutId="fleet-filter-active"
+          onChange={(id) => setFilter(id as FleetFilter)}
+        />
 
         {importOpen ? (
           <div className="w1-fleetimport">

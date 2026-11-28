@@ -433,6 +433,63 @@
   user-select: text;
 }
 
+.w1-streamwaiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 27px;
+  font: 12px / 1 var(--mono);
+  color: var(--su);
+}
+
+.w1-streamtext {
+  animation: w1-stream-text-in var(--dur-reveal) var(--ease-out);
+}
+
+/* 光标画在最后一个文本节点内，不改变 Markdown 块级结构，也不另起一行。 */
+.w1-atext-streaming > .w1-md > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
+.w1-atext-streaming
+  > .w1-md
+  > blockquote:last-child
+  > :last-child:is(p, h1, h2, h3, h4, h5, h6)::after,
+.w1-atext-streaming
+  > .w1-md
+  > :is(ul, ol):last-child
+  > li:last-child:not(:has(> p:last-child)):not(:has(> pre:last-child))::after,
+.w1-atext-streaming > .w1-md > :is(ul, ol):last-child > li:last-child > p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.52em;
+  height: 1.02em;
+  margin-left: 3px;
+  vertical-align: -0.14em;
+  background: var(--ac2);
+  box-shadow: 0 0 8px rgb(var(--ac2-rgb) / 0.42);
+  animation: w1-stream-cursor 1s ease-in-out infinite;
+}
+
+@keyframes w1-stream-text-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes w1-stream-cursor {
+  0%,
+  45% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.18;
+  }
+}
+
 /* 这一轮失败时的文字：与正常回复区分开，但不用大块红色背景抢满屏 */
 .w1-atext.error {
   padding-left: 9px;
@@ -1807,10 +1864,14 @@
 }
 
 .w1-send {
-  width: 38px;
+  min-width: 38px;
+  width: auto;
   height: 38px;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px;
   border: 1px solid transparent;
   background: linear-gradient(135deg, var(--ac), var(--ac2));
   color: var(--on-accent);

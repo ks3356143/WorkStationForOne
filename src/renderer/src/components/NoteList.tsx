@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PinIcon } from './Glyphs'
 import { StatePlaceholder } from './StatePlaceholder'
+import { sharedElementName } from '../lib/shared-element'
 
 export interface NoteListRow {
   id: string
@@ -19,8 +20,10 @@ interface NoteListProps {
   resetKey?: string
   emptyLabel?: string
   pinningId?: string | null
-  onOpen: (row: NoteListRow) => void
+  onOpen: (row: NoteListRow, source: HTMLElement | null) => void
   onTogglePin: (row: NoteListRow) => void
+  registerTitle: (id: string, node: HTMLElement | null) => void
+  returningNoteId?: string | null
 }
 
 export const ROW_HEIGHT = 68
@@ -62,7 +65,9 @@ export function NoteList({
   emptyLabel,
   pinningId,
   onOpen,
-  onTogglePin
+  onTogglePin,
+  registerTitle,
+  returningNoteId
 }: NoteListProps) {
   const viewportRef = useRef<HTMLDivElement>(null)
   const [scrollTop, setScrollTop] = useState(0)
@@ -128,7 +133,9 @@ export function NoteList({
               <button
                 className="w1-nvrowbtn"
                 type="button"
-                onClick={() => onOpen(row)}
+                onClick={(event) =>
+                  onOpen(row, event.currentTarget.querySelector<HTMLElement>('.w1-nvtext'))
+                }
                 aria-label={`打开笔记：${row.text.slice(0, 40)}`}
               >
                 <span className="w1-nvrowtop">
@@ -136,7 +143,16 @@ export function NoteList({
                   {row.tag ? <span className="w1-nvtag">{row.tag}</span> : null}
                   <time>{row.time}</time>
                 </span>
-                <p className="w1-nvtext">{highlight(row.text, row.snippet)}</p>
+                <p
+                  ref={(node) => registerTitle(row.id, node)}
+                  className="w1-nvtext"
+                  style={{
+                    viewTransitionName:
+                      returningNoteId === row.id ? sharedElementName('note', row.id) : undefined
+                  }}
+                >
+                  {highlight(row.text, row.snippet)}
+                </p>
               </button>
               <button
                 className={`w1-nvrowpin${row.pinned ? ' on' : ''}`}

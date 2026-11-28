@@ -679,6 +679,42 @@
   overflow-y: auto;
 }
 
+.w1-notedetail-title {
+  margin: 0 0 12px;
+  color: var(--fg);
+  font: 700 22px / 1.35 var(--disp);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+.w1-nlmodeslist {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+
+.w1-nlmodes .w1-animatedtab {
+  min-height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--bd);
+  background: transparent;
+  color: var(--mu);
+  font: 12px / 1 var(--sans);
+  cursor: pointer;
+}
+
+.w1-nlmodes .w1-animatedtab:hover,
+.w1-nlmodes .w1-animatedtab.on {
+  border-color: var(--ac);
+  color: var(--fg);
+}
+
+.w1-nlsuggestpending {
+  margin-top: 6px;
+  color: var(--mu);
+  font: 11px / 1.4 var(--mono);
+}
+
 /* ---------- note links ---------- */
 
 .w1-nlsuggest {
@@ -1229,19 +1265,34 @@ button.w1-nlchip:hover {
   letter-spacing: 0.06em;
 }
 
-/* ---------- toast ---------- */
+/* ---------- toast stack ---------- */
 
-.w1-toast {
+.w1-toaststack {
   position: fixed;
   right: 20px;
   bottom: 48px;
   /* 必须高于设置 / 模态遮罩（55）与命令面板（60），否则设置页里的提示会被遮住。 */
   z-index: 80;
+  width: min(460px, calc(100vw - 40px));
+}
+
+.w1-toastlist {
+  position: absolute;
+  inset: 0;
+}
+
+.w1-toast {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 460px;
   padding: 11px 14px;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
   border: 1px solid transparent;
   border-left: 2px solid rgb(var(--prism-1-rgb));
   background-image:
@@ -1266,6 +1317,42 @@ button.w1-nlchip:hover {
   flex: none;
   background: rgb(var(--prism-1-rgb));
   box-shadow: 0 0 8px rgb(var(--prism-1-rgb) / 0.6);
+}
+
+.w1-toasttext {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.w1-toastexpand {
+  position: absolute;
+  left: -38px;
+  bottom: 2px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgb(var(--bd-rgb) / 0.72);
+  border-image: var(--glass-rim) 1;
+  background: var(--panel-solid);
+  color: var(--su);
+  font: 600 12px / 1 var(--mono);
+  cursor: pointer;
+}
+
+.w1-toastexpand:hover {
+  color: var(--fg);
+  border-color: rgb(var(--ac2-rgb) / 0.55);
+}
+
+.w1-toastcount {
+  font-size: 9px;
+  font-weight: 500;
+  opacity: 0.72;
 }
 
 .w1-toastact {
@@ -1359,6 +1446,14 @@ button.w1-nlchip:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.w1-planrowitem {
+  min-width: 0;
+}
+
+.w1-planrowitem .w1-planrow {
+  width: 100%;
 }
 
 .w1-planrow {
@@ -1862,6 +1957,13 @@ button.w1-nlchip:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.w1-moodaverages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
 .w1-moodstatsbody {
   display: flex;
   flex-direction: column;
@@ -1947,6 +2049,10 @@ button.w1-nlchip:hover {
 .w1-focusstatshead b {
   color: var(--fg);
   font-variant-numeric: tabular-nums;
+}
+
+.w1-focussummarybar {
+  margin-top: 12px;
 }
 
 .w1-focusstatsbody {

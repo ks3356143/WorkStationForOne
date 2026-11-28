@@ -86,7 +86,7 @@ export function TodayDashboard() {
         <div className="w1-acts">
           <button
             ref={reviewButtonRef}
-            className="w1-btn"
+            className="w1-btn w1-inset-press"
             type="button"
             onClick={() => setReviewOpen(true)}
           >
@@ -95,7 +95,7 @@ export function TodayDashboard() {
           </button>
           <button
             ref={weekButtonRef}
-            className="w1-btn"
+            className="w1-btn w1-inset-press"
             type="button"
             aria-label="打开本周回顾"
             onClick={() => setWeekOpen(true)}
@@ -104,7 +104,7 @@ export function TodayDashboard() {
             本周
           </button>
           <button
-            className="w1-btn"
+            className="w1-btn w1-inset-press"
             type="button"
             aria-label="打开今日日记"
             onClick={openDailyNote}
@@ -112,7 +112,7 @@ export function TodayDashboard() {
             <TodayIcon width={11} height={11} />
             今日日记
           </button>
-          <button className="w1-btn" type="button" onClick={openQuickNote}>
+          <button className="w1-btn w1-inset-press" type="button" onClick={openQuickNote}>
             <PlusIcon width={12} height={12} />
             快速笔记 <kbd>^N</kbd>
           </button>
@@ -125,7 +125,7 @@ export function TodayDashboard() {
             开始专注
           </button>
           <button
-            className="w1-btn"
+            className="w1-btn w1-inset-press"
             type="button"
             aria-label="打开呼吸引导"
             onClick={() => setBreathOpen(true)}

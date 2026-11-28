@@ -108,3 +108,69 @@ export function snapMinute(minute: number): number {
   const step = 15
   return Math.min(45, Math.round(minute / step) * step)
 }
+
+export interface PopoverGeometryInput {
+  anchor: { left: number; right: number; top: number; bottom: number }
+  width: number
+  height: number
+  viewportWidth: number
+  viewportHeight: number
+  gap: number
+  edge: number
+}
+
+export interface PopoverGeometry {
+  left: number
+  top: number
+  originX: number
+  originY: number
+  placement: 'top' | 'bottom'
+  align: 'start' | 'end'
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max)
+}
+
+/** 按锚点与视口余量选择展开方向，并给出动画原点。 */
+export function popoverGeometry({
+  anchor,
+  width,
+  height,
+  viewportWidth,
+  viewportHeight,
+  gap,
+  edge
+}: PopoverGeometryInput): PopoverGeometry {
+  const belowTop = anchor.bottom + gap
+  const aboveTop = anchor.top - height - gap
+  const belowFits = belowTop >= edge && belowTop + height <= viewportHeight - edge
+  const aboveFits = aboveTop >= edge
+  const aboveSpace = anchor.top - gap - edge
+  const belowSpace = viewportHeight - edge - anchor.bottom - gap
+  const placement =
+    height === 0 || belowFits
+      ? 'bottom'
+      : aboveFits
+        ? 'top'
+        : aboveSpace > belowSpace
+          ? 'top'
+          : 'bottom'
+  const maxTop = Math.max(edge, viewportHeight - height - edge)
+  const top = clamp(placement === 'top' ? aboveTop : belowTop, edge, maxTop)
+  const maxLeft = Math.max(edge, viewportWidth - width - edge)
+  const rightAlignedLeft = anchor.right - width
+  const flipHorizontal = anchor.left + width > viewportWidth - edge && rightAlignedLeft >= edge
+  const left = clamp(flipHorizontal ? rightAlignedLeft : anchor.left, edge, maxLeft)
+  const anchorCenterX = (anchor.left + anchor.right) / 2
+  const originY = clamp(placement === 'top' ? anchor.top - top : anchor.bottom - top, 0, height)
+
+  return {
+    left,
+    top,
+    originX: clamp(anchorCenterX - left, 0, width),
+    originY,
+    placement,
+    align: flipHorizontal ? 'end' : 'start'
+  }
+}

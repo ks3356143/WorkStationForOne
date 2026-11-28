@@ -38,7 +38,7 @@ export function MoodCard() {
   return (
     <>
       <section className="w1-card w1-moodcard" data-spotlight>
-        <SpotlightLayer />
+        <SpotlightLayer shift />
         <div className="w1-ct">
           <b>
             <em>//</em>今日心情
@@ -47,7 +47,7 @@ export function MoodCard() {
             <span>{today ? `${moodEmoji(today.mood)} 已记录` : '未记录'}</span>
             <button
               ref={statsButtonRef}
-              className="w1-hmanage"
+              className="w1-hmanage w1-inset-press"
               type="button"
               aria-label="心情趋势"
               onClick={() => setStatsOpen(true)}

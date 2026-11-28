@@ -7,6 +7,8 @@ import { DURATION, EASE_OUT } from '../lib/motion'
 import { persistPomodoroConfig, readPomodoroConfig, type PomodoroConfig } from '../lib/pomodoro'
 import { browserStorage } from '../lib/theme'
 import { useWorkstation } from '../store/useWorkstation'
+import { RollingNumber } from './RollingNumber'
+import { RollingStatBar } from './RollingStatBar'
 
 interface FocusStatsSheetProps {
   onClose: () => void
@@ -81,9 +83,30 @@ export function FocusStatsSheet({ onClose }: FocusStatsSheetProps) {
         <div className="w1-focusstatshead">
           <h2>近 7 天。</h2>
           <p>
-            累计 <b>{summary.totalMinutes}</b> 分钟 · 今天 <b>{summary.todayMinutes}</b> 分钟 ·{' '}
-            <b>{summary.todayCycles}</b> 轮
+            累计{' '}
+            <b>
+              <RollingNumber value={summary.totalMinutes} />
+            </b>{' '}
+            分钟 · 今天{' '}
+            <b>
+              <RollingNumber value={summary.todayMinutes} />
+            </b>{' '}
+            分钟 ·{' '}
+            <b>
+              <RollingNumber value={summary.todayCycles} />
+            </b>{' '}
+            轮
           </p>
+        </div>
+
+        <div className="w1-focussummarybar">
+          <RollingStatBar
+            label="今日 / 累计"
+            value={summary.todayMinutes}
+            max={summary.totalMinutes}
+            format={(minutes) => `${minutes} 分钟`}
+            className="w1-rollstat-focus"
+          />
         </div>
 
         <div className="w1-focusstatsbody">
@@ -110,7 +133,12 @@ export function FocusStatsSheet({ onClose }: FocusStatsSheetProps) {
                   {summary.byTask.slice(0, 6).map((item) => (
                     <div className="w1-focustaskrow" key={item.taskId}>
                       <span className="w1-focustaskname">{titleOf(item.taskId)}</span>
-                      <b>{item.minutes} 分钟</b>
+                      <b>
+                        <RollingNumber
+                          value={item.minutes}
+                          format={(minutes) => `${minutes} 分钟`}
+                        />
+                      </b>
                     </div>
                   ))}
                 </div>
