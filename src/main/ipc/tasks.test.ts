@@ -1,8 +1,10 @@
+import { ipcMain } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 
-const { registerTaskHandlersIPC } = await import('./tasks')
+const { registerTaskHandlers, registerTaskHandlersIPC } = await import('./tasks')
+const { IPC_CHANNELS } = await import('../../shared/ipc')
 
 describe('IPC 入参校验', () => {
   it('拒绝非对象任务', () => {
@@ -192,5 +194,45 @@ describe('任务补丁校验', () => {
     expect(registerTaskHandlersIPC.assertTaskPatch({ plannedFor: null })).toEqual({
       plannedFor: null
     })
+  })
+})
+
+describe('清单重命名边界', () => {
+  function renameHandler() {
+    const repository = { listNames: vi.fn(() => ['工作', '学习']), renameList: vi.fn() }
+    registerTaskHandlers(repository as never)
+    return {
+      repository,
+      handler: vi
+        .mocked(ipcMain.handle)
+        .mock.calls.find(([channel]) => channel === IPC_CHANNELS.tasksRenameList)?.[1]
+    }
+  }
+
+  it('拒绝空名、超长与同名合并，且不写入仓储', () => {
+    const { handler, repository } = renameHandler()
+    if (!handler) throw new Error('缺少重命名 handler')
+    expect(() => handler({} as never, '工作', '  ')).toThrow(/不能为空/)
+    expect(() => handler({} as never, '工作', 'x'.repeat(81))).toThrow(/过长|最多/)
+    expect(() => handler({} as never, '工作', '学习')).toThrow(/同名清单/)
+    expect(repository.renameList).not.toHaveBeenCalled()
+  })
+
+  it('拒绝已删除任务保留的清单名，避免恢复后合并', () => {
+    const repository = { listNames: vi.fn(() => ['工作', '已删除']), renameList: vi.fn() }
+    registerTaskHandlers(repository as never)
+    const handler = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([channel]) => channel === IPC_CHANNELS.tasksRenameList)?.[1]
+    if (!handler) throw new Error('缺少重命名 handler')
+    expect(() => handler({} as never, '工作', '已删除')).toThrow(/同名清单/)
+    expect(repository.renameList).not.toHaveBeenCalled()
+  })
+
+  it('允许新名称与当前清单自身更名', () => {
+    const { handler, repository } = renameHandler()
+    if (!handler) throw new Error('缺少重命名 handler')
+    handler({} as never, '工作', ' 工作流 ')
+    expect(repository.renameList).toHaveBeenCalledWith('工作', '工作流')
   })
 })

@@ -22,7 +22,7 @@ export function SpringLayout({
     <m.div
       {...props}
       layout={!disabled}
-      layoutId={layoutId}
+      layoutId={disabled ? undefined : layoutId}
       transition={{
         ...transition,
         layout: springLayoutTransition(disabled, spring)

@@ -344,6 +344,8 @@ export interface AgentCheckpointRecord {
   sessionId: string
   runId: string
   summary: string
+  /** 创建检查点时绑定的工作区；旧记录可能缺失。 */
+  workspace?: string
   files: AgentCheckpointFile[]
   createdAt: number
   restoredAt?: number

@@ -34,7 +34,7 @@ import type {
 import type { ProviderRuntime } from '../providers'
 import type { AgentCapabilityRuntime } from '../capabilities'
 import type { ProviderTarget } from '../../shared/ipc'
-import { IPC_CHANNELS, type AgentImportResult } from '../../shared/ipc'
+import { IPC_CHANNELS, type AgentImportResult, type AgentSessionRecord } from '../../shared/ipc'
 import { summarizeToolInput, type AgentRunEvent } from '../../shared/agent-stream'
 import { toolKind } from '../../shared/eval-metrics'
 import { canForkWithCli } from '../../shared/fork'
@@ -57,6 +57,9 @@ import {
   assertWorkspacePath
 } from './agent-validators'
 import { TeamService } from '../agent/team'
+import { SessionStartGate } from '../agent/start-gate'
+import { assertCheckpointRollback } from '../agent/checkpoint-policy'
+import { loadToolSurface } from '../agent/tool-surface'
 import type { LocalModelRepository } from '../db/local-model'
 import type { ExpertRepository } from '../db/experts'
 import { buildExpertCandidate } from '../../shared/evolution'
@@ -158,6 +161,10 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
     notifyAttention
   } = options
   const runs = new Map<string, ActiveRun>()
+  const startGate = new SessionStartGate()
+  const assertSessionNotStarting = (sessionId: string): void => {
+    if (startGate.has(sessionId)) throw new Error('会话正在启动，先等待完成')
+  }
   // Codex app-server 与 stub 的审批 id 只在各自进程内唯一；加 run 前缀后才不会串台
   const permissionRuns = new Map<string, PermissionOwner>()
   /** 每个运行只保留一份「写入前」快照；成功与否都保留，便于用户回退。 */
@@ -317,10 +324,17 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
     if (!checkpoint) throw new Error('检查点不存在')
     const session = repository.findSession(checkpoint.sessionId)
     if (!session?.workspace) throw new Error('会话工作区已不存在')
-    if (runs.has(checkpoint.runId) || [...runs.values()].some((r) => r.sessionId === session.id)) {
-      throw new Error('会话还在运行，先停止后再回退')
-    }
-    const result = restoreFiles(assertWorkspacePath(session.workspace), checkpoint.files)
+    const active =
+      startGate.has(session.id) ||
+      runs.has(checkpoint.runId) ||
+      [...runs.values()].some((run) => run.sessionId === session.id)
+    const workspace = assertCheckpointRollback({
+      checkpoint,
+      latest: repository.listCheckpoints(session.id)[0],
+      sessionWorkspace: session.workspace,
+      active
+    })
+    const result = restoreFiles(assertWorkspacePath(workspace), checkpoint.files)
     repository.markCheckpointRestored(checkpointId, Date.now())
     audit?.record({
       at: Date.now(),
@@ -457,6 +471,7 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
     const input = assertAgentForkInput(value)
     const source = repository.findSession(input.sessionId)
     if (!source) throw new Error('会话不存在')
+    assertSessionNotStarting(input.sessionId)
     for (const run of runs.values()) {
       if (run.sessionId === input.sessionId) throw new Error('会话正在运行，结束再分叉')
     }
@@ -492,6 +507,13 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
   ipcMain.handle(IPC.agentUpdateSession, (_event, id: unknown, value: unknown) => {
     const sessionId = assertAgentId(id, '会话 id')
     const patch = assertAgentSessionPatch(value)
+    assertSessionNotStarting(sessionId)
+    if (
+      patch.workspace !== undefined &&
+      [...runs.values()].some((run) => run.sessionId === sessionId)
+    ) {
+      throw new Error('会话正在启动或运行，先停止再修改工作区')
+    }
     if (patch.archived === true) {
       for (const run of runs.values()) {
         if (run.sessionId === sessionId) throw new Error('会话正在运行，先停止再归档')
@@ -503,6 +525,7 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
 
   ipcMain.handle(IPC.agentDeleteSession, (_event, id: unknown) => {
     const sessionId = assertAgentId(id, '会话 id')
+    assertSessionNotStarting(sessionId)
     for (const run of runs.values()) {
       if (run.sessionId === sessionId) throw new Error('会话正在运行，先停止再删除')
     }
@@ -559,397 +582,436 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
         throw new Error('这个会话还在进行中，先等待完成')
       }
     }
-    const session = repository.findSession(input.sessionId)
-    if (!session) throw new Error('会话不存在')
-    if (session.agent !== input.agent) throw new Error('会话类型不匹配')
-    if (!session.workspace) throw new Error('请先为会话选择工作区')
-    const forkPending = session.pendingFork === true
-    if (forkPending && !session.resumeId) throw new Error('源会话缺少可续接的 CLI 会话 id')
+    const readSessionForStart = (): AgentSessionRecord => {
+      const current = repository.findSession(input.sessionId)
+      if (!current) throw new Error('会话不存在')
+      if (current.agent !== input.agent) throw new Error('会话类型不匹配')
+      if (current.archived) throw new Error('会话已归档，请先取消归档')
+      if (!current.workspace) throw new Error('请先为会话选择工作区')
+      return current
+    }
+    let session = readSessionForStart()
+    let forkPending = session.pendingFork === true
     // 数据库是续接真相：真分叉必须使用源 resumeId，不能信任渲染层传来的旧值。
-    const resumeId = forkPending ? session.resumeId : (session.resumeId ?? input.resumeId)
-    const forkTurnId = forkPending ? session.forkTurnId : undefined
-    const workspace = assertWorkspacePath(session.workspace)
-    const planMode = session.planMode === true
-    // 工具面按 Agent 全局生效；读取失败时退回「全部启用」，不阻断会话
-    let surfacePolicy = { disabledClaudeTools: [], codexFlags: [], codexDeniedTools: [] } as {
-      disabledClaudeTools: string[]
-      codexFlags: string[]
-      codexDeniedTools: string[]
+    let resumeId = forkPending ? session.resumeId : (session.resumeId ?? input.resumeId)
+    let forkTurnId = forkPending ? session.forkTurnId : undefined
+    let workspace = assertWorkspacePath(session.workspace)
+    let planMode = session.planMode === true
+    const refreshSessionPolicy = (): void => {
+      session = readSessionForStart()
+      workspace = assertWorkspacePath(session.workspace)
+      planMode = session.planMode === true
+      forkPending = session.pendingFork === true
+      if (forkPending && !session.resumeId) throw new Error('源会话缺少可续接的 CLI 会话 id')
+      resumeId = forkPending ? session.resumeId : (session.resumeId ?? input.resumeId)
+      forkTurnId = forkPending ? session.forkTurnId : undefined
     }
-    let toolPriority = ''
-    if (capabilities) {
-      try {
-        surfacePolicy = capabilities.toolSurface.nativePolicy(input.agent)
-        toolPriority = capabilities.toolSurface.priorityPrompt(input.agent)
-      } catch (error) {
-        console.error('[agent] 读取工具面设置失败，本轮按默认启用处理', error)
-      }
-    }
-    // 记忆 / 摘要走系统提示侧（append-system-prompt / developerInstructions），不污染用户消息；
-    // 检索失败不阻断发送，降级为无前缀。
-    let memory: Array<{ label: string; text: string }> = []
-    if (notes) {
-      try {
-        memory = notes.search(input.prompt, 3).map((hit) => ({
-          label: `note:${hit.text
-            .split('\n')[0]
-            .replace(/["<>\r\n]/g, ' ')
-            .trim()
-            .slice(0, 40)}`,
-          text: hit.snippet
-        }))
-      } catch (error) {
-        console.error('[agent] 记忆检索失败，本轮不注入记忆块', error)
-      }
-    }
-    const memoryPrefix = buildMemoryPrefix({ digest: session.contextDigest, memory })
-    // 市场导入的人设属于第三方内容：可疑时只加只读警告，不改原文。
-    const personaText = session.persona
-      ? scanUntrusted(session.persona).suspicious
-        ? `${guardNote(true)}\n${session.persona}`
-        : session.persona
-      : ''
-    // 记忆 / 人设 / 工具优先级同走 Claude appendSystemPrompt / Codex developerInstructions。
-    // Windows 命令行总长有限，超长前缀会直接 spawn 失败，这里统一收紧上限。
-    toolPriority = clampSystemPrefix(
-      [memoryPrefix, personaText, toolPriority].filter(Boolean).join('\n\n')
-    )
-    const disabledNames =
-      input.agent === 'claude' ? surfacePolicy.disabledClaudeTools : surfacePolicy.codexDeniedTools
-    const disabledToolDenial = (toolName: string) => toolSurfaceDenial(toolName, disabledNames)
-    // 文件内容只在这一步进内存；发送前失败不会留下没有收尾的运行记录。
-    const contextPrompt = buildContextPrompt(workspace, input.prompt, input.contextFiles ?? [])
-    const prompt = planMode ? planModePrompt(contextPrompt) : contextPrompt
-    const codexInstructions = clampSystemPrefix(
-      [planMode ? '[计划模式] 只读调查并给出计划，不要修改文件或执行写入命令。' : '', toolPriority]
-        .filter(Boolean)
-        .join('\n\n')
-    )
-    const codexProvider = input.agent === 'codex' ? getProvider?.('codex') : undefined
-    const codexServer = Boolean(codexProvider && codexHome)
-    if (input.images?.length && input.agent === 'codex' && !codexServer) {
-      throw new Error('Codex 继承 CLI 的只读模式不支持图片；请启用 Codex Provider 后再发送')
-    }
-    const claudeImages =
-      input.agent === 'claude'
-        ? (input.images ?? []).map((image) => ({
-            mime: image.mime,
-            data: readImageBase64(imagesDir, image)
-          }))
-        : undefined
-    const codexImages =
-      input.agent === 'codex'
-        ? (input.images ?? []).map((image) => imagePath(imagesDir, image))
-        : undefined
-    if (forkPending && input.agent === 'codex' && !codexServer) {
-      throw new Error('Codex Provider 未启用，无法真分叉')
-    }
-    seq += 1
-    const runId = `run-${seq}`
-    const checkpoints = new CheckpointAccumulator(workspace)
-    checkpointRuns.set(runId, checkpoints)
-    const onWriteIntent = (paths: string[], toolName: string) => {
-      checkpoints.capture(paths, toolName)
-    }
-    let runResult: Extract<AgentRunEvent, { kind: 'result' }> | null = null
-    // 助手正文在渲染层落库（done 之后），主进程这里独立累积一份用于回合摘要。
-    let streamedText = ''
-    repository.recordRunStart(runId, input.sessionId, Date.now())
-
-    const emit = (runEvent: AgentRunEvent) => {
-      let event = runEvent
-      if (runEvent.kind === 'tool') {
-        recordTool(runId, input.sessionId, runEvent.name, toolKind(runEvent.name), 'observed')
-      }
-      if (runEvent.kind === 'text') streamedText += runEvent.text
-      if (runEvent.kind === 'result') runResult = runEvent
-      if (runEvent.kind === 'init' && runEvent.sessionId) {
-        // init 表示 CLI 已接受续接 / 分叉；这一刻才把新 session id 落库。
-        // CLI 返回值同样不可信：落库前过防 flag 注入校验，不合法则不写。
+    const releaseStart = startGate.reserve(input.sessionId)
+    try {
+      const { disabledClaudeTools, codexFlags, codexDeniedTools, priorityPrompt } =
+        await loadToolSurface(capabilities, input.agent)
+      refreshSessionPolicy()
+      const surfacePolicy = { disabledClaudeTools, codexFlags, codexDeniedTools }
+      const baseToolPriority = priorityPrompt
+      // 记忆 / 摘要走系统提示侧（append-system-prompt / developerInstructions），不污染用户消息；
+      // 检索失败不阻断发送，降级为无前缀。
+      let memory: Array<{ label: string; text: string }> = []
+      if (notes) {
         try {
-          repository.updateSession(input.sessionId, {
-            resumeId: assertResumeId(runEvent.sessionId, '续接会话 id'),
-            pendingFork: false,
-            forkTurnId: null
-          })
+          memory = notes.search(input.prompt, 3).map((hit) => ({
+            label: `note:${hit.text
+              .split('\n')[0]
+              .replace(/["<>\r\n]/g, ' ')
+              .trim()
+              .slice(0, 40)}`,
+            text: hit.snippet
+          }))
         } catch (error) {
-          console.error('[agent] 忽略非法的 CLI 续接 id', error)
+          console.error('[agent] 记忆检索失败，本轮不注入记忆块', error)
         }
       }
-      if (runEvent.kind === 'permission') {
-        const disabledDenial = disabledToolDenial(runEvent.request.toolName)
-        const denial =
-          disabledDenial ??
-          (planMode ? planModeDenial(input.agent, runEvent.request.toolName) : null)
-        if (denial) {
-          // 计划模式 / 工具面关闭都不发卡：直接拒绝，避免任何链路把写入放进来。
-          runs.get(runId)?.respondPermission(runEvent.request.requestId, 'deny', denial)
-          return
+      const buildRunPrompts = () => {
+        // 记忆 / 摘要走系统提示侧（append-system-prompt / developerInstructions），不污染用户消息。
+        const memoryPrefix = buildMemoryPrefix({ digest: session.contextDigest, memory })
+        // 市场导入的人设属于第三方内容：可疑时只加只读警告，不改原文。
+        const personaText = session.persona
+          ? scanUntrusted(session.persona).suspicious
+            ? `${guardNote(true)}\n${session.persona}`
+            : session.persona
+          : ''
+        // 记忆 / 人设 / 工具优先级同走 Claude appendSystemPrompt / Codex developerInstructions。
+        // Windows 命令行总长有限，超长前缀会直接 spawn 失败，这里统一收紧上限。
+        const toolPriority = clampSystemPrefix(
+          [memoryPrefix, personaText, baseToolPriority].filter(Boolean).join('\n\n')
+        )
+        // 文件内容只在这一步进内存；发送前失败不会留下没有收尾的运行记录。
+        const contextPrompt = buildContextPrompt(workspace, input.prompt, input.contextFiles ?? [])
+        return {
+          prompt: planMode ? planModePrompt(contextPrompt) : contextPrompt,
+          toolPriority,
+          codexInstructions: clampSystemPrefix(
+            [
+              planMode ? '[计划模式] 只读调查并给出计划，不要修改文件或执行写入命令。' : '',
+              toolPriority
+            ]
+              .filter(Boolean)
+              .join('\n\n')
+          )
         }
-        const scoped = `${runId}:${runEvent.request.requestId}`
-        permissionRuns.set(scoped, {
-          runId,
-          toolName: runEvent.request.toolName,
-          paths: runEvent.request.diffs?.map((diff) => diff.path) ?? [],
-          respond: (behavior, message) =>
-            runs.get(runId)?.respondPermission(runEvent.request.requestId, behavior, message) ??
-            false
-        })
-        event = {
-          ...runEvent,
-          request: {
-            ...runEvent.request,
-            requestId: scoped,
-            workspaceScope: approvalRules.isWorkspaceEligible(
-              input.agent,
-              runEvent.request.toolName
-            )
+      }
+      let { prompt, toolPriority, codexInstructions } = buildRunPrompts()
+      const disabledNames =
+        input.agent === 'claude'
+          ? surfacePolicy.disabledClaudeTools
+          : surfacePolicy.codexDeniedTools
+      const disabledToolDenial = (toolName: string) => toolSurfaceDenial(toolName, disabledNames)
+      const codexProvider = input.agent === 'codex' ? getProvider?.('codex') : undefined
+      const codexServer = Boolean(codexProvider && codexHome)
+      if (input.images?.length && input.agent === 'codex' && !codexServer) {
+        throw new Error('Codex 继承 CLI 的只读模式不支持图片；请启用 Codex Provider 后再发送')
+      }
+      const claudeImages =
+        input.agent === 'claude'
+          ? (input.images ?? []).map((image) => ({
+              mime: image.mime,
+              data: readImageBase64(imagesDir, image)
+            }))
+          : undefined
+      const codexImages =
+        input.agent === 'codex'
+          ? (input.images ?? []).map((image) => imagePath(imagesDir, image))
+          : undefined
+      seq += 1
+      const runId = `run-${seq}`
+      let checkpoints = new CheckpointAccumulator(workspace)
+      const onWriteIntent = (paths: string[], toolName: string) => {
+        checkpoints.capture(paths, toolName)
+      }
+      let runResult: Extract<AgentRunEvent, { kind: 'result' }> | null = null
+      // 助手正文在渲染层落库（done 之后），主进程这里独立累积一份用于回合摘要。
+      let streamedText = ''
+      repository.recordRunStart(runId, input.sessionId, Date.now())
+
+      const emit = (runEvent: AgentRunEvent) => {
+        let event = runEvent
+        if (runEvent.kind === 'tool') {
+          recordTool(runId, input.sessionId, runEvent.name, toolKind(runEvent.name), 'observed')
+        }
+        if (runEvent.kind === 'text') streamedText += runEvent.text
+        if (runEvent.kind === 'result') runResult = runEvent
+        if (runEvent.kind === 'init' && runEvent.sessionId) {
+          // init 表示 CLI 已接受续接 / 分叉；这一刻才把新 session id 落库。
+          // CLI 返回值同样不可信：落库前过防 flag 注入校验，不合法则不写。
+          try {
+            repository.updateSession(input.sessionId, {
+              resumeId: assertResumeId(runEvent.sessionId, '续接会话 id'),
+              pendingFork: false,
+              forkTurnId: null
+            })
+          } catch (error) {
+            console.error('[agent] 忽略非法的 CLI 续接 id', error)
           }
         }
+        if (runEvent.kind === 'permission') {
+          const disabledDenial = disabledToolDenial(runEvent.request.toolName)
+          const denial =
+            disabledDenial ??
+            (planMode ? planModeDenial(input.agent, runEvent.request.toolName) : null)
+          if (denial) {
+            // 计划模式 / 工具面关闭都不发卡：直接拒绝，避免任何链路把写入放进来。
+            runs.get(runId)?.respondPermission(runEvent.request.requestId, 'deny', denial)
+            return
+          }
+          const scoped = `${runId}:${runEvent.request.requestId}`
+          permissionRuns.set(scoped, {
+            runId,
+            toolName: runEvent.request.toolName,
+            paths: runEvent.request.paths?.length
+              ? runEvent.request.paths
+              : (runEvent.request.diffs?.map((diff) => diff.path) ?? []),
+            respond: (behavior, message) =>
+              runs.get(runId)?.respondPermission(runEvent.request.requestId, behavior, message) ??
+              false
+          })
+          event = {
+            ...runEvent,
+            request: {
+              ...runEvent.request,
+              requestId: scoped,
+              workspaceScope: approvalRules.isWorkspaceEligible(
+                input.agent,
+                runEvent.request.toolName
+              )
+            }
+          }
+        }
+        if (runEvent.kind === 'question') {
+          const scoped = `${runId}:${runEvent.request.requestId}`
+          questionRuns.set(scoped, {
+            runId,
+            respond: (answers, deny) =>
+              runs.get(runId)?.respondQuestion(runEvent.request.requestId, answers, deny) ?? false
+          })
+          event = {
+            ...runEvent,
+            request: { ...runEvent.request, requestId: scoped }
+          }
+        }
+        const win = getWindow()
+        if (!win || win.isDestroyed()) return
+        win.webContents.send(IPC.agentEvent, { runId, event })
+        notifyEvent(session, event)
       }
-      if (runEvent.kind === 'question') {
-        const scoped = `${runId}:${runEvent.request.requestId}`
-        questionRuns.set(scoped, {
-          runId,
-          respond: (answers, deny) =>
-            runs.get(runId)?.respondQuestion(runEvent.request.requestId, answers, deny) ?? false
-        })
-        event = {
-          ...runEvent,
-          request: { ...runEvent.request, requestId: scoped }
+
+      const runtimePathPrefix = capabilities?.runtimePathPrefix() ?? ''
+      let codexExternalMcp: Awaited<ReturnType<AgentCapabilityRuntime['codexMcp']>> | undefined
+      if (input.agent === 'codex' && codexProvider && codexHome && capabilities) {
+        try {
+          codexExternalMcp = await capabilities.codexMcp()
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : '读取 Codex 外部 MCP 配置失败'
+          checkpointRuns.delete(runId)
+          repository.finishRun(runId, { ok: false, cancelled: false })
+          throw new Error(`无法加载 Codex 外部 MCP：${detail}`)
         }
       }
-      const win = getWindow()
-      if (!win || win.isDestroyed()) return
-      win.webContents.send(IPC.agentEvent, { runId, event })
-      notifyEvent(session, event)
-    }
-
-    const runtimePathPrefix = capabilities?.runtimePathPrefix() ?? ''
-    let codexExternalMcp: Awaited<ReturnType<AgentCapabilityRuntime['codexMcp']>> | undefined
-    if (input.agent === 'codex' && codexProvider && codexHome && capabilities) {
-      try {
-        codexExternalMcp = await capabilities.codexMcp()
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : '读取 Codex 外部 MCP 配置失败'
-        checkpointRuns.delete(runId)
-        repository.finishRun(runId, { ok: false, cancelled: false })
-        throw new Error(`无法加载 Codex 外部 MCP：${detail}`)
+      const mcpEndpoint =
+        input.agent === 'claude' || codexServer ? (mcp?.issue(input.sessionId) ?? null) : null
+      let claudePlugins: string[] = []
+      let claudeMcpServers: Awaited<ReturnType<AgentCapabilityRuntime['mcpServers']>> = []
+      let claudeAllowedTools: string[] = []
+      let claudeDeniedTools: string[] = []
+      if (input.agent === 'claude' && capabilities) {
+        try {
+          claudePlugins = capabilities.pluginDirs()
+          claudeMcpServers = await capabilities.mcpServers()
+          const policy = capabilities.toolPolicy()
+          claudeAllowedTools = policy.allowed
+          claudeDeniedTools = policy.denied
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : '读取能力中心配置失败'
+          if (mcpEndpoint) mcp?.revoke(mcpEndpoint.token)
+          checkpointRuns.delete(runId)
+          repository.finishRun(runId, { ok: false, cancelled: false })
+          throw new Error(`无法加载应用私有技能 / MCP：${detail}`)
+        }
       }
-    }
-    const mcpEndpoint =
-      input.agent === 'claude' || codexServer ? (mcp?.issue(input.sessionId) ?? null) : null
-    let claudePlugins: string[] = []
-    let claudeMcpServers: Awaited<ReturnType<AgentCapabilityRuntime['mcpServers']>> = []
-    let claudeAllowedTools: string[] = []
-    let claudeDeniedTools: string[] = []
-    if (input.agent === 'claude' && capabilities) {
+      // 能力 / OAuth 加载可能跨过用户操作；spawn 前再次以数据库真相校验会话并重建提示词。
       try {
-        claudePlugins = capabilities.pluginDirs()
-        claudeMcpServers = await capabilities.mcpServers()
-        const policy = capabilities.toolPolicy()
-        claudeAllowedTools = policy.allowed
-        claudeDeniedTools = policy.denied
+        refreshSessionPolicy()
+        if (forkPending && input.agent === 'codex' && !codexServer) {
+          throw new Error('Codex Provider 未启用，无法真分叉')
+        }
+        const latestPrompts = buildRunPrompts()
+        prompt = latestPrompts.prompt
+        toolPriority = latestPrompts.toolPriority
+        codexInstructions = latestPrompts.codexInstructions
+        checkpoints = new CheckpointAccumulator(workspace)
+        checkpointRuns.set(runId, checkpoints)
       } catch (error) {
-        const detail = error instanceof Error ? error.message : '读取能力中心配置失败'
         if (mcpEndpoint) mcp?.revoke(mcpEndpoint.token)
         checkpointRuns.delete(runId)
         repository.finishRun(runId, { ok: false, cancelled: false })
-        throw new Error(`无法加载应用私有技能 / MCP：${detail}`)
+        throw error
       }
-    }
-    // 真实 CLI 在 print 模式下不会把原生工具或外部 MCP 的权限交给 host；
-    // 所有有本地桥的 Claude 会话统一用 approval_request 中继。
-    const useBridgeApproval = input.agent === 'claude' && Boolean(mcpEndpoint)
-    if (useBridgeApproval) bridgeRelaySessions.add(input.sessionId)
+      // 真实 CLI 在 print 模式下不会把原生工具或外部 MCP 的权限交给 host；
+      // 所有有本地桥的 Claude 会话统一用 approval_request 中继。
+      const useBridgeApproval = input.agent === 'claude' && Boolean(mcpEndpoint)
+      if (useBridgeApproval) bridgeRelaySessions.add(input.sessionId)
 
-    const onExit = ({
-      code,
-      stderr,
-      cancelled
-    }: {
-      code: number | null
-      stderr: string
-      cancelled: boolean
-    }) => {
-      runs.delete(runId)
-      checkpointRuns.delete(runId)
-      toolSeqByRun.delete(runId)
-      const pendingFiles = checkpoints.take()
-      if (pendingFiles.length > 0) {
-        try {
-          repository.saveCheckpoint({
-            id: `checkpoint-${randomUUID()}`,
-            sessionId: input.sessionId,
-            runId,
-            summary: checkpoints.summary(),
-            files: pendingFiles,
-            createdAt: Date.now()
-          })
-        } catch (error) {
-          console.error('[agent] 保存检查点失败', error)
-        }
-      }
-      bridgeRelaySessions.delete(input.sessionId)
-      if (mcpEndpoint) mcp?.revoke(mcpEndpoint.token)
-      cancelPermissions?.(input.sessionId)
-      for (const [requestId, owner] of permissionRuns) {
-        if (owner.runId !== runId) continue
-        // 桥内中继的 Promise 必须收尾，否则外部 MCP 调用会一直挂着
-        owner.respond('deny', '会话已结束')
-        permissionRuns.delete(requestId)
-      }
-      for (const [requestId, owner] of questionRuns) {
-        if (owner.runId !== runId) continue
-        // 桥内问答是一个等待 MCP 响应的 Promise，退出时必须收尾
-        owner.respond(undefined, true)
-        questionRuns.delete(requestId)
-      }
-      repository.finishRun(runId, {
-        ok: !cancelled && (runResult?.ok ?? code === 0),
-        cancelled,
-        ...(runResult?.costUsd !== undefined ? { costUsd: runResult.costUsd } : {}),
-        ...(runResult?.durationMs !== undefined ? { durationMs: runResult.durationMs } : {}),
-        ...(runResult?.turns !== undefined ? { turns: runResult.turns } : {})
-      })
-      // 回合成功后刷新滚动摘要：长线程压缩成首条意图 + 最近若干条，下一轮续摘要而非断片。
-      if (!cancelled && (runResult?.ok ?? code === 0)) {
-        try {
-          const turns = repository
-            .listMessagesForSession(input.sessionId)
-            .filter((m) => m.role === 'user' || m.role === 'assistant')
-            .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text }))
-          // 助手正文由渲染层在 done 后落库，这里补上本轮正文，避免摘要落后一轮。
-          if (streamedText.trim()) turns.push({ role: 'assistant', text: streamedText })
-          const digest = compactTurns(turns)
-          if (digest) repository.updateSession(input.sessionId, { contextDigest: digest })
-          // 本机模型摘要作为异步升级；失败保留抽取式摘要，不影响回合结束。
-          if (digest && summarizeLocal) {
-            void summarizeLocal(turns)
-              .then((summary) => {
-                if (!summary) return
-                // 慢请求可能晚于下一轮：只有摘要仍是本轮写入的那份才允许升级。
-                if (repository.findSession(input.sessionId)?.contextDigest !== digest) return
-                repository.updateSession(input.sessionId, { contextDigest: summary })
-              })
-              .catch(() => undefined)
+      const onExit = ({
+        code,
+        stderr,
+        cancelled
+      }: {
+        code: number | null
+        stderr: string
+        cancelled: boolean
+      }) => {
+        runs.delete(runId)
+        checkpointRuns.delete(runId)
+        toolSeqByRun.delete(runId)
+        const pendingFiles = checkpoints.take()
+        if (pendingFiles.length > 0) {
+          try {
+            repository.saveCheckpoint({
+              id: `checkpoint-${randomUUID()}`,
+              sessionId: input.sessionId,
+              runId,
+              summary: checkpoints.summary(),
+              workspace,
+              files: pendingFiles,
+              createdAt: Date.now()
+            })
+          } catch (error) {
+            console.error('[agent] 保存检查点失败', error)
           }
-        } catch (error) {
-          console.error('[agent] 滚动摘要更新失败', error)
         }
+        bridgeRelaySessions.delete(input.sessionId)
+        if (mcpEndpoint) mcp?.revoke(mcpEndpoint.token)
+        cancelPermissions?.(input.sessionId)
+        for (const [requestId, owner] of permissionRuns) {
+          if (owner.runId !== runId) continue
+          // 桥内中继的 Promise 必须收尾，否则外部 MCP 调用会一直挂着
+          owner.respond('deny', '会话已结束')
+          permissionRuns.delete(requestId)
+        }
+        for (const [requestId, owner] of questionRuns) {
+          if (owner.runId !== runId) continue
+          // 桥内问答是一个等待 MCP 响应的 Promise，退出时必须收尾
+          owner.respond(undefined, true)
+          questionRuns.delete(requestId)
+        }
+        repository.finishRun(runId, {
+          ok: !cancelled && (runResult?.ok ?? code === 0),
+          cancelled,
+          ...(runResult?.costUsd !== undefined ? { costUsd: runResult.costUsd } : {}),
+          ...(runResult?.durationMs !== undefined ? { durationMs: runResult.durationMs } : {}),
+          ...(runResult?.turns !== undefined ? { turns: runResult.turns } : {})
+        })
+        // 回合成功后刷新滚动摘要：长线程压缩成首条意图 + 最近若干条，下一轮续摘要而非断片。
+        if (!cancelled && (runResult?.ok ?? code === 0)) {
+          try {
+            const turns = repository
+              .listMessagesForSession(input.sessionId)
+              .filter((m) => m.role === 'user' || m.role === 'assistant')
+              .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text }))
+            // 助手正文由渲染层在 done 后落库，这里补上本轮正文，避免摘要落后一轮。
+            if (streamedText.trim()) turns.push({ role: 'assistant', text: streamedText })
+            const digest = compactTurns(turns)
+            if (digest) repository.updateSession(input.sessionId, { contextDigest: digest })
+            // 本机模型摘要作为异步升级；失败保留抽取式摘要，不影响回合结束。
+            if (digest && summarizeLocal) {
+              void summarizeLocal(turns)
+                .then((summary) => {
+                  if (!summary) return
+                  // 慢请求可能晚于下一轮：只有摘要仍是本轮写入的那份才允许升级。
+                  if (repository.findSession(input.sessionId)?.contextDigest !== digest) return
+                  repository.updateSession(input.sessionId, { contextDigest: summary })
+                })
+                .catch(() => undefined)
+            }
+          } catch (error) {
+            console.error('[agent] 滚动摘要更新失败', error)
+          }
+        }
+        if (cancelled) {
+          emit({ kind: 'error', message: '已取消' })
+          return
+        }
+        if (code !== 0) {
+          const detail = stderr.trim().split(/\r?\n/).at(-1) ?? ''
+          emit({ kind: 'error', message: detail || `CLI 退出码 ${code}` })
+          return
+        }
+        // 进程已经退出、run 也已从表中移除；这时再通知渲染层结束回合，
+        // 否则用户看到回复后立刻发送可能撞上「这个会话还在进行中」。
+        emit({ kind: 'done' })
       }
-      if (cancelled) {
-        emit({ kind: 'error', message: '已取消' })
-        return
-      }
-      if (code !== 0) {
-        const detail = stderr.trim().split(/\r?\n/).at(-1) ?? ''
-        emit({ kind: 'error', message: detail || `CLI 退出码 ${code}` })
-        return
-      }
-      // 进程已经退出、run 也已从表中移除；这时再通知渲染层结束回合，
-      // 否则用户看到回复后立刻发送可能撞上「这个会话还在进行中」。
-      emit({ kind: 'done' })
-    }
 
-    const autoApprove = (toolName: string) => {
-      // 工具面关闭的原生工具不自动放行，也不经规则放行
-      if (disabledToolDenial(toolName)) return null
-      // 计划模式：只读工具直接放行（沙箱仍禁止写入），写入类工具不自动放行。
-      if (planMode) return planModeDenial(input.agent, toolName) ? null : 'session'
-      return approvalRules.check(
-        { sessionId: input.sessionId, agent: input.agent, workspace },
-        toolName
-      )
-    }
+      const autoApprove = (toolName: string) => {
+        // 工具面关闭的原生工具不自动放行，也不经规则放行
+        if (disabledToolDenial(toolName)) return null
+        // 计划模式：只读工具直接放行（沙箱仍禁止写入），写入类工具不自动放行。
+        if (planMode) return planModeDenial(input.agent, toolName) ? null : 'session'
+        return approvalRules.check(
+          { sessionId: input.sessionId, agent: input.agent, workspace },
+          toolName
+        )
+      }
 
-    const handle =
-      input.agent === 'codex'
-        ? (() => {
-            // 自定义 Provider 用 app-server 的工作区审批模式；继承 CLI 时仍走
-            // exec 只读，避免为了写入去读改用户自己的 ~/.codex 配置。
-            if (codexProvider && codexHome) {
-              return startCodexAppServerRun({
+      const handle =
+        input.agent === 'codex'
+          ? (() => {
+              // 自定义 Provider 用 app-server 的工作区审批模式；继承 CLI 时仍走
+              // exec 只读，避免为了写入去读改用户自己的 ~/.codex 配置。
+              if (codexProvider && codexHome) {
+                return startCodexAppServerRun({
+                  prompt,
+                  ...(resumeId ? { resumeId } : {}),
+                  ...(forkPending ? { forkThread: true } : {}),
+                  ...(forkTurnId ? { forkTurnId } : {}),
+                  ...(runtimePathPrefix ? { runtimePathPrefix } : {}),
+                  cwd: workspace,
+                  provider: codexProvider,
+                  home: codexHome,
+                  autoApprove,
+                  ...(mcpEndpoint ? { mcp: mcpEndpoint } : {}),
+                  ...(codexExternalMcp && codexExternalMcp.servers.length > 0
+                    ? { externalMcp: codexExternalMcp }
+                    : {}),
+                  ...(planMode ? { planMode: true } : {}),
+                  ...(surfacePolicy.codexFlags.length > 0
+                    ? { flags: surfacePolicy.codexFlags }
+                    : {}),
+                  ...(runtimePathPrefix ? { runtimePathPrefix } : {}),
+                  ...(codexInstructions ? { developerInstructions: codexInstructions } : {}),
+                  ...(codexImages?.length ? { images: codexImages } : {}),
+                  clientVersion: app.getVersion(),
+                  ...(codexCli === undefined ? {} : { cli: codexCli }),
+                  onWriteIntent,
+                  onEvent: emit,
+                  onExit
+                })
+              }
+              return startCodexRun({
                 prompt,
                 ...(resumeId ? { resumeId } : {}),
-                ...(forkPending ? { forkThread: true } : {}),
-                ...(forkTurnId ? { forkTurnId } : {}),
-                ...(runtimePathPrefix ? { runtimePathPrefix } : {}),
                 cwd: workspace,
-                provider: codexProvider,
-                home: codexHome,
-                autoApprove,
-                ...(mcpEndpoint ? { mcp: mcpEndpoint } : {}),
-                ...(codexExternalMcp && codexExternalMcp.servers.length > 0
-                  ? { externalMcp: codexExternalMcp }
-                  : {}),
-                ...(planMode ? { planMode: true } : {}),
                 ...(surfacePolicy.codexFlags.length > 0 ? { flags: surfacePolicy.codexFlags } : {}),
-                ...(runtimePathPrefix ? { runtimePathPrefix } : {}),
-                ...(codexInstructions ? { developerInstructions: codexInstructions } : {}),
-                ...(codexImages?.length ? { images: codexImages } : {}),
-                clientVersion: app.getVersion(),
+                ...(codexProvider ? { provider: codexProvider } : {}),
+                ...(codexHome ? { home: codexHome } : {}),
                 ...(codexCli === undefined ? {} : { cli: codexCli }),
-                onWriteIntent,
                 onEvent: emit,
                 onExit
               })
-            }
-            return startCodexRun({
-              prompt,
-              ...(resumeId ? { resumeId } : {}),
-              cwd: workspace,
-              ...(surfacePolicy.codexFlags.length > 0 ? { flags: surfacePolicy.codexFlags } : {}),
-              ...(codexProvider ? { provider: codexProvider } : {}),
-              ...(codexHome ? { home: codexHome } : {}),
-              ...(codexCli === undefined ? {} : { cli: codexCli }),
-              onEvent: emit,
-              onExit
-            })
-          })()
-        : (() => {
-            const provider = getProvider?.('claude')
-            return startClaudeRun({
-              prompt,
-              ...(resumeId ? { resumeId } : {}),
-              ...(forkPending ? { forkSession: true } : {}),
-              ...(planMode ? { planMode: true } : {}),
-              ...(claudeImages?.length ? { images: claudeImages } : {}),
-              cwd: workspace,
-              autoApprove,
-              onWriteIntent,
-              ...(provider ? { provider } : {}),
-              ...(mcpEndpoint ? { mcp: mcpEndpoint } : {}),
-              ...(claudePlugins.length > 0 ? { plugins: claudePlugins } : {}),
-              ...(claudeMcpServers.length > 0 ? { mcpServers: claudeMcpServers } : {}),
-              ...(claudeAllowedTools.length > 0 ? { allowedTools: claudeAllowedTools } : {}),
-              ...(claudeDeniedTools.length > 0 ? { disallowedTools: claudeDeniedTools } : {}),
-              ...(surfacePolicy.disabledClaudeTools.length > 0
-                ? { disabledTools: surfacePolicy.disabledClaudeTools }
-                : {}),
-              ...(toolPriority ? { appendSystemPrompt: toolPriority } : {}),
-              ...(runtimePathPrefix ? { runtimePathPrefix } : {}),
-              ...(useBridgeApproval
-                ? { permissionPromptTool: 'mcp__workstationforone__approval_request' }
-                : {}),
-              ...(cli === undefined ? {} : { cli }),
-              onEvent: emit,
-              onExit
-            })
-          })()
+            })()
+          : (() => {
+              const provider = getProvider?.('claude')
+              return startClaudeRun({
+                prompt,
+                ...(resumeId ? { resumeId } : {}),
+                ...(forkPending ? { forkSession: true } : {}),
+                ...(planMode ? { planMode: true } : {}),
+                ...(claudeImages?.length ? { images: claudeImages } : {}),
+                cwd: workspace,
+                autoApprove,
+                onWriteIntent,
+                ...(provider ? { provider } : {}),
+                ...(mcpEndpoint ? { mcp: mcpEndpoint } : {}),
+                ...(claudePlugins.length > 0 ? { plugins: claudePlugins } : {}),
+                ...(claudeMcpServers.length > 0 ? { mcpServers: claudeMcpServers } : {}),
+                ...(claudeAllowedTools.length > 0 ? { allowedTools: claudeAllowedTools } : {}),
+                ...(claudeDeniedTools.length > 0 ? { disallowedTools: claudeDeniedTools } : {}),
+                ...(surfacePolicy.disabledClaudeTools.length > 0
+                  ? { disabledTools: surfacePolicy.disabledClaudeTools }
+                  : {}),
+                ...(toolPriority ? { appendSystemPrompt: toolPriority } : {}),
+                ...(runtimePathPrefix ? { runtimePathPrefix } : {}),
+                ...(useBridgeApproval
+                  ? { permissionPromptTool: 'mcp__workstationforone__approval_request' }
+                  : {}),
+                ...(cli === undefined ? {} : { cli }),
+                onEvent: emit,
+                onExit
+              })
+            })()
 
-    runs.set(runId, {
-      runId,
-      sessionId: input.sessionId,
-      agent: input.agent,
-      workspace,
-      cancel: handle.cancel,
-      respondPermission: handle.respondPermission,
-      respondQuestion:
-        (handle as { respondQuestion?: ActiveRun['respondQuestion'] }).respondQuestion ??
-        (() => false)
-    })
-    return { runId }
+      runs.set(runId, {
+        runId,
+        sessionId: input.sessionId,
+        agent: input.agent,
+        workspace,
+        cancel: handle.cancel,
+        respondPermission: handle.respondPermission,
+        respondQuestion:
+          (handle as { respondQuestion?: ActiveRun['respondQuestion'] }).respondQuestion ??
+          (() => false)
+      })
+      return { runId }
+    } finally {
+      releaseStart()
+    }
   })
 
   ipcMain.handle(IPC.agentQuestionResponse, (_event, value: unknown) => {

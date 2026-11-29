@@ -272,11 +272,14 @@ describe('AgentRepository · 会话', () => {
       sessionId: 's1',
       runId: 'run-2',
       summary: 'Patch · src/b.ts',
+      workspace: '/work/a',
       files: [{ path: 'src/b.ts', existed: false, content: null }],
       createdAt: 20
     })
 
     expect(repo.listCheckpoints('s1').map((item) => item.id)).toEqual(['c2', 'c1'])
+    expect(repo.listCheckpoints('s1')[0]?.workspace).toBe('/work/a')
+    expect(repo.listCheckpoints('s1')[1]?.workspace).toBeUndefined()
     expect(repo.listCheckpoints('s1')[1]?.files).toEqual([
       { path: 'src/a.ts', existed: true, content: '旧内容' }
     ])

@@ -5,7 +5,7 @@ import { isChimeEnabled, playChime } from '../lib/chime'
 import { formatCountdown } from '../lib/focus-time'
 import { browserStorage } from '../lib/theme'
 import { startAmbientAudio, type AmbientKind } from '../lib/ambient-audio'
-import { DURATION, EASE_OUT } from '../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
 import { RollingNumber } from './RollingNumber'
 import {
   nextPhase,
@@ -43,6 +43,7 @@ export function FocusOverlay({
   onRemainingChange,
   onClose
 }: FocusOverlayProps) {
+  const reduceMotion = motionDisabled()
   const isPomodoro = focus.mode === 'pomodoro'
   const config = useMemo<PomodoroConfig>(() => readPomodoroConfig(browserStorage()), [])
   const [pomo, setPomo] = useState<PomodoroState>({ phase: 'focus', completedFocus: 0 })
@@ -172,10 +173,10 @@ export function FocusOverlay({
       inert={!visible}
       style={{ display: visible ? undefined : 'none' }}
       aria-label="专注模式"
-      initial={{ opacity: 0 }}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.focusBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.focusBackdrop }}
     >
       <div className="w1-focus-aurora" aria-hidden="true" />
       <m.div
@@ -187,10 +188,10 @@ export function FocusOverlay({
           if (!target.closest('button, a, input, textarea, select, [tabindex]'))
             boxRef.current?.focus()
         }}
-        initial={{ opacity: 0, transform: 'translateY(14px)' }}
-        animate={{ opacity: 1, transform: 'translateY(0px)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.focus, ease: EASE_OUT }}
+        initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(14px)' }}
+        animate={reduceMotion ? { opacity: 1 } : { opacity: 1, transform: 'translateY(0px)' }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.focus, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.stopPropagation()

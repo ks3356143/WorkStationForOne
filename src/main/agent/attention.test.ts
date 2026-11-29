@@ -91,6 +91,31 @@ describe('buildAttentionNotice', () => {
     })
   })
 
+  it('Shell 命令与密钥不进入审批通知', () => {
+    const notice = buildAttentionNotice(session, {
+      kind: 'permission',
+      request: {
+        requestId: 'run-1:shell',
+        toolName: 'Shell',
+        toolUseId: 'tool-shell',
+        detail: 'curl -H "Authorization: Bearer abcdefgh123456" https://x.test?token=secret123',
+        inputPreview: '{}'
+      }
+    })
+    expect(notice.body).toContain('Shell')
+    expect(notice.body).not.toMatch(/curl|abcdefgh123456|secret123/)
+  })
+
+  it('MCP 目标中的 Token 被清洗', () => {
+    const notice = buildMcpAttentionNotice(session, {
+      requestId: 'm-secret',
+      tool: 'tasks_create',
+      detail: 'access_token=secret123'
+    })
+    expect(notice.body).not.toContain('secret123')
+    expect(notice.body).toContain('[已隐藏]')
+  })
+
   it('问答显示第一个问题', () => {
     expect(buildAttentionNotice({ ...session, agent: 'codex' }, question)).toMatchObject({
       kind: 'question',

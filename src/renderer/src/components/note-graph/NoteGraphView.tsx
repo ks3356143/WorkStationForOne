@@ -140,10 +140,16 @@ export function NoteGraphView({ revision, onOpenNote }: NoteGraphViewProps) {
     if (!graph) return null
     return hideIsolated && isolatedCount > 0 ? withoutIsolatedNodes(graph) : graph
   }, [graph, hideIsolated, isolatedCount])
-  const layout = useMemo(
-    () => (visibleGraph ? layoutNoteGraph(visibleGraph) : null),
-    [visibleGraph]
-  )
+  const layout = useMemo(() => {
+    if (!visibleGraph) return null
+    const startedAt = performance.now()
+    const next = layoutNoteGraph(visibleGraph)
+    if (typeof window !== 'undefined') {
+      ;(window as Window & { __WS_GRAPH_LAYOUT_MS__?: number }).__WS_GRAPH_LAYOUT_MS__ =
+        performance.now() - startedAt
+    }
+    return next
+  }, [visibleGraph])
   const neighbors = useMemo(() => neighborIds(graph?.edges ?? []), [graph])
   const activeNeighbors = activeId ? neighbors.get(activeId) : undefined
   const tags = useMemo(() => (visibleGraph ? tagStats(visibleGraph.nodes) : []), [visibleGraph])

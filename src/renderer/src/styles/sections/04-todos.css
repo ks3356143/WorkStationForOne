@@ -481,6 +481,15 @@
   will-change: transform, opacity;
 }
 
+.w1-todorowwrap.dragging,
+.w1-wkchip.dragging,
+.w1-wktask.dragging,
+.w1-mtask.dragging {
+  transition:
+    transform var(--dur-ui) var(--ease-out),
+    opacity var(--dur-ui) var(--ease-out);
+}
+
 .w1-todorowwrap.landing .w1-todorowmain {
   animation: taskLanding 0.7s var(--ease-out);
 }
@@ -1637,6 +1646,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: grab;
+  transition:
+    border-color var(--dur-ui),
+    background-color var(--dur-ui);
 }
 
 .w1-wkchip:hover {
@@ -1880,6 +1892,9 @@
 }
 
 .w1-monthview {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -2005,6 +2020,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   cursor: grab;
+  transition:
+    border-color var(--dur-ui),
+    background-color var(--dur-ui);
 }
 
 .w1-mtask:hover {

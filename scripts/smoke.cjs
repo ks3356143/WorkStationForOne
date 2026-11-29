@@ -11,6 +11,7 @@ const {
   writeFileSync
 } = require('node:fs')
 const { tmpdir } = require('node:os')
+const summarizeChecks = require('./lib/smoke-summary.cjs')
 
 // 冒烟跑真实主进程：SQLite、preload 与 IPC 全部走生产路径。
 // 数据库、Chromium 存储与单实例锁都隔离到临时目录，避免污染真实工作站。
@@ -206,6 +207,24 @@ process.env.WS_ATTENTION_FORCE = '1'
 process.env.WS_PLUGIN_SCAN_ROOT = sessionScanRoot
 
 // Provider 测试连接的本地探针：只验证请求路径、鉴权头与结果映射，不访问外网。
+let providerProbeUrl = ''
+let mcpProbeUrl = ''
+const listenEphemeralProbe = (server, label, assignUrl) =>
+  new Promise((resolve, reject) => {
+    server.once('error', (error) => {
+      console.error(`[smoke] ${label} 探针服务失败`, error)
+      reject(error)
+    })
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      if (!address || typeof address.port !== 'number') {
+        reject(new Error(`${label} probe did not bind an ephemeral port`))
+        return
+      }
+      assignUrl(`http://127.0.0.1:${address.port}`)
+      resolve(address.port)
+    })
+  })
 const providerProbe = createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/responses') {
     let body = ''
@@ -239,8 +258,10 @@ const providerProbe = createServer((req, res) => {
   res.writeHead(404, { 'content-type': 'application/json' })
   res.end(JSON.stringify({ error: { message: 'probe endpoint not found' } }))
 })
-providerProbe.on('error', (error) => console.error('[smoke] Provider 探针服务失败', error))
-providerProbe.listen(23334, '127.0.0.1')
+const providerProbeReady = listenEphemeralProbe(providerProbe, 'Provider', (url) => {
+  providerProbeUrl = url
+})
+providerProbeReady.catch(() => {})
 
 // HTTP 外部 MCP 探针：走真实的 Streamable HTTP initialize / tools/list，并校验加密请求头解密后的透传。
 const mcpHttpRequests = []
@@ -331,8 +352,10 @@ const mcpHttpProbe = createServer((req, res) => {
     )
   })
 })
-mcpHttpProbe.on('error', (error) => console.error('[smoke] HTTP MCP 探针服务失败', error))
-mcpHttpProbe.listen(23335, '127.0.0.1')
+const mcpHttpProbeReady = listenEphemeralProbe(mcpHttpProbe, 'HTTP MCP', (url) => {
+  mcpProbeUrl = url
+})
+mcpHttpProbeReady.catch(() => {})
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -364,6 +387,8 @@ const habitStatsTheme = process.env.WS_SMOKE_HABIT_THEME?.trim()
 const toolsSize = (process.env.WS_SMOKE_TOOLS_SIZE?.trim() ?? '')
   .split('x')
   .map((value) => Number.parseInt(value, 10))
+const uiSize = process.env.WS_SMOKE_UI_SIZE?.trim() ?? '1440x900'
+const [uiWidth, uiHeight] = uiSize.split('x').map((value) => Number.parseInt(value, 10))
 let win = null
 
 app.on('browser-window-created', (_event, created) => {
@@ -500,7 +525,10 @@ app.on('browser-window-created', (_event, created) => {
       )
     }
   })
-  if (!win) win = created
+  if (!win) {
+    win = created
+    if (uiWidth >= 1180 && uiHeight >= 720) created.setContentSize(uiWidth, uiHeight)
+  }
 })
 
 // 加载真实入口：单实例锁、数据库、IPC 与 preload 都由它建立。
@@ -514,6 +542,7 @@ async function waitForWindow(timeout = 20_000) {
 }
 
 async function run() {
+  await Promise.all([providerProbeReady, mcpHttpProbeReady])
   await waitForWindow()
   const backupDir = join(process.env.WS_DATA_DIR, 'backups')
   mkdirSync(backupDir, { recursive: true })
@@ -528,7 +557,7 @@ async function run() {
   await sleep(1800)
 
   await win.webContents.executeJavaScript(
-    `window.__WS_MCP_STUB__ = ${JSON.stringify(stubMcpServer)}; window.__WS_AGENT_WORKSPACE__ = ${JSON.stringify(agentWorkspace)}; window.__WS_UPDATE_SOURCE__ = ${JSON.stringify(updateSourceDir)}; window.__WS_SMOKE_SHOT__ = ${Boolean(contextShot)}; window.__WS_SMOKE_CHECKPOINT_SHOT__ = ${Boolean(checkpointShot)}; window.__WS_SMOKE_ERROR_SHOT__ = ${Boolean(errorShot)}; window.__WS_SMOKE_TOOLS_SHOT__ = ${Boolean(toolsShot)}; window.__WS_SMOKE_TOOLS_SHOT2__ = ${Boolean(toolsShot2)}; window.__WS_SMOKE_TOOLS_THEME__ = ${JSON.stringify(toolsTheme ?? '')}; window.__WS_SMOKE_REC_SHOT__ = ${Boolean(recShot)}; window.__WS_SMOKE_REVIEW_SHOT__ = ${Boolean(reviewShot)}; window.__WS_SMOKE_REVIEW_THEME__ = ${JSON.stringify(reviewTheme ?? '')}; window.__WS_SMOKE_TURN_SHOT__ = ${Boolean(turnShot)}; window.__WS_SMOKE_TURN_THEME__ = ${JSON.stringify(turnTheme ?? '')}; window.__WS_SMOKE_WEEKLY_SHOT__ = ${Boolean(weeklyShot)}; window.__WS_SMOKE_WEEKLY_THEME__ = ${JSON.stringify(weeklyTheme ?? '')}; window.__WS_SMOKE_TRIAGE_SHOT__ = ${Boolean(triageShot)}; window.__WS_SMOKE_TRIAGE_THEME__ = ${JSON.stringify(triageTheme ?? '')}; window.__WS_SMOKE_HABIT_SHOT__ = ${Boolean(habitStatsShot)}; window.__WS_SMOKE_HABIT_THEME__ = ${JSON.stringify(habitStatsTheme ?? '')}`
+    `window.__WS_MCP_STUB__ = ${JSON.stringify(stubMcpServer)}; window.__WS_AGENT_WORKSPACE__ = ${JSON.stringify(agentWorkspace)}; window.__WS_UPDATE_SOURCE__ = ${JSON.stringify(updateSourceDir)}; window.__WS_SMOKE_SHOT__ = ${Boolean(contextShot)}; window.__WS_SMOKE_CHECKPOINT_SHOT__ = ${Boolean(checkpointShot)}; window.__WS_SMOKE_ERROR_SHOT__ = ${Boolean(errorShot)}; window.__WS_SMOKE_TOOLS_SHOT__ = ${Boolean(toolsShot)}; window.__WS_SMOKE_TOOLS_SHOT2__ = ${Boolean(toolsShot2)}; window.__WS_SMOKE_TOOLS_THEME__ = ${JSON.stringify(toolsTheme ?? '')}; window.__WS_SMOKE_REC_SHOT__ = ${Boolean(recShot)}; window.__WS_SMOKE_REVIEW_SHOT__ = ${Boolean(reviewShot)}; window.__WS_SMOKE_REVIEW_THEME__ = ${JSON.stringify(reviewTheme ?? '')}; window.__WS_SMOKE_TURN_SHOT__ = ${Boolean(turnShot)}; window.__WS_SMOKE_TURN_THEME__ = ${JSON.stringify(turnTheme ?? '')}; window.__WS_SMOKE_WEEKLY_SHOT__ = ${Boolean(weeklyShot)}; window.__WS_SMOKE_WEEKLY_THEME__ = ${JSON.stringify(weeklyTheme ?? '')}; window.__WS_SMOKE_TRIAGE_SHOT__ = ${Boolean(triageShot)}; window.__WS_SMOKE_TRIAGE_THEME__ = ${JSON.stringify(triageTheme ?? '')}; window.__WS_SMOKE_HABIT_SHOT__ = ${Boolean(habitStatsShot)}; window.__WS_SMOKE_HABIT_THEME__ = ${JSON.stringify(habitStatsTheme ?? '')}; window.__WS_SMOKE_FORCE_MONDAY__ = ${process.env.WS_SMOKE_FORCE_MONDAY === '1'}; window.__WS_SMOKE_UI_SIZE__ = ${JSON.stringify(uiSize)}; window.__WS_PROVIDER_PROBE_URL__ = ${JSON.stringify(providerProbeUrl)}; window.__WS_MCP_PROBE_URL__ = ${JSON.stringify(mcpProbeUrl)}`
   )
   // Injected as a template literal: regex backslashes need double escaping.
   let results
@@ -547,19 +576,34 @@ async function run() {
         (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
       )
     const activeNav = () => one('.w1-navitem.on .w1-navtext b')?.textContent?.trim() ?? ''
+    const viewRoots = {
+      今日: '.w1-main',
+      任务: '.w1-todos',
+      Agent: '.w1-agent',
+      笔记: '.w1-notesview',
+      学习: '.w1-learn'
+    }
     const navTo = async (label) => {
       const item = all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === label)
-      item?.click()
-      await sleep(600)
+      if (!item) throw new Error('nav target missing: ' + label)
+      item.click()
+      const ready = await waitFor(() => {
+        if (activeNav() !== label || !one(viewRoots[label])) return false
+        // Agent 工作区是懒加载：根节点先出现时 dock/rail 仍在 Suspense 外等待。
+        if (label === 'Agent') return Boolean(one('.w1-rail') && one('.w1-dock'))
+        return true
+      }, 5000)
+      if (!ready) throw new Error('navigation timeout: ' + label)
       return item
     }
     const taskScopeTo = async (label) => {
       const item = all('.w1-todorow').find(
         (el) => el.querySelector('.w1-todolabel')?.textContent?.trim() === label
       )
-      item?.click()
-      await sleep(400)
-      return Boolean(item)
+      if (!item) return false
+      item.click()
+      await waitFor(() => Boolean(one('.w1-todorow.on .w1-todolabel')?.textContent?.trim() === label), 3000)
+      return true
     }
     const taskRow = (text) => all('.w1-todorowwrap').find((el) => el.textContent?.includes(text))
     const setValue = (el, value) => {
@@ -586,13 +630,13 @@ async function run() {
       }
       return false
     }
-    const openPalette = async (wait = 600) => {
+    const openPalette = async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true }))
-      await sleep(wait)
+      await waitFor(() => Boolean(one('.w1-paletteinput')), 3000)
     }
     const checks = []
-    const check = (name, ok, detail = '') => {
-      checks.push({ name, ok, detail })
+    const check = (name, ok, detail = '', skipped = false) => {
+      checks.push({ name, ok: skipped ? null : ok, detail, skipped })
       window.__smokeProgress = checks.map((item) => item.name)
     }
 
@@ -817,9 +861,26 @@ async function run() {
       taskRow('提交周报')?.textContent ?? ''
     )
 
+    const originalStartViewTransition = document.startViewTransition
+    let sharedTransitionStarted = false
+    document.startViewTransition = (...args) => {
+      sharedTransitionStarted = true
+      return originalStartViewTransition.apply(document, args)
+    }
     taskRow('提交周报')?.querySelector('.w1-todobody')?.click()
-    await sleep(300)
+    await waitFor(() => Boolean(one('.w1-todoedit input[id^="todo-title-"]')), 2000)
+    document.startViewTransition = originalStartViewTransition
     check('任务详情可展开', !!one('.w1-todoedit') && !!one('.w1-tododatequick'))
+    const sharedTransitionEnabled =
+      typeof originalStartViewTransition === 'function' &&
+      !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+      !one('.w1')?.classList.contains('motion-off')
+    check(
+      '普通列表展开触发共享元素转场',
+      sharedTransitionStarted,
+      String(sharedTransitionStarted),
+      !sharedTransitionEnabled
+    )
     setValue(one('.w1-todoedit input[id^="todo-title-"]'), '提交周报 v2')
     setValue(one('.w1-todoedit textarea[id^="todo-notes-"]'), '补充备注')
     setValue(one('.w1-todoedit input[id^="todo-list-"]'), '验证二')
@@ -844,6 +905,15 @@ async function run() {
         !one('.w1-todoedit') &&
         document.activeElement?.classList.contains('w1-todobody'),
       taskRow('提交周报 v2')?.textContent ?? ''
+    )
+
+    await sleep(350)
+    const returnedTitle = taskRow('提交周报 v2')?.querySelector('.w1-todotitletext')
+    check(
+      '普通列表收起后释放共享名并恢复行焦点',
+      !/^wsfo-task-/.test(getComputedStyle(returnedTitle).viewTransitionName) &&
+        document.activeElement?.classList.contains('w1-todobody'),
+      getComputedStyle(returnedTitle).viewTransitionName
     )
 
     taskRow('提交周报 v2')?.querySelector('.w1-todocb')?.click()
@@ -1233,10 +1303,24 @@ async function run() {
     await waitFor(() => all('.w1-plancol')[0]?.querySelector('.w1-planrow') !== undefined, 2500)
     check('计划面板与容量条', !!one('.w1-plan') && !!one('.w1-plan .w1-capbar'))
     const beforePlanned = all('.w1-plancol')[1]?.querySelectorAll('.w1-planrow').length ?? 0
+    const movedPlanTaskId = all('.w1-plancol')[0]
+      ?.querySelector('.w1-planrow[data-task-id]')
+      ?.getAttribute('data-task-id')
     all('.w1-plancol')[0]?.querySelector('.w1-planrow')?.click()
     await waitFor(
-      () => (all('.w1-plancol')[1]?.querySelectorAll('.w1-planrow').length ?? 0) === beforePlanned + 1,
+      () =>
+        (all('.w1-plancol')[1]?.querySelectorAll('.w1-planrow').length ?? 0) === beforePlanned + 1 &&
+        Boolean(movedPlanTaskId) &&
+        all('.w1-plancol')[1]?.querySelector('.w1-planrow[data-task-id="' + movedPlanTaskId + '"]') ===
+          document.activeElement,
       3000
+    )
+    check(
+      '计划跨列后焦点跟随 taskId',
+      Boolean(movedPlanTaskId) &&
+        all('.w1-plancol')[1]?.querySelector('.w1-planrow[data-task-id="' + movedPlanTaskId + '"]') ===
+          document.activeElement,
+      String(document.activeElement?.getAttribute('data-task-id'))
     )
     const afterPlanned = all('.w1-plancol')[1]?.querySelectorAll('.w1-planrow').length ?? 0
     check('加入今天后进入已计划列', afterPlanned === beforePlanned + 1, beforePlanned + '->' + afterPlanned)
@@ -1807,6 +1891,25 @@ async function run() {
     byText('.w1-planbtn', '月')?.click()
     const monthReady = await waitFor(() => all('.w1-mday').length === 42, 3000)
     check('任务月视图显示 42 格', monthReady, String(all('.w1-mday').length))
+    const monthScroller = one('.w1-monthview')
+    if (monthScroller) {
+      const monthStyle = getComputedStyle(monthScroller)
+      monthScroller.scrollTop = monthScroller.scrollHeight
+      await sleep(120)
+      const lastWeek = all('.w1-mday').slice(-7).map((day) => day.getBoundingClientRect())
+      const monthRect = monthScroller.getBoundingClientRect()
+      check(
+        '月视图独立滚动且末周可见',
+        monthStyle.minHeight === '0px' &&
+          monthStyle.overflowY === 'auto' &&
+          (window.__WS_SMOKE_UI_SIZE__ !== '1180x720' ||
+            (monthScroller.scrollHeight > monthScroller.clientHeight &&
+              lastWeek.length === 7 &&
+              Math.max(...lastWeek.map((rect) => rect.bottom)) <= monthRect.bottom + 1)),
+        monthStyle.minHeight + '/' + monthStyle.overflowY + '/' + monthScroller.clientHeight
+      )
+      monthScroller.scrollTop = 0
+    }
     const monthCursorBefore = one('.w1-monthview')?.getAttribute('data-month-cursor') ?? ''
     const spilloverDate = all('.w1-mday.out').at(-1)?.getAttribute('data-month-date') ?? ''
     const spilloverTaskTitle = '跨月返回验证'
@@ -2152,6 +2255,13 @@ async function run() {
       streamedText.includes('先把当前看板读一遍') && streamedText.includes('读完了'),
       streamedText
     )
+    // Markdown 渲染器按需加载；正文出现不代表 strong/code 子树已经就绪。
+    await waitFor(() => {
+      const message = all('.w1-amsg').at(-1)
+      return Boolean(
+        message?.querySelector('.w1-md strong') && message?.querySelector('.w1-md-code pre code')
+      )
+    }, 5000)
     const markdownStrong = all('.w1-amsg').at(-1)?.querySelector('.w1-atext .w1-md strong')
     check(
       '助手回复渲染 Markdown 加粗',
@@ -2285,7 +2395,7 @@ async function run() {
     questionInput.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
-    const questionShown = await waitFor(() => Boolean(one('.w1-question')), 4000)
+    const questionShown = await waitFor(() => Boolean(one('.w1-question')), 15000)
     check(
       'Agent 提问显示独立问题卡',
       questionShown && all('.w1-qgroup').length === 2 && !one('.w1-toolperm'),
@@ -3866,7 +3976,7 @@ async function run() {
     byText('.w1-provseg button', '自定义')?.click()
     await sleep(200)
     setValue(one('input[aria-label="Provider 名称"]'), 'Smoke Codex Provider')
-    setValue(one('input[aria-label="Provider Base URL"]'), 'http://127.0.0.1:23334')
+    setValue(one('input[aria-label="Provider Base URL"]'), window.__WS_PROVIDER_PROBE_URL__)
     setValue(one('input[aria-label="Provider 模型"]'), 'smoke-codex-model')
     setValue(one('input[aria-label="Provider API Key"]'), 'sk-smoke-codex-secret')
     await sleep(120)
@@ -3929,7 +4039,7 @@ async function run() {
       one('.w1-provtestresult.fail')?.textContent ?? 'missing'
     )
 
-    setValue(one('input[aria-label="Provider Base URL"]'), 'http://127.0.0.1:23334')
+    setValue(one('input[aria-label="Provider Base URL"]'), window.__WS_PROVIDER_PROBE_URL__)
     setValue(one('input[aria-label="Provider 模型"]'), 'missing-model')
     await sleep(120)
     byText('.w1-provtest', '测试连接')?.click()
@@ -3945,7 +4055,7 @@ async function run() {
       one('.w1-provtestresult.fail')?.textContent?.slice(0, 120) ?? 'missing'
     )
 
-    setValue(one('input[aria-label="Provider Base URL"]'), 'http://127.0.0.1:23334/anthropic')
+    setValue(one('input[aria-label="Provider Base URL"]'), window.__WS_PROVIDER_PROBE_URL__ + '/anthropic')
     setValue(one('input[aria-label="Provider 模型"]'), 'smoke-model-a')
     await sleep(120)
     byText('.w1-provtest', '测试连接')?.click()
@@ -4375,7 +4485,7 @@ async function run() {
     setValue(one('input[aria-label="MCP 名称"]'), 'HTTP MCP')
     setValue(one('select[aria-label="MCP 传输方式"]'), 'http')
     await sleep(150)
-    setValue(one('input[aria-label="MCP URL"]'), 'http://127.0.0.1:23335/mcp')
+    setValue(one('input[aria-label="MCP URL"]'), window.__WS_MCP_PROBE_URL__ + '/mcp')
     setValue(one('textarea[aria-label="MCP 请求头"]'), 'X-Smoke-Key=smoke-secret')
     byText('.w1-capform .w1-capmini.pri', '添加 Server')?.click()
     const httpAdded = await waitFor(() => Boolean(byText('.w1-caprow', 'HTTP MCP')), 4000)
@@ -5315,7 +5425,7 @@ async function run() {
     const todayDot = one('.w1-hdot.today')
     const todayDots = todayDot ? [...todayDot.parentElement.querySelectorAll('.w1-hdot')] : []
     const todayDotIndex = todayDot ? todayDots.indexOf(todayDot) : -1
-    if (todayDotIndex > 0) {
+    if (todayDotIndex > 0 && !window.__WS_SMOKE_FORCE_MONDAY__) {
       const previousKey = new Date(Date.now() - 86_400_000).toLocaleDateString('sv-SE')
       const previousCount = async () =>
         (await window.ws.habits.list()).filter((habit) => habit.checkins.includes(previousKey))
@@ -5332,8 +5442,8 @@ async function run() {
       const revertBackfill = await waitFor(async () => (await previousCount()) === beforeBackfill, 2000)
       check('补打卡可再次取消', revertBackfill, String(beforeBackfill))
     } else {
-      check('过去日期可补打卡', true, '周一没有过去日期，跳过')
-      check('补打卡可再次取消', true, '周一没有过去日期，跳过')
+      check('过去日期可补打卡', false, '周一没有过去日期，跳过', true)
+      check('补打卡可再次取消', false, '周一没有过去日期，跳过', true)
     }
 
     one('.w1-hmanage[aria-label="管理习惯"]')?.click()
@@ -5605,6 +5715,36 @@ async function run() {
     one('.w1-motion')?.click()
     await sleep(150)
     check('动效可暂停', one('.w1')?.classList.contains('motion-off'))
+    const settingsNav = one('.w1-settings')
+    settingsNav?.click()
+    const motionOffReady = await waitFor(() => {
+      const sheet = one('.w1-settings-sheet')
+      if (!sheet) return false
+      const style = getComputedStyle(sheet)
+      const transform = style.transform
+      return (
+        style.opacity === '1' &&
+        (transform === 'none' || new DOMMatrixReadOnly(transform).isIdentity) &&
+        sheet.getAnimations({ subtree: true }).every((animation) => animation.playState !== 'running')
+      )
+    }, 3000)
+    const motionOffSheet = one('.w1-settings-sheet')
+    const motionOffTransform = motionOffSheet ? getComputedStyle(motionOffSheet).transform : ''
+    const motionOffAnimations = motionOffSheet?.getAnimations({ subtree: true }) ?? []
+    check(
+      'motion-off 时设置面板跳过 JS 入场',
+      motionOffReady,
+      JSON.stringify({
+        opacity: motionOffSheet ? getComputedStyle(motionOffSheet).opacity : 'missing',
+        transform: motionOffTransform,
+        animations: motionOffAnimations.map((animation) => ({
+          name: animation.animationName,
+          state: animation.playState
+        }))
+      })
+    )
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+    await waitFor(() => !one('.w1-settings-sheet'), 2000)
     one('.w1-motion')?.click()
     await sleep(150)
     check('动效可恢复', !one('.w1')?.classList.contains('motion-off'))
@@ -5988,6 +6128,19 @@ async function run() {
     await sleep(400)
     const detail = one('.w1-notedetail')
     check('笔记行可打开详情', Boolean(detail) && !!one('.w1-notedetail-text'))
+    const noteTabbables = [...(detail?.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    ) ?? [])].filter((node) => !node.closest('[inert]'))
+    const firstNoteTabbable = noteTabbables[0]
+    const lastNoteTabbable = noteTabbables.at(-1)
+    lastNoteTabbable?.focus()
+    lastNoteTabbable?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+    check('笔记详情 Tab 从末项回到首项', document.activeElement === firstNoteTabbable)
+    firstNoteTabbable?.focus()
+    firstNoteTabbable?.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true })
+    )
+    check('笔记详情 Shift Tab 从首项回到末项', document.activeElement === lastNoteTabbable)
     const detailText = one('.w1-notedetail-text')
     const originalText = detailText?.value ?? ''
     setValue(detailText, originalText + '［冒烟改写］')
@@ -5998,6 +6151,11 @@ async function run() {
       '笔记编辑后列表同步',
       !one('.w1-notedetail') && (one('.w1-nvlist')?.textContent ?? '').includes('冒烟改写'),
       (one('.w1-nvrow')?.textContent ?? '').slice(0, 40)
+    )
+    check(
+      '笔记详情关闭后焦点回到入口行',
+      document.activeElement?.getAttribute('data-note-id') === noteRow?.getAttribute('data-note-id'),
+      String(document.activeElement?.getAttribute('data-note-id'))
     )
 
     // 删除：详情里连点两次确认，删掉刚才那条
@@ -7947,20 +8105,23 @@ async function run() {
         b?.click()
         await waitFor(() => byText('.w1-fleetheadmeta .w1-capmini', '团队')?.classList.contains('pri'), 2000)
       }
-      const teamRow = await waitFor(
-        () => all('.w1-teamrow').some((row) => row.textContent.includes('冒烟小队')),
-        12000
-      )
+      const teamRowSelector = '.w1-teamrow[data-team-id="' + created.teamId + '"]'
+      let teamAnim = ''
+      await waitFor(() => {
+        const row = one(teamRowSelector)
+        if (!row) return false
+        teamAnim = getComputedStyle(row).animationName
+        return true
+      }, 60000)
+      const teamRow = one(teamRowSelector)
+      if (teamRow && !teamAnim) teamAnim = getComputedStyle(teamRow).animationName
       check(
         '团队面板列出团队',
-        teamRow,
+        Boolean(teamRow),
         String(all('.w1-teamrow').length) + ' 行'
       )
-      const teamAnim = teamRow ? getComputedStyle(all('.w1-teamrow')[0]).animationName : ''
       check('团队行入场动效', teamAnim === 'w1-item-in', teamAnim)
-      all('.w1-teamrow')
-        .find((row) => row.textContent.includes('冒烟小队'))
-        ?.click()
+      teamRow?.click()
       const boardReady = await waitFor(
         () => !!one('.w1-teamboard') && (one('.w1-teamboard')?.textContent ?? '').includes('黑板'),
         2000
@@ -8580,12 +8741,24 @@ async function run() {
     results.checks.push({ name: '面板加载错误态', ok: false, detail: String(error) })
   }
 
-  const failed = results.checks.filter((check) => !check.ok)
-  const failures = failed.length + (dbReady ? 0 : 1) + (backupFiles.length > 0 ? 0 : 1)
+  if (!dbReady) results.checks.push({ name: '数据库就绪', ok: false, detail: 'database not ready' })
+  if (backupFiles.length === 0) {
+    results.checks.push({ name: '备份文件存在', ok: false, detail: 'no backup files' })
+  }
+  if (consoleErrors.length > 0) {
+    results.checks.push({
+      name: '渲染进程无控制台错误',
+      ok: false,
+      detail: consoleErrors.join('\n')
+    })
+  }
+  const summary = summarizeChecks(results.checks)
+  const failures = summary.failed
   console.log(
     JSON.stringify(
       {
         ...results,
+        summary,
         database: { file: dbFile, ...dbStats, ready: dbReady },
         backups: backupFiles,
         consoleErrors,

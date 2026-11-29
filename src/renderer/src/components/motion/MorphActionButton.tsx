@@ -39,7 +39,7 @@ export function MorphActionButton({
       type="button"
       className={className}
       layout={!disabledMotion}
-      layoutId={layoutId}
+      layoutId={disabledMotion ? undefined : layoutId}
       transition={
         disabledMotion
           ? { duration: 0 }

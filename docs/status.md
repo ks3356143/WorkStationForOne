@@ -2,14 +2,23 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.95.0**。设计依据：[Motion 交互完整性与共享原语设计](superpowers/specs/2026-11-28-motion-primitives-design.md)。功能代码已实现；无数据库迁移、无 preload 变更。
+> 当前版本：**v0.96.0**。设计依据：[可靠性、安全与性能设计](superpowers/specs/2026-11-29-reliability-security-performance-design.md)。三轨改造已完成；无数据库字段、IPC 通道或 preload 分组新增。
+
+## 可靠性与发布
+
+- 乐观更新按实体单调版本与在途计数协调；旧失败只刷新数据库，不覆盖后续编辑，刷新按 key 串行、等待更新写入落盘并带代次守卫。pending 创建实体在域刷新中保留，保存后按真实 ID upsert；临时创建 ID 落库前禁止删除、勾选与评分。
+- Agent 启动锁覆盖首个 await 之前，运行/启动中禁止改工作区及计划模式、删除、归档、分叉等策略变更；能力加载后重读会话策略。检查点只允许最新一项且绑定工作区，旧无 workspace 记录只读。计划模式外部 MCP 必须同时具备用户显式 allow 与只读声明，工具面读取失败中止回合。
+- OAuth 发现/注册/Token 禁用重定向并校验安全端点与 issuer；客户端复用绑定 issuer、resource 与全部端点，变化即重新注册。通知、问答与错误详情统一脱敏，Bearer 覆盖完整 RFC 字符集。捕获窗创建校验窗口与主 frame，主窗口和捕获窗共用导航白名单。
+- 恢复回滚若未完整还原 `pre` 主库，保留 `applying` 并阻止开库；损坏或无法解析的 `restore.json` 同样阻止开库并保留现场。需保留 `restore.json`、数据库、WAL 与 `pre` 文件人工处理。
+- `npm run release:check` 按 typecheck → check → test → smoke → verify → perf → package → package:smoke 严格执行；阶段与 CDP 调用有超时，Windows 进程树统一清理，DevTools/探针端口动态分配。verify 意外错误、缺失构建资产与非零退出均失败；perf 校验有效帧、p95/avg 帧预算、seed、长任务、渲染错误、交互延迟、400 节点布局 <50ms 与就绪 ≤250ms；便携包默认真实启动。
+- 2026-11-29 全面审计后验证：223 文件 / 1773 项单测通过；1180×720 与 1440×900 冒烟各 677/677；runtime-verify 250/250；perf 图谱布局 14ms、就绪 58ms、长任务 0、滚动 jank 0、任务勾选 19ms；便携 EXE 真启动通过；`release:check` 全链路退出 0。verify 控制台错误、perf 零帧与 fatal 负例均按预期非零退出。生产与开发依赖审计均为 0 漏洞。
 
 ## 数据 · 外壳 · 持久化
 
 - 已实现：任务域与笔记域 SQLite 持久化（`src/main/db/`，Electron 内置 `node:sqlite`，WAL + `PRAGMA user_version` 前向迁移），类型化 preload 桥 `window.ws`，勾选与权限变更结果落库，启动时以数据库内容覆盖种子数据。
 - 数据库位置：`%APPDATA%\WorkStationForOne\data\workstation.db`；设置 `WS_DATA_DIR` 可覆盖，冒烟与运行时校验据此使用临时库，避免改写真实数据。
 - 备份：每天首次启动用 `VACUUM INTO` 生成一份快照到 `<库目录>/backups/`（`workstation-YYYYMMDD-HHmmss.db`），只保留最近 10 份；命令面板「立即备份数据」可手动触发并在提示条显示文件名与大小。VACUUM INTO 是一致性快照，不需要停写入，也不要把库文件直接 `copyFile`（会拷到 WAL 中间态）。
-- 已实现：备份恢复（0.38.0）。设置页「数据」列出快照（时间、大小、恢复前快照标记），两段确认；主进程只读校验完整性、版本与任务表，先留 `-pre` 安全快照，再写 `<dataDir>/restore.json`。下次启动开库前替换数据库：当前库改名留底 → 复制备份 → 开库校验并迁移；失败自动回滚，启动不阻断。运行中不替换数据库，「立即重启」调用 `app.relaunch`；损坏/更新版本备份给出可读错误。真实两阶段重启验证：恢复前任务保留、恢复后新增任务被回滚、状态为 `applied`。
+- 已实现：备份恢复（0.38.0）。设置页「数据」列出快照（时间、大小、恢复前快照标记），两段确认；主进程只读校验完整性、版本与任务表，先留 `-pre` 安全快照，再写 `<dataDir>/restore.json`。下次启动开库前替换数据库：当前库改名留底 → 复制备份 → 开库校验并迁移；失败自动回滚，回滚未完整完成时保留 `applying` 并阻止开库，需人工处理。运行中不替换数据库，「立即重启」调用 `app.relaunch`；损坏/更新版本备份给出可读错误。真实两阶段重启验证：恢复前任务保留、恢复后新增任务被回滚、状态为 `applied`。
 - 迁移前会自动 `VACUUM INTO` 备份到库文件旁。迁移 SQL 不得替用户伪造语义（例如给历史任务填「今天到期」）。
 - 渲染进程不直接访问数据库；新增数据能力必须走 `src/shared/ipc.ts` 的类型契约 + `src/main/ipc/` 的 handler，并在主进程校验入参。preload 桥目前暴露 `provider / tasks / reminders / notes / capture / learning / habits / agent / mcp / capability / experts / prompts / mood / focus / audit / app` 十六组接口（类型定义在 `src/shared/ipc/`，统一从 `shared/ipc` 导出），`runtime-verify.mjs` 会断言这个集合，扩面时同步更新。
 - 已实现：心情打卡与专注工时持久化（0.93.0，DB v55/v56）。`mood_entries(day PK, mood, energy, note, updated_at)` 本地日期一天一条 upsert；`focus_sessions(id, task_id, label, kind focus|break, minutes, started_at, completed_at)` 记录专注/休息段，任务实际工时按 `task_id` 汇总派生（不给 tasks 加列）。两者各走 `mood` / `focus` IPC 组，审计 action 为 `mood-save` / `focus-log`（domain system，备注不落审计）。
@@ -45,7 +54,7 @@
 - 笔记双链（DB v13）：`note_links(source_id, target_id, title, created_at)`，主键 `(source_id, title)`，两个方向都 `ON DELETE CASCADE`；补全与反向链接走 `NoteRepository.links/titles`，不要另建数据源。
 - 全部笔记页用固定行高虚拟滚动（`ROW_HEIGHT` 与 CSS `.w1-nvrow` 高度必须一致），分页每页 60 条。
 - 已实现：笔记置顶与标签筛选（0.46.0）。笔记行右侧 `.w1-nvrowpin` 是独立按钮，悬停/已置顶显示，走 `notes:toggle-pin` 落库并保持置顶优先排序；搜索框下方 `.w1-nvtagbar` 显示「全部」与各标签计数，`notes:tags` 返回全量与计数，`notes:page/search` 接受可选标签过滤，切换标签重置虚拟列表滚动，标签消失时自动回到全部。置顶按钮不嵌套在行按钮内，键盘可聚焦，请求期间禁用防重复。
-- 已实现：笔记关系图谱（0.44.0 → 0.45.0）。笔记页头部「图谱」切换 `NoteGraphView`；`notes:graph` 返回全部节点与已解析双链（最多 400 节点），`lib/note-graph.ts` 做确定性力导向布局；悬停高亮相邻节点/边，点击节点经 `notes:get` 取全文后打开详情，不直接拿图谱节点覆盖正文。0.45.0 增加指针锚定滚轮缩放（45%–240%）、拖拽平移、双击/复位、键盘 `+` / `-` / `0` 与方向键、标签稳定配色与图例、孤立节点虚线与「只看相连」过滤；视图变换、标签统计与过滤都是 `lib/note-graph.ts` 的纯函数。0.45.1 用 4px 阈值区分点击与拖拽并允许从节点起拖，滚轮改为 `deltaY` 指数缩放；邻接、滚轮因子、键盘映射与视图相等判断都在 `lib/note-graph.ts`，`GraphScene` 以 memo 隔离平移/缩放时的重渲染。
+- 已实现：笔记关系图谱（0.44.0 → 0.45.0）。笔记页头部「图谱」切换 `NoteGraphView`；`notes:graph` 返回全部节点与已解析双链（最多 400 节点），`lib/note-graph.ts` 做确定性力导向布局；悬停高亮相邻节点/边，点击节点经 `notes:get` 取全文后打开详情，不直接拿图谱节点覆盖正文。0.45.0 增加指针锚定滚轮缩放（45%–240%）、拖拽平移、双击/复位、键盘 `+` / `-` / `0` 与方向键、标签稳定配色与图例、孤立节点虚线与「只看相连」过滤；视图变换、标签统计与过滤都是 `lib/note-graph.ts` 的纯函数。0.45.1 用 4px 阈值区分点击与拖拽并允许从节点起拖，滚轮改为 `deltaY` 指数缩放；邻接、滚轮因子、键盘映射与视图相等判断都在 `lib/note-graph.ts`，`GraphScene` 以 memo 隔离平移/缩放时的重渲染。0.96.0 布局改用可复用空间哈希、距离平方筛选与自适应迭代，400 节点环状图有确定性单测和真实 Electron perf <50ms 门禁。
 - 已实现：笔记 Markdown 预览（0.60.0）。详情弹层增加「预览 / 编辑」切换，预览复用 `AgentMarkdown`（react-markdown + GFM + 代码高亮）；`[[双链]]` 由 `lib/note-markdown.ts` 的 remark 插件只把 text 节点拆成 `#wsfo-note=` 内部链接，点击直接打开目标笔记，缺失 / 重名渲染为不可点的 `.w1-nlink.missing`；代码块、行内代码与已有链接不参与转换，Agent 回复不传 `noteLinks` 保持原样。目标解析只读已保存的 `note_links`，草稿里的新链接保存后才可点。新增 4 项单测与 4 项冒烟。
 - 已实现：每日笔记（0.87.0）。今日视图头部「今日日记」入口，store `openDailyNote` 按本地日期键查/建当天日记（标题 `YYYY-MM-DD 日记`、标签「日记」），同日复用；纯函数 `lib/daily-note.ts`（dailyNoteTitle/noteFirstLine/findDailyNote），`NotePersistence` 补可选 search（老桥回退内存查找）。新增 6 项单测（5 纯函数 + 1 store）、2 项冒烟。
 

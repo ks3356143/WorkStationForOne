@@ -190,8 +190,60 @@ export function tagStats(nodes: readonly NoteGraphNode[], limit = 50): GraphTagS
     .slice(0, Math.max(0, limit))
 }
 
+export const GRAPH_CELL_SIZE = 160
+export const GRAPH_REPULSION_RADIUS = 160
+
+/** 大图减少迭代轮次，小图保留原有收敛精度。 */
+export function graphIterationBudget(count: number): number {
+  if (!Number.isFinite(count) || count <= 3) return 150
+  if (count <= 120) return 110
+  return Math.max(24, Math.round(110 - (count - 120) * 0.3071429))
+}
+
+interface SpatialHash {
+  cells: number[][]
+  counts: Uint16Array
+  cellXs: Uint16Array
+  cellYs: Uint16Array
+  columns: number
+  rows: number
+}
+
+function createSpatialHash(width: number, height: number, count: number): SpatialHash {
+  const columns = Math.ceil(width / GRAPH_CELL_SIZE)
+  const rows = Math.ceil(height / GRAPH_CELL_SIZE)
+  return {
+    cells: new Array(columns * rows),
+    counts: new Uint16Array(columns * rows),
+    cellXs: new Uint16Array(count),
+    cellYs: new Uint16Array(count),
+    columns,
+    rows
+  }
+}
+
+/** 每轮复用 cell 数组；cell 内索引按节点顺序排列，遍历结果确定。 */
+function buildSpatialHash(xs: Float64Array, ys: Float64Array, hash: SpatialHash): void {
+  const { cells, counts, cellXs, cellYs, columns } = hash
+  counts.fill(0)
+  for (let index = 0; index < xs.length; index += 1) {
+    const cellX = Math.floor(xs[index] / GRAPH_CELL_SIZE)
+    const cellY = Math.floor(ys[index] / GRAPH_CELL_SIZE)
+    cellXs[index] = cellX
+    cellYs[index] = cellY
+    const key = cellY * columns + cellX
+    let cell = cells[key]
+    if (!cell) {
+      cell = []
+      cells[key] = cell
+    }
+    cell[counts[key]] = index
+    counts[key] += 1
+  }
+}
+
 /**
- * 轻量确定性力导向布局：圆环初始化 + 斥力 / 边弹簧 / 向心，重复跑固定轮次。
+ * 轻量确定性力导向布局：圆环初始化 + 空间哈希斥力 / 边弹簧 / 向心。
  * 不引入随机数，同一份笔记每次打开位置一致，也方便测试。
  */
 export function layoutNoteGraph(
@@ -213,72 +265,144 @@ export function layoutNoteGraph(
   const cy = height / 2
   const spread = Math.min(width, height) * 0.3
 
-  const positions = graph.nodes.map((_, index) => {
-    if (count === 1) return { x: cx, y: cy }
-    const angle = (index / count) * Math.PI * 2 - Math.PI / 2
-    const ring = spread * (0.66 + (index % 3) * 0.17)
-    return { x: cx + Math.cos(angle) * ring, y: cy + Math.sin(angle) * ring }
-  })
-  const velocities = graph.nodes.map(() => ({ x: 0, y: 0 }))
+  const xs = new Float64Array(count)
+  const ys = new Float64Array(count)
+  for (let index = 0; index < count; index += 1) {
+    if (count === 1) {
+      xs[index] = cx
+      ys[index] = cy
+    } else {
+      const angle = (index / count) * Math.PI * 2 - Math.PI / 2
+      const ring = spread * (0.66 + (index % 3) * 0.17)
+      xs[index] = cx + Math.cos(angle) * ring
+      ys[index] = cy + Math.sin(angle) * ring
+    }
+  }
+  const vx = new Float64Array(count)
+  const vy = new Float64Array(count)
   const indexOf = new Map(graph.nodes.map((node, index) => [node.id, index]))
-  const links = graph.edges
-    .map((edge) => {
-      const source = indexOf.get(edge.sourceId)
-      const target = indexOf.get(edge.targetId)
-      return source === undefined || target === undefined || source === target
-        ? null
-        : { source, target }
-    })
-    .filter((link): link is { source: number; target: number } => Boolean(link))
+  const linkSources = new Int32Array(graph.edges.length)
+  const linkTargets = new Int32Array(graph.edges.length)
+  let linkCount = 0
+  for (const edge of graph.edges) {
+    const source = indexOf.get(edge.sourceId)
+    const target = indexOf.get(edge.targetId)
+    if (source === undefined || target === undefined || source === target) continue
+    linkSources[linkCount] = source
+    linkTargets[linkCount] = target
+    linkCount += 1
+  }
 
-  for (let iteration = 0; iteration < 150; iteration += 1) {
-    const forces = graph.nodes.map(() => ({ x: 0, y: 0 }))
+  const iterations = graphIterationBudget(count)
+  const fx = new Float64Array(count)
+  const fy = new Float64Array(count)
+  const spatialHash = createSpatialHash(width, height, count)
+  const radiusSquared = GRAPH_REPULSION_RADIUS * GRAPH_REPULSION_RADIUS
+  let stableIterations = 0
+  for (let iteration = 0; iteration < iterations; iteration += 1) {
+    fx.fill(0)
+    fy.fill(0)
+    buildSpatialHash(xs, ys, spatialHash)
+    const { cells, counts, cellXs, cellYs, columns, rows } = spatialHash
 
     for (let i = 0; i < count; i += 1) {
-      for (let j = i + 1; j < count; j += 1) {
-        let dx = positions[i].x - positions[j].x
-        let dy = positions[i].y - positions[j].y
-        let distance = Math.hypot(dx, dy)
-        if (distance < 1) {
-          dx = 1
-          dy = 0
-          distance = 1
+      const xi = xs[i]
+      const yi = ys[i]
+      const cellX = cellXs[i]
+      const cellY = cellYs[i]
+      for (let offsetY = -1; offsetY <= 1; offsetY += 1) {
+        const neighborY = cellY + offsetY
+        if (neighborY < 0 || neighborY >= rows) continue
+        for (let offsetX = -1; offsetX <= 1; offsetX += 1) {
+          const neighborX = cellX + offsetX
+          if (neighborX < 0 || neighborX >= columns) continue
+          const key = neighborY * columns + neighborX
+          const cellLeft = neighborX * GRAPH_CELL_SIZE
+          const cellTop = neighborY * GRAPH_CELL_SIZE
+          const cellDx =
+            xi < cellLeft
+              ? cellLeft - xi
+              : xi > cellLeft + GRAPH_CELL_SIZE
+                ? xi - cellLeft - GRAPH_CELL_SIZE
+                : 0
+          const cellDy =
+            yi < cellTop
+              ? cellTop - yi
+              : yi > cellTop + GRAPH_CELL_SIZE
+                ? yi - cellTop - GRAPH_CELL_SIZE
+                : 0
+          if (cellDx * cellDx + cellDy * cellDy > radiusSquared) continue
+          const candidates = cells[key]
+          const candidateCount = counts[key]
+          if (!candidates || candidateCount === 0) continue
+          for (let cursor = 0; cursor < candidateCount; cursor += 1) {
+            const j = candidates[cursor]
+            if (j <= i) continue
+            const dx = xi - xs[j]
+            const dy = yi - ys[j]
+            const distanceSquared = dx * dx + dy * dy
+            if (distanceSquared > radiusSquared) continue
+            if (distanceSquared < 1) {
+              fx[i] += 5.125
+              fx[j] -= 5.125
+              continue
+            }
+            const distance = Math.sqrt(distanceSquared)
+            const repel = 820 / Math.max(160, distanceSquared)
+            const scale = repel / distance
+            const forceX = dx * scale
+            const forceY = dy * scale
+            fx[i] += forceX
+            fy[i] += forceY
+            fx[j] -= forceX
+            fy[j] -= forceY
+          }
         }
-        const repel = 820 / Math.max(160, distance * distance)
-        forces[i].x += (dx / distance) * repel
-        forces[i].y += (dy / distance) * repel
-        forces[j].x -= (dx / distance) * repel
-        forces[j].y -= (dy / distance) * repel
       }
     }
 
-    for (const link of links) {
-      const a = positions[link.source]
-      const b = positions[link.target]
-      const dx = b.x - a.x
-      const dy = b.y - a.y
-      const distance = Math.max(1, Math.hypot(dx, dy))
-      const spring = (distance - 118) * 0.006
-      forces[link.source].x += (dx / distance) * spring
-      forces[link.source].y += (dy / distance) * spring
-      forces[link.target].x -= (dx / distance) * spring
-      forces[link.target].y -= (dy / distance) * spring
+    for (let linkIndex = 0; linkIndex < linkCount; linkIndex += 1) {
+      const source = linkSources[linkIndex]
+      const target = linkTargets[linkIndex]
+      const dx = xs[target] - xs[source]
+      const dy = ys[target] - ys[source]
+      const distance = Math.max(1, Math.sqrt(dx * dx + dy * dy))
+      const spring = ((distance - 118) * 0.006) / distance
+      const forceX = dx * spring
+      const forceY = dy * spring
+      fx[source] += forceX
+      fy[source] += forceY
+      fx[target] -= forceX
+      fy[target] -= forceY
     }
 
+    let maxDisplacement = 0
     for (let i = 0; i < count; i += 1) {
-      forces[i].x += (cx - positions[i].x) * 0.0018
-      forces[i].y += (cy - positions[i].y) * 0.0018
-      velocities[i].x = (velocities[i].x + forces[i].x) * 0.82
-      velocities[i].y = (velocities[i].y + forces[i].y) * 0.82
-      positions[i].x = clamp(positions[i].x + velocities[i].x, padding, width - padding)
-      positions[i].y = clamp(positions[i].y + velocities[i].y, padding, height - padding)
+      fx[i] += (cx - xs[i]) * 0.0018
+      fy[i] += (cy - ys[i]) * 0.0018
+      vx[i] = (vx[i] + fx[i]) * 0.82
+      vy[i] = (vy[i] + fy[i]) * 0.82
+      let nextX = xs[i] + vx[i]
+      let nextY = ys[i] + vy[i]
+      if (nextX < padding) nextX = padding
+      else if (nextX > width - padding) nextX = width - padding
+      if (nextY < padding) nextY = padding
+      else if (nextY > height - padding) nextY = height - padding
+      const displacementX = Math.abs(nextX - xs[i])
+      const displacementY = Math.abs(nextY - ys[i])
+      if (displacementX > maxDisplacement) maxDisplacement = displacementX
+      if (displacementY > maxDisplacement) maxDisplacement = displacementY
+      xs[i] = nextX
+      ys[i] = nextY
     }
+    stableIterations = maxDisplacement < 0.035 ? stableIterations + 1 : 0
+    if (iteration >= 23 && stableIterations >= 8) break
   }
 
   const nodes = graph.nodes.map((node, index) => ({
     node,
-    x: positions[index].x,
-    y: positions[index].y,
+    x: xs[index],
+    y: ys[index],
     radius: radii[index]
   }))
   const nodeById = new Map(nodes.map((item) => [item.node.id, item]))

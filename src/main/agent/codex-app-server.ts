@@ -12,6 +12,7 @@ import type { ProviderRuntime } from '../providers'
 import { resolveCodexCli, type AgentCli } from './cli'
 import { writeCodexProviderConfig } from './codex'
 import { buildCodexFileDiffs } from './file-diff'
+import { externalMcpPlanDecision } from './external-mcp-policy'
 import {
   MAX_PREVIEW,
   RUN_TIMEOUT_MS,
@@ -218,6 +219,7 @@ function approvalRequest(
         description: reason ?? 'Codex 请求应用文件改动。',
         inputPreview:
           preview.length > MAX_PREVIEW ? `${preview.slice(0, MAX_PREVIEW - 1)}…` : preview,
+        paths,
         ...(diffs?.length ? { diffs } : {})
       }
     }
@@ -278,10 +280,21 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
     }
   }
 
+  const externalMcp =
+    options.externalMcp && options.planMode
+      ? {
+          ...options.externalMcp,
+          servers: options.externalMcp.servers.map((server) => ({
+            ...server,
+            allowedTools: []
+          }))
+        }
+      : options.externalMcp
+
   try {
     writeCodexProviderConfig(options.home, options.provider, {
       ...(options.mcp ? { mcp: { url: options.mcp.url } } : {}),
-      ...(options.externalMcp ? { external: options.externalMcp } : {})
+      ...(externalMcp ? { external: externalMcp } : {})
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
@@ -401,7 +414,9 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
       if (options.autoApprove?.(approval.request.toolName)) {
         // 规则命中时不发卡也不登记 pending：本轮直接放行，审批链接不到它
         options.onWriteIntent?.(
-          approval.request.diffs?.map((diff) => diff.path) ?? [],
+          approval.request.paths?.length
+            ? approval.request.paths
+            : (approval.request.diffs?.map((diff) => diff.path) ?? []),
           approval.request.toolName
         )
         respondApproval(id, method, params, true)
@@ -431,11 +446,16 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
         // 外部 MCP 的工具级策略是第二道闸：allow 自动接受，deny 直接拒绝，
         // 其余（含没测过工具的新 Server）仍进入审批卡。
         const externalPolicy = options.externalMcp?.policies[serverName]?.[tool]
-        if (externalPolicy === 'allow') {
+        const externalDecision = externalMcpPlanDecision(
+          options.planMode === true,
+          meta?.readOnlyHint,
+          externalPolicy
+        )
+        if (externalDecision === 'allow') {
           send({ id, result: { action: 'accept', content: {}, _meta: null } })
           return
         }
-        if (externalPolicy === 'deny') {
+        if (externalDecision === 'deny') {
           send({ id, result: { action: 'decline', content: null, _meta: null } })
           return
         }

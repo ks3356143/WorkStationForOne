@@ -5,7 +5,7 @@ import { clozePlainText } from '../../../../shared/cloze'
 import { dateKey } from '../../../../shared/date-key'
 import { scheduleReview, type SrsRating } from '../../../../shared/srs'
 import { DURATION, EASE_OUT } from '../../lib/motion'
-import { tallyLine } from '../../lib/learning'
+import { tallyLine, isReviewPending } from '../../lib/learning'
 import { useNow } from '../../lib/useNow'
 import { useWorkstation } from '../../store/useWorkstation'
 
@@ -24,6 +24,8 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
   const items = useWorkstation((state) => state.learningItems)
   const session = useWorkstation((state) => state.learningReviewSession)
   const tally = useWorkstation((state) => state.learningReviewTally)
+  const pendingReviewIds = useWorkstation((state) => state.pendingReviewIds)
+  const pendingCreateIds = useWorkstation((state) => state.pendingCreateIds)
   const reviewItem = useWorkstation((state) => state.reviewLearningItem)
   const now = useNow(60_000)
   const today = dateKey(now)
@@ -31,6 +33,9 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
 
   const queue = session ?? []
   const current = queue.length > 0 ? items.find((item) => item.id === queue[0]) : undefined
+  const currentPending = current
+    ? isReviewPending(current.id, pendingReviewIds, pendingCreateIds)
+    : false
   const done = queue.length === 0
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换到下一张卡时要重置翻面状态，id 就是触发条件
@@ -46,7 +51,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
         onExit()
         return
       }
-      if (!current) return
+      if (!current || currentPending) return
       if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault()
         setFlipped(true)
@@ -61,7 +66,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [current, flipped, onExit, reviewItem])
+  }, [current, currentPending, flipped, onExit, reviewItem])
 
   if (done) {
     const finished = tally.reviewed > 0
@@ -159,7 +164,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
                 key={rating.value}
                 type="button"
                 className={`w1-lrate ${rating.tone}`}
-                disabled={!flipped}
+                disabled={!flipped || currentPending}
                 title={flipped ? undefined : '先翻面再评分'}
                 onClick={() => current && reviewItem(current.id, rating.value)}
               >

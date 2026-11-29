@@ -2,9 +2,9 @@ import { SpotlightLayer } from '../effects/SpotlightLayer'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import { AGENT_META, agentCommandPreview, workspaceName } from '../../lib/agent'
-import { DURATION, EASE_OUT } from '../../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { selectActiveSession, selectActiveThread, useWorkstation } from '../../store/useWorkstation'
-import type { AgentId, Task } from '../../types'
+import type { AgentId, ChatMessage, Task } from '../../types'
 import type {
   AgentCheckpointView,
   AgentRollbackResult,
@@ -43,6 +43,7 @@ interface AgentDockProps {
 }
 
 export function AgentDock({ notify }: AgentDockProps) {
+  const reduceMotion = motionDisabled()
   const sessions = useWorkstation((state) => state.sessions)
   const setActiveSession = useWorkstation((state) => state.setActiveSession)
   const addNote = useWorkstation((state) => state.addNote)
@@ -371,17 +372,6 @@ export function AgentDock({ notify }: AgentDockProps) {
     threadMeta.current = { sessionId: activeId, length: thread.length, initialized: true }
   }, [activeId, thread.length])
 
-  // 主进程 60 秒超时后不会再发事件；卡片最多多留 1 秒再自行收起。
-  useEffect(() => {
-    if (!mcpPermission) return
-    const { sessionId, requestId } = mcpPermission
-    const timer = window.setTimeout(() => {
-      const current = useWorkstation.getState().mcpPermissions[sessionId]
-      if (current?.requestId === requestId) clearMcpPermission(sessionId)
-    }, 61_000)
-    return () => window.clearTimeout(timer)
-  }, [mcpPermission, clearMcpPermission])
-
   const approvalKey =
     toolPermission?.requestId ??
     mcpPermission?.requestId ??
@@ -470,6 +460,101 @@ export function AgentDock({ notify }: AgentDockProps) {
     // 没有该 Agent 的会话时直接新建：标签页不能点了没反应
     createAgentSession(next)
   }
+
+  // 动作接收消息对象，映射列表时不再为每条消息创建闭包；流式 token 只重渲染目标行。
+  const latestThreadRef = useRef(thread)
+  latestThreadRef.current = thread
+  const saveNote = useCallback(
+    (message: ChatMessage) => {
+      if (message.role !== 'assistant' || message.error || !message.text.trim()) return
+      const body = messageToNote(message.text)
+      if (!body) {
+        notify('这条回复没有可保存的正文')
+        return
+      }
+      addNote(body, 'Agent')
+      notify('已存为笔记 · 标签 Agent')
+    },
+    [addNote, notify]
+  )
+  const saveTask = useCallback(
+    (message: ChatMessage) => {
+      if (message.role !== 'assistant' || message.error || !message.text.trim()) return
+      const next = messageToTask(message.text)
+      if (!next) {
+        notify('这条回复没有可保存的正文')
+        return
+      }
+      addTask({ title: next.title, notes: next.notes })
+      notify('已建任务 · 标题取自首行')
+    },
+    [addTask, notify]
+  )
+  const verifyMessage = useCallback(
+    (message: ChatMessage, paths: string[]) => {
+      if (message.role === 'assistant') composeAgent(buildVerifyPrompt(paths))
+    },
+    [composeAgent]
+  )
+  const saveExpert = useCallback(
+    (message: ChatMessage) => {
+      if (
+        message.role !== 'assistant' ||
+        message.error ||
+        message.imported ||
+        (message.tools?.length ?? 0) === 0
+      )
+        return
+      const api = typeof window === 'undefined' ? undefined : window.ws?.agent
+      if (!api) return
+      void api
+        .evolveExpert(activeId, message.id)
+        .then((saved) => notify(`已提炼专家：${saved.name}`))
+        .catch((error: unknown) => notify(error instanceof Error ? error.message : '提炼专家失败'))
+    },
+    [activeId, notify]
+  )
+  const fork = useCallback(
+    (message: ChatMessage) => {
+      if (message.role !== 'assistant' || useWorkstation.getState().streams[activeId]) return
+      const bridge = typeof window === 'undefined' ? undefined : window.ws?.agent
+      if (!bridge?.forkSession || forkingId) return
+      setForkingId(message.id)
+      void bridge
+        .forkSession({ sessionId: activeId, messageId: message.id })
+        .then((result) => {
+          addForkedSession(result)
+          notify(
+            result.mode === 'cli'
+              ? '已从 CLI 真分叉：下一条消息延续原上下文'
+              : '已复制到此消息：较早位置无法真分叉',
+            undefined,
+            4200
+          )
+        })
+        .catch((error: unknown) => console.error('[agent] 分叉会话失败', error))
+        .finally(() => setForkingId(null))
+    },
+    [activeId, addForkedSession, forkingId, notify]
+  )
+  const retry = useCallback(
+    (message: ChatMessage) => {
+      if (!message.error || message.imported || useWorkstation.getState().streams[activeId]) return
+      const current = latestThreadRef.current
+      for (
+        let cursor = current.findIndex((entry) => entry.id === message.id) - 1;
+        cursor >= 0;
+        cursor -= 1
+      ) {
+        const previous = current[cursor]
+        if (previous?.role === 'user') {
+          retryMessage(previous.text, previous.contextFiles, previous.images)
+          break
+        }
+      }
+    },
+    [activeId, retryMessage]
+  )
 
   if (!activeSession) {
     return (
@@ -566,56 +651,6 @@ export function AgentDock({ notify }: AgentDockProps) {
         setDeleteState('error')
         deleteTimer.current = window.setTimeout(() => setDeleteState('idle'), 2400)
       })
-  }
-
-  /** 把助手回复收进笔记 / 任务：标题取首行，正文按主进程上限截断。 */
-  const captureNote = (text: string) => {
-    const body = messageToNote(text)
-    if (!body) {
-      notify('这条回复没有可保存的正文')
-      return
-    }
-    addNote(body, 'Agent')
-    notify('已存为笔记 · 标签 Agent')
-  }
-
-  const captureTask = (text: string) => {
-    const next = messageToTask(text)
-    if (!next) {
-      notify('这条回复没有可保存的正文')
-      return
-    }
-    addTask({ title: next.title, notes: next.notes })
-    notify('已建任务 · 标题取自首行')
-  }
-
-  const evolveExpertFrom = (messageId: string) => {
-    const api = typeof window === 'undefined' ? undefined : window.ws?.agent
-    if (!api) return
-    void api
-      .evolveExpert(activeSession.id, messageId)
-      .then((saved) => notify(`已提炼专家：${saved.name}`))
-      .catch((error: unknown) => notify(error instanceof Error ? error.message : '提炼专家失败'))
-  }
-
-  const forkMessage = (messageId: string) => {
-    const bridge = typeof window === 'undefined' ? undefined : window.ws?.agent
-    if (!bridge?.forkSession || forkingId) return
-    setForkingId(messageId)
-    void bridge
-      .forkSession({ sessionId: activeSession.id, messageId })
-      .then((result) => {
-        addForkedSession(result)
-        notify(
-          result.mode === 'cli'
-            ? '已从 CLI 真分叉：下一条消息延续原上下文'
-            : '已复制到此消息：较早位置无法真分叉',
-          undefined,
-          4200
-        )
-      })
-      .catch((error: unknown) => console.error('[agent] 分叉会话失败', error))
-      .finally(() => setForkingId(null))
   }
 
   const pickWorkspace = () => {
@@ -764,9 +799,9 @@ export function AgentDock({ notify }: AgentDockProps) {
         <m.div
           key={activeSession.id}
           className="w1-threadpad"
-          initial={{ opacity: 0, transform: 'translateY(6px)' }}
+          initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(6px)' }}
           animate={{ opacity: 1, transform: 'translateY(0px)' }}
-          transition={{ duration: DURATION.view, ease: EASE_OUT }}
+          transition={{ duration: reduceMotion ? 0 : DURATION.view, ease: EASE_OUT }}
         >
           <div className="w1-tdiv">
             // {activeSession.threadDate} · {activeSession.title}
@@ -819,8 +854,7 @@ export function AgentDock({ notify }: AgentDockProps) {
                 </div>
               ) : null}
 
-              {visibleThread.map((message, visibleIndex) => {
-                const index = windowStart + visibleIndex
+              {visibleThread.map((message) => {
                 const runCheckpoint = message.runId
                   ? checkpointsByRun.get(message.runId)
                   : undefined
@@ -831,30 +865,11 @@ export function AgentDock({ notify }: AgentDockProps) {
                     agent={agent}
                     animate={message.id === animateId}
                     streaming={typingHere && !agentQuestion && message.id === streamHere?.messageId}
-                    onSaveNote={
-                      message.role === 'assistant' && !message.error && message.text.trim()
-                        ? () => captureNote(message.text)
-                        : undefined
-                    }
-                    onSaveTask={
-                      message.role === 'assistant' && !message.error && message.text.trim()
-                        ? () => captureTask(message.text)
-                        : undefined
-                    }
-                    onVerify={(paths) => composeAgent(buildVerifyPrompt(paths))}
-                    onSaveExpert={
-                      message.role === 'assistant' &&
-                      !message.error &&
-                      !message.imported &&
-                      (message.tools?.length ?? 0) > 0
-                        ? () => evolveExpertFrom(message.id)
-                        : undefined
-                    }
-                    onFork={
-                      message.role === 'assistant' && !typingHere
-                        ? () => forkMessage(message.id)
-                        : undefined
-                    }
+                    onSaveNote={saveNote}
+                    onSaveTask={saveTask}
+                    onVerify={verifyMessage}
+                    onSaveExpert={saveExpert}
+                    onFork={fork}
                     forkTitle={
                       canForkWithCli(
                         { agent, resumeId: activeSession.resumeId },
@@ -874,19 +889,7 @@ export function AgentDock({ notify }: AgentDockProps) {
                     onRollbackTurn={rollbackTurn}
                     running={typingHere}
                     notify={notify}
-                    onRetry={
-                      message.error && !message.imported && !typingHere
-                        ? () => {
-                            for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-                              const previous = thread[cursor]
-                              if (previous?.role === 'user') {
-                                retryMessage(previous.text, previous.contextFiles, previous.images)
-                                break
-                              }
-                            }
-                          }
-                        : undefined
-                    }
+                    onRetry={retry}
                   />
                 )
               })}
@@ -940,8 +943,9 @@ export function AgentDock({ notify }: AgentDockProps) {
           {agent === 'claude' && resolution?.sessionId === activeSession.id ? (
             <m.div
               className={`w1-resolved ${resolution.decision === 'allowed' ? 'ok' : 'deny'}`}
-              initial={{ opacity: 0, transform: 'translateY(6px)' }}
+              initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(6px)' }}
               animate={{ opacity: 1, transform: 'translateY(0px)' }}
+              transition={{ duration: reduceMotion ? 0 : DURATION.view, ease: EASE_OUT }}
             >
               //{' '}
               {resolution.decision === 'allowed'

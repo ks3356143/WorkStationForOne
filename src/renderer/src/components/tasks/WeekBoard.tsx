@@ -199,43 +199,48 @@ export function WeekBoard({
           <div className="w1-weekbacklog">
             <span className="w1-weekbackloglabel">// 未排期</span>
             <div className="w1-weekbackloglist">
-              {backlog.slice(0, 12).map((task) => (
-                <m.button
-                  key={task.id}
-                  className={`w1-wkchip${draggedTaskId === task.id ? ' dragging' : ''}${
-                    movedTaskId === task.id ? ' moved' : ''
-                  }`}
-                  type="button"
-                  draggable
-                  data-task-id={task.id}
-                  data-dragging={draggedTaskId === task.id ? 'true' : undefined}
-                  style={
-                    returnTaskId === task.id && returnTransitionActive
-                      ? { viewTransitionName: sharedElementName('task', task.id) }
-                      : undefined
-                  }
-                  layout={!reduceMotion && movedTaskId !== task.id}
-                  layoutId={
-                    reduceMotion || movedTaskId === task.id ? undefined : `week-task-${task.id}`
-                  }
-                  transition={
-                    reduceMotion || movedTaskId === task.id
-                      ? { duration: 0 }
-                      : { layout: { duration: DURATION.view, ease: EASE_OUT } }
-                  }
-                  aria-keyshortcuts="Alt+ArrowRight"
-                  title={`${task.title} · Alt+→ 排到本周一`}
-                  {...dragProps(task.id)}
-                  onClick={(event) => onOpen(task.id, event.currentTarget)}
-                  onKeyDown={(event) => {
-                    if (!event.altKey || event.key !== 'ArrowRight') return
-                    event.preventDefault()
-                    scheduleBacklog(task.id)
-                  }}
-                >
-                  {task.title}
-                </m.button>
-              ))}
+              {backlog.slice(0, 12).map((task) => {
+                const dragging = draggedTaskId === task.id
+                return (
+                  <m.button
+                    key={task.id}
+                    className={`w1-wkchip${draggedTaskId === task.id ? ' dragging' : ''}${
+                      movedTaskId === task.id ? ' moved' : ''
+                    }`}
+                    type="button"
+                    draggable
+                    data-task-id={task.id}
+                    data-dragging={draggedTaskId === task.id ? 'true' : undefined}
+                    style={
+                      returnTaskId === task.id && returnTransitionActive
+                        ? { viewTransitionName: sharedElementName('task', task.id) }
+                        : undefined
+                    }
+                    layout={!reduceMotion && movedTaskId !== task.id && !dragging}
+                    layoutId={
+                      reduceMotion || movedTaskId === task.id || dragging
+                        ? undefined
+                        : `week-task-${task.id}`
+                    }
+                    transition={
+                      reduceMotion || movedTaskId === task.id || dragging
+                        ? { duration: 0 }
+                        : { layout: { duration: DURATION.view, ease: EASE_OUT } }
+                    }
+                    aria-keyshortcuts="Alt+ArrowRight"
+                    title={`${task.title} · Alt+→ 排到本周一`}
+                    {...dragProps(task.id)}
+                    onClick={(event) => onOpen(task.id, event.currentTarget)}
+                    onKeyDown={(event) => {
+                      if (!event.altKey || event.key !== 'ArrowRight') return
+                      event.preventDefault()
+                      scheduleBacklog(task.id)
+                    }}
+                  >
+                    {task.title}
+                  </m.button>
+                )
+              })}
               {backlog.length > 12 ? <i>+{backlog.length - 12}</i> : null}
             </div>
           </div>
@@ -270,48 +275,53 @@ export function WeekBoard({
                   <b>{group.date.slice(5)}</b>
                   <i>{group.tasks.length}</i>
                 </header>
-                {group.tasks.map((task) => (
-                  <m.button
-                    key={task.id}
-                    className={`w1-wktask${draggedTaskId === task.id ? ' dragging' : ''}${
-                      task.done ? ' done' : ''
-                    }${task.priority ? ` p${task.priority}` : ''}${
-                      movedTaskId === task.id ? ' moved' : ''
-                    }`}
-                    type="button"
-                    draggable
-                    data-task-id={task.id}
-                    data-dragging={draggedTaskId === task.id ? 'true' : undefined}
-                    style={
-                      returnTaskId === task.id && returnTransitionActive
-                        ? { viewTransitionName: sharedElementName('task', task.id) }
-                        : undefined
-                    }
-                    layout={!reduceMotion && movedTaskId !== task.id}
-                    layoutId={
-                      reduceMotion || movedTaskId === task.id ? undefined : `week-task-${task.id}`
-                    }
-                    transition={
-                      reduceMotion || movedTaskId === task.id
-                        ? { duration: 0 }
-                        : { layout: { duration: DURATION.view, ease: EASE_OUT } }
-                    }
-                    aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-                    title={`${task.title} · Alt+←/→ 移动一天`}
-                    {...dragProps(task.id)}
-                    onClick={(event) => onOpen(task.id, event.currentTarget)}
-                    onKeyDown={(event) => {
-                      if (!event.altKey) return
-                      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-                      event.preventDefault()
-                      moveTask(task.id, group.date, event.key === 'ArrowLeft' ? -1 : 1)
-                    }}
-                  >
-                    {task.time !== '—' ? <time>{task.time}</time> : null}
-                    <span className="w1-wktitle">{task.title}</span>
-                    {task.tag ? <i>{task.tag}</i> : null}
-                  </m.button>
-                ))}
+                {group.tasks.map((task) => {
+                  const dragging = draggedTaskId === task.id
+                  return (
+                    <m.button
+                      key={task.id}
+                      className={`w1-wktask${draggedTaskId === task.id ? ' dragging' : ''}${
+                        task.done ? ' done' : ''
+                      }${task.priority ? ` p${task.priority}` : ''}${
+                        movedTaskId === task.id ? ' moved' : ''
+                      }`}
+                      type="button"
+                      draggable
+                      data-task-id={task.id}
+                      data-dragging={draggedTaskId === task.id ? 'true' : undefined}
+                      style={
+                        returnTaskId === task.id && returnTransitionActive
+                          ? { viewTransitionName: sharedElementName('task', task.id) }
+                          : undefined
+                      }
+                      layout={!reduceMotion && movedTaskId !== task.id && !dragging}
+                      layoutId={
+                        reduceMotion || movedTaskId === task.id || dragging
+                          ? undefined
+                          : `week-task-${task.id}`
+                      }
+                      transition={
+                        reduceMotion || movedTaskId === task.id || dragging
+                          ? { duration: 0 }
+                          : { layout: { duration: DURATION.view, ease: EASE_OUT } }
+                      }
+                      aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+                      title={`${task.title} · Alt+←/→ 移动一天`}
+                      {...dragProps(task.id)}
+                      onClick={(event) => onOpen(task.id, event.currentTarget)}
+                      onKeyDown={(event) => {
+                        if (!event.altKey) return
+                        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+                        event.preventDefault()
+                        moveTask(task.id, group.date, event.key === 'ArrowLeft' ? -1 : 1)
+                      }}
+                    >
+                      {task.time !== '—' ? <time>{task.time}</time> : null}
+                      <span className="w1-wktitle">{task.title}</span>
+                      {task.tag ? <i>{task.tag}</i> : null}
+                    </m.button>
+                  )
+                })}
                 {dragDate === group.date ? (
                   <div className="w1-dropplaceholder" aria-hidden="true">
                     <span>放到 {group.date.slice(5)}</span>

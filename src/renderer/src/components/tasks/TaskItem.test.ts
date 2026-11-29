@@ -76,4 +76,24 @@ describe('TaskItem 共享元素名称', () => {
       'view-transition-name:wsfo-task-abc-123'
     )
   })
+
+  it('展开态把临时共享名应用到详情标题输入框', () => {
+    const html = renderTaskItem({ expanded: true, detailTransitionName: 'wsfo-task-abc-123' })
+    expect(html).toContain('id="todo-title-abc-123"')
+    expect(html).toContain('view-transition-name:wsfo-task-abc-123')
+  })
+
+  it('返回态把临时共享名应用到列表标题', () => {
+    const html = renderTaskItem({ returningTransitionName: 'wsfo-task-abc-123' })
+    expect(html).toContain('class="w1-todotitletext"')
+    expect(html).toContain('view-transition-name:wsfo-task-abc-123')
+  })
+
+  it('pending 行禁用拖拽、勾选与展开', () => {
+    const html = renderTaskItem({ pending: true })
+    expect(html).toContain('data-pending="true"')
+    expect(html).toContain('draggable="false"')
+    expect(html).toMatch(/role="checkbox"[^>]*disabled/)
+    expect(html).toMatch(/class="w1-todobody"[^>]*disabled/)
+  })
 })

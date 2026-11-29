@@ -205,35 +205,38 @@ export function MonthBoard({
                   {group.tasks.length > 0 ? <i>{group.tasks.length}</i> : null}
                 </button>
                 <div className="w1-mtasks">
-                  {visibleTasks.map((task) => (
-                    <m.button
-                      key={task.id}
-                      className={`w1-mtask${draggedTaskId === task.id ? ' dragging' : ''}${
-                        task.done ? ' done' : ''
-                      }${task.priority ? ` p${task.priority}` : ''}`}
-                      type="button"
-                      draggable
-                      data-task-id={task.id}
-                      data-dragging={draggedTaskId === task.id ? 'true' : undefined}
-                      style={
-                        returnTaskId === task.id && returnTransitionActive
-                          ? { viewTransitionName: sharedElementName('task', task.id) }
-                          : undefined
-                      }
-                      layout={!reduceMotion}
-                      layoutId={reduceMotion ? undefined : `month-task-${task.id}`}
-                      transition={
-                        reduceMotion
-                          ? { duration: 0 }
-                          : { layout: { duration: DURATION.view, ease: EASE_OUT } }
-                      }
-                      title={task.title}
-                      {...dragProps(task.id)}
-                      onClick={(event) => onOpen(task.id, event.currentTarget)}
-                    >
-                      {task.title}
-                    </m.button>
-                  ))}
+                  {visibleTasks.map((task) => {
+                    const dragging = draggedTaskId === task.id
+                    return (
+                      <m.button
+                        key={task.id}
+                        className={`w1-mtask${draggedTaskId === task.id ? ' dragging' : ''}${
+                          task.done ? ' done' : ''
+                        }${task.priority ? ` p${task.priority}` : ''}`}
+                        type="button"
+                        draggable
+                        data-task-id={task.id}
+                        data-dragging={draggedTaskId === task.id ? 'true' : undefined}
+                        style={
+                          returnTaskId === task.id && returnTransitionActive
+                            ? { viewTransitionName: sharedElementName('task', task.id) }
+                            : undefined
+                        }
+                        layout={!reduceMotion && !dragging}
+                        layoutId={reduceMotion || dragging ? undefined : `month-task-${task.id}`}
+                        transition={
+                          reduceMotion || dragging
+                            ? { duration: 0 }
+                            : { layout: { duration: DURATION.view, ease: EASE_OUT } }
+                        }
+                        title={task.title}
+                        {...dragProps(task.id)}
+                        onClick={(event) => onOpen(task.id, event.currentTarget)}
+                      >
+                        {task.title}
+                      </m.button>
+                    )
+                  })}
                   {group.tasks.length > 2 ? (
                     <span className="w1-mmore">+{group.tasks.length - 2}</span>
                   ) : null}

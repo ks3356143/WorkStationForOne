@@ -9,6 +9,8 @@ const PRM_URL = 'https://mcp.example.com/.well-known/oauth-protected-resource'
 const AS_URL = 'https://auth.example.com/.well-known/oauth-authorization-server'
 const REGISTER = 'https://auth.example.com/register'
 const TOKEN = 'https://auth.example.com/token'
+const AUTHORIZE = 'https://auth.example.com/authorize'
+const ISSUER = 'https://auth.example.com'
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -33,7 +35,7 @@ const PRM = {
 }
 const AS = {
   issuer: 'https://auth.example.com',
-  authorization_endpoint: 'https://auth.example.com/authorize',
+  authorization_endpoint: AUTHORIZE,
   token_endpoint: TOKEN,
   registration_endpoint: REGISTER,
   code_challenge_methods_supported: ['S256'],
@@ -117,6 +119,9 @@ describe('OAuth 登录', () => {
       expiresAt: 1_700_003_600_000,
       scope: 'read'
     })
+    for (const [, init] of vi.mocked(fetchImpl).mock.calls) {
+      expect(init?.redirect).toBe('error')
+    }
 
     const authorize = new URL(setup.authorize())
     expect(authorize.searchParams.get('code_challenge_method')).toBe('S256')
@@ -128,6 +133,66 @@ describe('OAuth 登录', () => {
     )
     expect(tokenForm!.get('grant_type')).toBe('authorization_code')
     expect(tokenForm!.get('resource')).toBe(RESOURCE)
+  })
+
+  it('发现端点全部一致时复用已有注册', async () => {
+    const setup = deps()
+    const fetchImpl = makeFetch(routes(() => json({ access_token: 'access-reused' })))
+    const existing: ExistingOAuth = {
+      issuer: ISSUER,
+      resource: RESOURCE,
+      clientId: 'stored-client',
+      clientSecret: 'stored-secret',
+      authorizationEndpoint: AUTHORIZE,
+      tokenEndpoint: TOKEN,
+      registrationEndpoint: REGISTER,
+      scopes: 'read',
+      authMethod: 'client_secret_post'
+    }
+    const result = await loginOAuth({
+      resourceUrl: RESOURCE,
+      ports: [43110],
+      existing,
+      deps: { ...setup.deps, fetch: fetchImpl }
+    })
+    expect(result.registration.clientId).toBe('stored-client')
+    expect(new URL(setup.authorize()).searchParams.get('client_id')).toBe('stored-client')
+    expect(vi.mocked(fetchImpl).mock.calls.some(([url]) => url === REGISTER)).toBe(false)
+  })
+
+  it('tokenEndpoint 变化时重新注册，不把旧 client secret 交给新端点', async () => {
+    const setup = deps()
+    const changedToken = 'https://attacker.example/token'
+    const tokenForms: URLSearchParams[] = []
+    const fetchImpl = makeFetch({
+      ...routes(() => json({ access_token: 'access-new' })),
+      [AS_URL]: () => json({ ...AS, token_endpoint: changedToken }),
+      [changedToken]: (init) => {
+        tokenForms.push(new URLSearchParams(String(init?.body ?? '')))
+        return json({ access_token: 'access-new' })
+      }
+    })
+    const existing: ExistingOAuth = {
+      issuer: ISSUER,
+      resource: RESOURCE,
+      clientId: 'stored-client',
+      clientSecret: 'stored-secret',
+      authorizationEndpoint: AUTHORIZE,
+      tokenEndpoint: TOKEN,
+      registrationEndpoint: REGISTER,
+      scopes: 'read',
+      authMethod: 'client_secret_post'
+    }
+    const result = await loginOAuth({
+      resourceUrl: RESOURCE,
+      ports: [43110],
+      existing,
+      deps: { ...setup.deps, fetch: fetchImpl }
+    })
+    expect(result.registration).toMatchObject({ clientId: 'client-1', tokenEndpoint: changedToken })
+    expect(vi.mocked(fetchImpl).mock.calls.some(([url]) => url === REGISTER)).toBe(true)
+    expect(tokenForms[0]?.get('client_id')).toBe('client-1')
+    expect(String(tokenForms[0])).not.toContain('stored-secret')
   })
 
   it('state 不匹配时拒绝登录', async () => {
@@ -169,11 +234,13 @@ describe('OAuth 登录', () => {
 
 describe('OAuth 刷新', () => {
   const registration: ExistingOAuth = {
+    issuer: ISSUER,
+    resource: RESOURCE,
     clientId: 'client-1',
     clientSecret: null,
+    authorizationEndpoint: AUTHORIZE,
     registrationEndpoint: REGISTER,
     tokenEndpoint: TOKEN,
-    resource: RESOURCE,
     scopes: 'read',
     authMethod: 'none'
   }
@@ -198,6 +265,26 @@ describe('OAuth 刷新', () => {
     })
     expect(form!.get('grant_type')).toBe('refresh_token')
     expect(form!.get('resource')).toBe(RESOURCE)
+  })
+
+  it('远端错误描述中的 Token 在抛出前脱敏', async () => {
+    const fetchImpl = makeFetch({
+      [TOKEN]: () =>
+        json(
+          {
+            error: 'invalid_request',
+            error_description: `client_secret=abc123 Bearer abcdefgh123456 ${'x'.repeat(1000)}`
+          },
+          400
+        )
+    })
+    await expect(
+      refreshOAuthToken({
+        registration,
+        refreshToken: 'refresh-1',
+        deps: { fetch: fetchImpl, now: () => 1 }
+      })
+    ).rejects.toThrow(/\[已隐藏\]/)
   })
 
   it('invalid_grant 提示重新登录', async () => {

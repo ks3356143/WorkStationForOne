@@ -40,6 +40,7 @@ const PRIORITIES: { value: 0 | 1 | 2 | 3; label: string }[] = [
 
 interface TaskEditorProps {
   task: Task
+  transitionName?: string
   /** 全部任务：用来列出这条任务的子任务 */
   tasks: Task[]
   onAddSubtask: (title: string) => void
@@ -55,6 +56,7 @@ interface TaskEditorProps {
 
 export function TaskEditor({
   task,
+  transitionName,
   tasks,
   lists,
   today,
@@ -191,6 +193,7 @@ export function TaskEditor({
           <label htmlFor={`todo-title-${task.id}`}>标题</label>
           <input
             id={`todo-title-${task.id}`}
+            style={transitionName ? { viewTransitionName: transitionName } : undefined}
             value={title}
             autoFocus
             maxLength={500}

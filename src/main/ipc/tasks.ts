@@ -2,6 +2,7 @@ import { ipcMain } from 'electron'
 import { assertNotEmpty, assertRecord, assertText } from '../validate'
 import { isDateKey } from '../../shared/date-key'
 import { isRepeatRule } from '../../shared/repeat'
+import { listNameError } from '../../shared/task-list'
 import type { TaskRepository } from '../db/tasks'
 import {
   IPC_CHANNELS,
@@ -207,7 +208,11 @@ export function registerTaskHandlers(repository: TaskRepository): void {
   })
 
   ipcMain.handle(IPC.tasksRenameList, (_event, from: unknown, to: unknown) => {
-    repository.renameList(assertLabel(from, '原清单名'), assertLabel(to, '新清单名'))
+    const fromName = assertLabel(from, '原清单名')
+    const toName = assertLabel(to, '新清单名')
+    const error = listNameError(toName, repository.listNames(), fromName)
+    if (error) throw new TypeError(error)
+    repository.renameList(fromName, toName)
   })
 
   ipcMain.handle(IPC.tasksRemove, (_event, id: unknown) => {

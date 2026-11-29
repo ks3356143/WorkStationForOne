@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInitialData } from '../data/mock'
 import { useWorkstation } from '../store/useWorkstation'
-import { hydrateNotes, type HydrateNoteDeps } from './notes-persistence'
+import { hydrateNotes, refreshNotesFromDatabase, type HydrateNoteDeps } from './notes-persistence'
 
 function deps(overrides: Partial<HydrateNoteDeps> = {}): HydrateNoteDeps {
   return {
@@ -83,6 +83,37 @@ describe('hydrateNotes', () => {
     await vi.waitFor(() => {
       expect(useWorkstation.getState().noteRevision).toBe(before + 1)
     })
+  })
+})
+
+describe('hydrateNotes · 创建刷新', () => {
+  it('创建待落库时刷新保留临时笔记及总数，保存后替换记录', async () => {
+    let resolveCreate!: (note: { id: string; text: string; time: string }) => void
+    const d = deps({
+      create: vi.fn(
+        () =>
+          new Promise<{ id: string; text: string; time: string }>((resolve) => {
+            resolveCreate = resolve
+          })
+      )
+    })
+    await hydrateNotes(d)
+    useWorkstation.getState().addNote('创建中')
+    const localId = useWorkstation.getState().notes[0].id
+    const stored = [{ id: 'existing', text: '库内笔记', time: '12:00' }]
+
+    await refreshNotesFromDatabase(
+      deps({ page: vi.fn().mockResolvedValue({ items: stored, total: 1 }) })
+    )
+    expect(useWorkstation.getState().notes.map((note) => note.id)).toEqual([localId, 'existing'])
+    expect(useWorkstation.getState().noteTotal).toBe(2)
+
+    resolveCreate({ id: 'saved-note', text: '创建中', time: '刚刚' })
+    await vi.waitFor(() => expect(useWorkstation.getState().pendingCreateIds.size).toBe(0))
+    expect(useWorkstation.getState().notes.map((note) => note.id)).toEqual([
+      'saved-note',
+      'existing'
+    ])
   })
 })
 

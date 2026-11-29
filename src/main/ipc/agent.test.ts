@@ -2,10 +2,15 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { ipcMain } from 'electron'
+import { migrate, openDatabase } from '../db/database'
+import { AgentRepository } from '../db/agent'
+import type { AgentRunEvent } from '../../shared/agent-stream'
+import { IPC_CHANNELS } from '../../shared/ipc'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 
-const { registerAgentHandlersIPC } = await import('./agent')
+const { registerAgentHandlers, registerAgentHandlersIPC } = await import('./agent')
 
 describe('智能体会话参数', () => {
   it('创建会话去掉标题首尾空白', () => {
@@ -370,5 +375,210 @@ describe('智能体消息参数', () => {
     expect(() =>
       registerAgentHandlersIPC.assertAgentMessage({ ...message, text: 'x'.repeat(20_001) })
     ).toThrow(TypeError)
+  })
+})
+
+type IpcHandler = (event: unknown, ...args: unknown[]) => unknown
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function agentHarness() {
+  vi.mocked(ipcMain.handle).mockClear()
+  const dir = mkdtempSync(join(tmpdir(), 'wsfo-agent-start-gate-'))
+  const db = openDatabase(join(dir, 'workstation.db'))
+  migrate(db)
+  const repository = new AgentRepository(db)
+  repository.createSession({ id: 's1', agent: 'claude', title: '启动竞态' })
+  repository.updateSession('s1', { workspace: dir })
+  repository.saveMessage({
+    id: 'm1',
+    sessionId: 's1',
+    role: 'user',
+    text: '分叉源消息',
+    timeLabel: '刚刚',
+    createdAt: 1
+  })
+
+  const mcpServers = deferred<unknown[]>()
+  const capabilities = {
+    toolSurface: {
+      nativePolicy: () => ({
+        disabledClaudeTools: [],
+        codexFlags: [],
+        codexDeniedTools: []
+      }),
+      priorityPrompt: () => ''
+    },
+    pluginDirs: () => [],
+    runtimePathPrefix: () => '',
+    mcpServers: vi.fn(() => mcpServers.promise),
+    toolPolicy: () => ({ allowed: [], denied: [] })
+  }
+  const texts: string[] = []
+  let finish!: () => void
+  const done = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const window = {
+    isDestroyed: () => false,
+    webContents: {
+      send: (channel: string, payload: { runId: string; event: AgentRunEvent }) => {
+        if (channel !== IPC_CHANNELS.agentEvent) return
+        if (payload.event.kind === 'text') texts.push(payload.event.text)
+        if (payload.event.kind === 'done') finish()
+      }
+    }
+  }
+  registerAgentHandlers({
+    getWindow: () => window as never,
+    repository,
+    capabilities: capabilities as never,
+    approvalRules: {
+      check: () => null,
+      list: () => [],
+      isWorkspaceEligible: () => false
+    } as never,
+    imagesDir: join(dir, 'images'),
+    cli: {
+      bin: process.execPath,
+      prefixArgs: [join(process.cwd(), 'scripts/stub-agent.cjs')],
+      viaNode: true
+    }
+  })
+  const handler = (channel: string): IpcHandler => {
+    const found = vi
+      .mocked(ipcMain.handle)
+      .mock.calls.find(([registered]) => registered === channel)?.[1]
+    if (!found) throw new Error(`缺少 handler: ${channel}`)
+    return found as IpcHandler
+  }
+  return {
+    db,
+    repository,
+    capabilities,
+    texts,
+    done,
+    release: () => mcpServers.resolve([]),
+    fail: (error: unknown) => mcpServers.reject(error),
+    update: handler(IPC_CHANNELS.agentUpdateSession),
+    remove: handler(IPC_CHANNELS.agentDeleteSession),
+    fork: handler(IPC_CHANNELS.agentForkSession),
+    send: handler(IPC_CHANNELS.agentSend),
+    close: () => {
+      db.close()
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    }
+  }
+}
+
+async function waitForCapabilityLoad(harness: ReturnType<typeof agentHarness>): Promise<void> {
+  await vi.waitFor(() => expect(harness.capabilities.mcpServers).toHaveBeenCalled())
+}
+
+describe('Agent 启动竞态防护', () => {
+  it.each([
+    [
+      '计划模式',
+      (h: ReturnType<typeof agentHarness>) => h.update({} as never, 's1', { planMode: true })
+    ],
+    [
+      '归档',
+      (h: ReturnType<typeof agentHarness>) => h.update({} as never, 's1', { archived: true })
+    ],
+    ['删除', (h: ReturnType<typeof agentHarness>) => h.remove({} as never, 's1')],
+    [
+      '分叉',
+      (h: ReturnType<typeof agentHarness>) =>
+        h.fork({} as never, { sessionId: 's1', messageId: 'm1' })
+    ]
+  ] as const)('能力加载期间拒绝%s会话', async (_name, mutate) => {
+    const h = agentHarness()
+    try {
+      const sending = h.send({} as never, {
+        sessionId: 's1',
+        agent: 'claude',
+        prompt: '计划模式检查'
+      }) as Promise<unknown>
+      await waitForCapabilityLoad(h)
+      expect(() => mutate(h)).toThrow(/启动|运行/)
+      h.release()
+      await sending
+      await h.done
+    } finally {
+      h.close()
+    }
+  })
+
+  it('能力加载失败后释放启动预留，允许继续修改会话', async () => {
+    const h = agentHarness()
+    try {
+      const sending = h.send({} as never, {
+        sessionId: 's1',
+        agent: 'claude',
+        prompt: '失败后释放'
+      }) as Promise<unknown>
+      await waitForCapabilityLoad(h)
+      h.fail(new Error('offline'))
+      await expect(sending).rejects.toThrow(/无法加载应用私有技能/)
+      expect(() => h.update({} as never, 's1', { planMode: true })).not.toThrow()
+    } finally {
+      h.close()
+    }
+  })
+
+  it('能力等待后重读计划模式，并用最新策略启动', async () => {
+    const h = agentHarness()
+    try {
+      const sending = h.send({} as never, {
+        sessionId: 's1',
+        agent: 'claude',
+        prompt: '计划模式检查'
+      }) as Promise<unknown>
+      await waitForCapabilityLoad(h)
+      // 直接改仓储模拟绕过 IPC 的并发写入，启动路径仍必须自行重读安全策略。
+      h.repository.updateSession('s1', { planMode: true })
+      h.release()
+      await sending
+      await h.done
+      expect(h.texts).toContain('计划模式：只读。')
+      expect(h.texts).not.toContain('计划模式：未启用。')
+    } finally {
+      h.close()
+    }
+  })
+
+  it('能力等待后会话被删除则不启动 CLI', async () => {
+    const h = agentHarness()
+    try {
+      const sending = h.send({} as never, {
+        sessionId: 's1',
+        agent: 'claude',
+        prompt: '删除竞态检查'
+      }) as Promise<{ runId: string }>
+      await waitForCapabilityLoad(h)
+      h.repository.removeSession('s1')
+      h.release()
+      const outcome = await Promise.race([
+        sending.then(
+          () => ({ started: true as const }),
+          (error: unknown) => ({ started: false as const, error })
+        ),
+        h.done.then(() => ({ started: true as const }))
+      ])
+      if (outcome.started) await h.done
+      expect(outcome.started).toBe(false)
+      if (!outcome.started) expect(String(outcome.error)).toMatch(/会话不存在/)
+      expect(h.texts).toEqual([])
+    } finally {
+      h.close()
+    }
   })
 })

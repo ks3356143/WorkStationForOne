@@ -4,6 +4,7 @@
  */
 import type { AgentKind } from '../../../shared/ipc'
 import { classifyProviderError } from '../../../shared/provider-error'
+import { redactSensitiveText } from '../../../shared/redact'
 
 export type ErrorKind =
   | 'auth'
@@ -155,9 +156,5 @@ export function splitErrorText(text: string): { message: string; detail: string 
 
 /** 详情可能来自 CLI / 供应商；把常见密钥形状抹掉，避免回显到界面。 */
 export function redactErrorDetail(value: string): string {
-  return value
-    .replace(/\b(?:ctx7sk|sk)-[A-Za-z0-9_-]{8,}/g, '[已隐藏]')
-    .replace(/Bearer\s+[A-Za-z0-9._-]{8,}/gi, 'Bearer [已隐藏]')
-    .trim()
-    .slice(0, 600)
+  return redactSensitiveText(value)
 }

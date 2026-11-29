@@ -32,6 +32,9 @@ import { toggleCheckin } from '../lib/habits'
 import { dueQueue, isNewCard } from '../lib/learning'
 import { normalizeNewPerDay, persistNewPerDay, readStoredNewPerDay } from '../lib/learning-limit'
 import { scheduleReview } from '../../../shared/srs'
+import { MutationCoordinator } from '../lib/optimistic-mutation'
+import { clearMcpApprovalDeadline } from '../lib/mcp-approval-deadline'
+import { getDomainRefresher, type RefreshableDomain } from './domain-refresh'
 import {
   browserStorage,
   otherSkin,
@@ -119,6 +122,53 @@ let notePersistence: NotePersistence | null = null
 let learningPersistence: LearningPersistence | null = null
 let agentPersistence: AgentPersistence | null = null
 let reminderPersistence: ReminderPersistence | null = null
+const mutations = new MutationCoordinator()
+
+function preservePendingCreates<T extends { id: string }>(
+  incoming: T[],
+  current: T[],
+  pendingIds: Set<string>
+): T[] {
+  const storedIds = new Set(incoming.map((item) => item.id))
+  const pending = current.filter((item) => pendingIds.has(item.id) && !storedIds.has(item.id))
+  return [...pending, ...incoming]
+}
+
+function upsertCreated<T extends { id: string }>(current: T[], localId: string, saved: T): T[] {
+  let found = false
+  const next = current.flatMap((item) => {
+    if (item.id === localId || item.id === saved.id) {
+      found = true
+      return [saved]
+    }
+    return [item]
+  })
+  return found ? next : [saved, ...next]
+}
+
+function refreshDomain(domain: RefreshableDomain, isCurrent?: () => boolean): Promise<void> {
+  return getDomainRefresher(domain)?.(isCurrent) ?? Promise.resolve()
+}
+
+function setCreatePending(id: string, pending: boolean): void {
+  if (pending) mutations.beginCreate(id)
+  else mutations.finishCreate(id)
+  useWorkstation.setState((state) => {
+    const pendingCreateIds = new Set(state.pendingCreateIds)
+    if (pending) pendingCreateIds.add(id)
+    else pendingCreateIds.delete(id)
+    return { pendingCreateIds }
+  })
+}
+
+function setReviewPending(id: string, pending: boolean): void {
+  useWorkstation.setState((state) => {
+    const pendingReviewIds = new Set(state.pendingReviewIds)
+    if (pending) pendingReviewIds.add(id)
+    else pendingReviewIds.delete(id)
+    return { pendingReviewIds }
+  })
+}
 
 export const ACTIVE_AGENT_KEY = 'workstation.agentActive'
 
@@ -170,7 +220,7 @@ interface WorkstationActions {
   addSubtask: (parentId: string, title: string) => void
   updateTask: (taskId: string, patch: TaskPatch) => void
   removeTask: (taskId: string) => void
-  restoreTask: (task: Task, index: number) => void
+  restoreTask: (task: Task, index: number) => Promise<boolean>
   renameTaskList: (from: string, to: string) => void
   setReminderMutes: (day: string, taskIds: string[]) => void
   muteReminder: (taskId: string, day: string) => void
@@ -244,7 +294,7 @@ interface WorkstationActions {
   addNote: (text: string, tag?: string) => void
   openDailyNote: () => void
   toggleNotePin: (noteId: string) => void
-  updateNote: (noteId: string, patch: NotePatch) => void
+  updateNote: (noteId: string, patch: NotePatch) => Promise<boolean>
   removeNote: (noteId: string) => void
   openNotesView: () => void
   setLearningScope: (scope: LearningScope) => void
@@ -408,6 +458,7 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
   clearLastAddedTask: () => set({ lastAddedTaskId: null }),
 
   toggleTask: (taskId) => {
+    if (mutations.isPending(taskId)) return
     const task = get().tasks.find((item) => item.id === taskId)
     if (!task) return
     const done = !task.done
@@ -416,13 +467,24 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
         item.id === taskId ? { ...item, done, completedAt: done ? Date.now() : undefined } : item
       )
     }))
-    if (!persistence) return
-    void persistence
-      .setDone(taskId, done)
-      .then((next) => {
-        // 重复任务完成时会带回下一条，直接并进列表，省掉一次全量刷新
-        if (next) set((state) => ({ tasks: [...state.tasks, next] }))
-      })
+    const taskPersistence = persistence
+    if (!taskPersistence) return
+    void mutations
+      .mutate(
+        `tasks:${taskId}`,
+        async () => {
+          const next = await taskPersistence.setDone(taskId, done)
+          // 重复任务完成时会带回下一条，直接并进列表，省掉一次全量刷新
+          if (next) set((state) => ({ tasks: [...state.tasks, next] }))
+        },
+        {
+          rollback: () =>
+            set((state) => ({
+              tasks: state.tasks.map((item) => (item.id === taskId ? task : item))
+            })),
+          refresh: () => refreshDomain('tasks')
+        }
+      )
       .catch(reportPersistenceError)
   },
 
@@ -446,11 +508,12 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     set((state) => ({ tasks: [local, ...state.tasks], lastAddedTaskId: local.id }))
 
     if (!persistence) return
+    setCreatePending(local.id, true)
     void persistence
       .create({ ...draft, title })
       .then((saved) => {
         set((state) => ({
-          tasks: state.tasks.map((task) => (task.id === local.id ? saved : task)),
+          tasks: upsertCreated(state.tasks, local.id, saved),
           lastAddedTaskId: state.lastAddedTaskId === local.id ? saved.id : state.lastAddedTaskId
         }))
       })
@@ -461,9 +524,13 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
         }))
         reportPersistenceError(error)
       })
+      .finally(() => setCreatePending(local.id, false))
   },
 
   updateTask: (taskId, patch) => {
+    if (mutations.isPending(taskId)) return
+    const previous = get().tasks.find((task) => task.id === taskId)
+    if (!previous) return
     const next: TaskPatch = { ...patch }
     if (next.title !== undefined) {
       const title = next.title.trim()
@@ -496,7 +563,17 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
         return updated
       })
     }))
-    persistQuietly(() => persistence?.update(taskId, next) ?? Promise.resolve())
+    const taskPersistence = persistence
+    if (!taskPersistence) return
+    void mutations
+      .mutate(`tasks:${taskId}`, () => taskPersistence.update(taskId, next), {
+        rollback: () =>
+          set((state) => ({
+            tasks: state.tasks.map((task) => (task.id === taskId ? previous : task))
+          })),
+        refresh: () => refreshDomain('tasks')
+      })
+      .catch(reportPersistenceError)
   },
 
   addSubtask: (parentId, title) => {
@@ -513,14 +590,19 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     }
     set((state) => ({ tasks: [...state.tasks, local] }))
     if (!persistence) return
+    setCreatePending(local.id, true)
     void persistence
       .create({ title: trimmed, parentId })
       .then((saved) =>
         set((state) => ({
-          tasks: state.tasks.map((task) => (task.id === local.id ? saved : task))
+          tasks: upsertCreated(state.tasks, local.id, saved)
         }))
       )
-      .catch(reportPersistenceError)
+      .catch((error) => {
+        set((state) => ({ tasks: state.tasks.filter((task) => task.id !== local.id) }))
+        reportPersistenceError(error)
+      })
+      .finally(() => setCreatePending(local.id, false))
   },
 
   renameTaskList: (from, to) => {
@@ -531,7 +613,13 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
       // 正停在这个清单上时跟着切过去，否则右侧会突然空掉
       taskScope: state.taskScope === `list:${from}` ? (`list:${next}` as const) : state.taskScope
     }))
-    persistQuietly(() => persistence?.renameList(from, next) ?? Promise.resolve())
+    const taskPersistence = persistence
+    if (!taskPersistence) return
+    void mutations
+      .mutate(`tasks:list:${from}`, () => taskPersistence.renameList(from, next), {
+        refresh: () => refreshDomain('tasks')
+      })
+      .catch(reportPersistenceError)
   },
 
   setReminderMutes: (day, taskIds) => {
@@ -566,33 +654,68 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
   },
 
   removeTask: (taskId) => {
+    if (mutations.isPending(taskId)) return
     // 记住被删任务及其位置，撤销时原位放回。
     const state = get()
     const index = state.tasks.findIndex((task) => task.id === taskId)
     const task = index >= 0 ? state.tasks[index] : undefined
+    if (!task) return
+    const previousLastRemoved = state.lastRemovedTask
     set((current) => ({
       tasks: current.tasks.filter((item) => item.id !== taskId),
       lastAddedTaskId: current.lastAddedTaskId === taskId ? null : current.lastAddedTaskId,
-      lastRemovedTask: task ? { task, index } : null
+      lastRemovedTask: { task, index }
     }))
-    persistQuietly(() => persistence?.remove(taskId) ?? Promise.resolve())
+    const taskPersistence = persistence
+    if (!taskPersistence) return
+    void mutations
+      .mutate(`tasks:${taskId}`, () => taskPersistence.remove(taskId), {
+        rollback: () =>
+          set((current) => {
+            if (current.tasks.some((item) => item.id === taskId)) return {}
+            const tasks = [...current.tasks]
+            tasks.splice(Math.min(Math.max(index, 0), tasks.length), 0, task)
+            return { tasks, lastRemovedTask: previousLastRemoved }
+          }),
+        refresh: () => refreshDomain('tasks')
+      })
+      .catch(reportPersistenceError)
   },
 
-  restoreTask: (task, index) => {
+  restoreTask: async (task, index) => {
+    if (mutations.isPending(task.id)) return false
+    if (get().tasks.some((item) => item.id === task.id)) return false
     set((state) => {
-      if (state.tasks.some((item) => item.id === task.id)) return state
       const tasks = [...state.tasks]
       tasks.splice(Math.min(Math.max(index, 0), tasks.length), 0, task)
       return { tasks }
     })
-    persistQuietly(() => persistence?.restore(task.id) ?? Promise.resolve())
+    const taskPersistence = persistence
+    if (!taskPersistence) return true
+    return mutations
+      .mutate(`tasks:${task.id}`, () => taskPersistence.restore(task.id), {
+        rollback: () =>
+          set((state) => ({ tasks: state.tasks.filter((item) => item.id !== task.id) })),
+        refresh: () => refreshDomain('tasks')
+      })
+      .then(() => true)
+      .catch((error) => {
+        reportPersistenceError(error)
+        return false
+      })
   },
 
   undoRemoveTask: () => {
     const removed = get().lastRemovedTask
     if (!removed) return
-    get().restoreTask(removed.task, removed.index)
-    set({ lastRemovedTask: null })
+    void get()
+      .restoreTask(removed.task, removed.index)
+      .then((restored) => {
+        if (!restored) return
+        set((state) =>
+          state.lastRemovedTask?.task.id === removed.task.id ? { lastRemovedTask: null } : {}
+        )
+      })
   },
 
   toggleHabitToday: (habitId) => {
@@ -829,6 +952,8 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     if (archived) {
       delete toolPermissions[sessionId]
       delete toolPermissionQueues[sessionId]
+      const mcpRequestId = mcpPermissions[sessionId]?.requestId
+      if (mcpRequestId) clearMcpApprovalDeadline(mcpRequestId)
       delete mcpPermissions[sessionId]
       delete agentQuestions[sessionId]
     }
@@ -888,6 +1013,8 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     const toolPermissionQueues = { ...state.toolPermissionQueues }
     delete toolPermissionQueues[sessionId]
     const mcpPermissions = { ...state.mcpPermissions }
+    const mcpRequestId = mcpPermissions[sessionId]?.requestId
+    if (mcpRequestId) clearMcpApprovalDeadline(mcpRequestId)
     delete mcpPermissions[sessionId]
     const agentQuestions = { ...state.agentQuestions }
     delete agentQuestions[sessionId]
@@ -1049,6 +1176,8 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
 
   clearMcpPermission: (sessionId) =>
     set((state) => {
+      const requestId = state.mcpPermissions[sessionId]?.requestId
+      if (requestId) clearMcpApprovalDeadline(requestId)
       const mcpPermissions = { ...state.mcpPermissions }
       delete mcpPermissions[sessionId]
       const waiting = Boolean(state.toolPermissions[sessionId] || state.agentQuestions[sessionId])
@@ -1296,6 +1425,8 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     const toolPermissionQueues = { ...get().toolPermissionQueues }
     delete toolPermissionQueues[sessionId]
     const mcpPermissions = { ...get().mcpPermissions }
+    const mcpRequestId = mcpPermissions[sessionId]?.requestId
+    if (mcpRequestId) clearMcpApprovalDeadline(mcpRequestId)
     delete mcpPermissions[sessionId]
     const agentQuestions = { ...get().agentQuestions }
     delete agentQuestions[sessionId]
@@ -1513,19 +1644,29 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     }))
 
     if (!persistence) return
+    setCreatePending(local.id, true)
     void persistence
       .create(trimmed, tag)
       .then((saved) => {
-        set((state) => ({
-          notes: state.notes.map((note) =>
-            note.id === local.id
-              ? { ...saved, text: note.text, time: note.time, tag: note.tag }
-              : note
-          ),
-          noteRevision: state.noteRevision + 1
-        }))
+        set((state) => {
+          const localNote = state.notes.find((note) => note.id === local.id)
+          const next = localNote
+            ? { ...saved, text: localNote.text, time: localNote.time, tag: localNote.tag }
+            : saved
+          return {
+            notes: upsertCreated(state.notes, local.id, next),
+            noteRevision: state.noteRevision + 1
+          }
+        })
       })
-      .catch(reportPersistenceError)
+      .catch((error) => {
+        set((state) => ({
+          notes: state.notes.filter((note) => note.id !== local.id),
+          noteTotal: Math.max(0, state.noteTotal - 1)
+        }))
+        reportPersistenceError(error)
+      })
+      .finally(() => setCreatePending(local.id, false))
   },
 
   openDailyNote: () => {
@@ -1573,6 +1714,7 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
   openNotesView: () => set({ activeView: 'notes' }),
 
   toggleNotePin: (noteId) => {
+    if (mutations.isPending(noteId)) return
     const note = get().notes.find((item) => item.id === noteId)
     if (!note) return
     const pinned = !note.pinned
@@ -1585,29 +1727,34 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
       set((state) => ({ noteRevision: state.noteRevision + 1 }))
       return
     }
-    void togglePin(noteId)
-      .then(() => set((state) => ({ noteRevision: state.noteRevision + 1 })))
-      .catch((error) => {
-        set((state) => ({
-          notes: state.notes.map((item) =>
-            item.id === noteId ? { ...item, pinned: note.pinned } : item
-          ),
-          noteRevision: state.noteRevision + 1
-        }))
-        reportPersistenceError(error)
+    void mutations
+      .mutate(`notes:${noteId}`, () => togglePin(noteId), {
+        rollback: () =>
+          set((state) => ({
+            notes: state.notes.map((item) =>
+              item.id === noteId ? { ...item, pinned: note.pinned } : item
+            ),
+            noteRevision: state.noteRevision + 1
+          })),
+        refresh: () => refreshDomain('notes')
       })
+      .then(() => set((state) => ({ noteRevision: state.noteRevision + 1 })))
+      .catch(reportPersistenceError)
   },
 
-  updateNote: (noteId, patch) => {
+  updateNote: async (noteId, patch) => {
+    if (mutations.isPending(noteId)) return false
+    const previous = get().notes.find((note) => note.id === noteId)
+    if (!previous) return false
     const next: NotePatch = {}
     if (patch.text !== undefined) {
       const text = patch.text.trim()
-      if (!text) return
+      if (!text) return false
       next.text = text
     }
     if (patch.tag !== undefined) next.tag = patch.tag.trim()
     if (patch.pinned !== undefined) next.pinned = patch.pinned
-    if (Object.keys(next).length === 0) return
+    if (Object.keys(next).length === 0) return false
 
     // 先改内存副本让面板立刻反映，等写库成功再 bump revision——
     // 反过来的话笔记页会抢在 IPC 落库前重读，读回的还是旧正文。
@@ -1627,14 +1774,28 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     const update = notePersistence?.update
     if (!update) {
       set((state) => ({ noteRevision: state.noteRevision + 1 }))
-      return
+      return true
     }
-    void update(noteId, next)
-      .then(() => set((state) => ({ noteRevision: state.noteRevision + 1 })))
-      .catch(reportPersistenceError)
+    return mutations
+      .mutate(`notes:${noteId}`, () => update(noteId, next), {
+        rollback: () =>
+          set((state) => ({
+            notes: state.notes.map((note) => (note.id === noteId ? previous : note))
+          })),
+        refresh: () => refreshDomain('notes')
+      })
+      .then(() => {
+        set((state) => ({ noteRevision: state.noteRevision + 1 }))
+        return true
+      })
+      .catch((error) => {
+        reportPersistenceError(error)
+        return false
+      })
   },
 
   removeNote: (noteId) => {
+    if (mutations.isPending(noteId)) return
     const removed = get().notes.find((note) => note.id === noteId)
     set((state) => ({
       notes: state.notes.filter((note) => note.id !== noteId),
@@ -1655,15 +1816,17 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
       return
     }
     // 同样等落库再刷新；主进程说没删掉（false）就回滚那一行
-    void remove(noteId)
-      .then((ok) => {
-        if (ok) set((state) => ({ noteRevision: state.noteRevision + 1 }))
-        else restore()
-      })
-      .catch((error) => {
-        restore()
-        reportPersistenceError(error)
-      })
+    void mutations
+      .mutate(
+        `notes:${noteId}`,
+        async () => {
+          const ok = await remove(noteId)
+          if (!ok) throw new Error('笔记删除失败')
+        },
+        { rollback: restore, refresh: () => refreshDomain('notes') }
+      )
+      .then(() => set((state) => ({ noteRevision: state.noteRevision + 1 })))
+      .catch(reportPersistenceError)
   },
 
   setLearningScope: (learningScope) => set({ learningScope }),
@@ -1712,11 +1875,12 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     }))
 
     if (!learningPersistence) return
+    setCreatePending(local.id, true)
     void learningPersistence
       .create({ ...draft, subject, title })
       .then((saved) => {
         set((state) => ({
-          learningItems: state.learningItems.map((item) => (item.id === local.id ? saved : item))
+          learningItems: upsertCreated(state.learningItems, local.id, saved)
         }))
       })
       .catch((error) => {
@@ -1725,9 +1889,13 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
         }))
         reportPersistenceError(error)
       })
+      .finally(() => setCreatePending(local.id, false))
   },
 
   updateLearningItem: (itemId, patch) => {
+    if (mutations.isPending(itemId)) return
+    const previous = get().learningItems.find((item) => item.id === itemId)
+    if (!previous) return
     const next: LearningPatch = { ...patch }
     if (next.title !== undefined) {
       const title = next.title.trim()
@@ -1750,10 +1918,21 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
         item.id === itemId ? { ...item, ...next } : item
       )
     }))
-    persistQuietly(() => learningPersistence?.update(itemId, next) ?? Promise.resolve())
+    const learningStore = learningPersistence
+    if (!learningStore) return
+    void mutations
+      .mutate(`learning:${itemId}`, () => learningStore.update(itemId, next), {
+        rollback: () =>
+          set((state) => ({
+            learningItems: state.learningItems.map((item) => (item.id === itemId ? previous : item))
+          })),
+        refresh: () => refreshDomain('learning')
+      })
+      .catch(reportPersistenceError)
   },
 
   removeLearningItem: (itemId) => {
+    if (mutations.isPending(itemId)) return
     const index = get().learningItems.findIndex((item) => item.id === itemId)
     if (index < 0) return
     const removed = get().learningItems[index]
@@ -1770,17 +1949,26 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
 
     const remove = learningPersistence?.remove
     if (!remove) return
-    void remove(itemId)
-      .then((ok) => {
-        if (!ok) restore()
-      })
-      .catch((error) => {
-        restore()
-        reportPersistenceError(error)
-      })
+    void mutations
+      .mutate(
+        `learning:${itemId}`,
+        async () => {
+          const ok = await remove(itemId)
+          if (!ok) throw new Error('学习卡删除失败')
+        },
+        { rollback: restore, refresh: () => refreshDomain('learning') }
+      )
+      .catch(reportPersistenceError)
   },
 
   reviewLearningItem: (itemId, rating) => {
+    if (
+      mutations.isPending(itemId) ||
+      mutations.versions.has(`learning:${itemId}`) ||
+      get().pendingReviewIds.has(itemId)
+    ) {
+      return
+    }
     const state = get()
     const item = state.learningItems.find((entry) => entry.id === itemId)
     if (!item) return
@@ -1831,14 +2019,15 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
       return
     }
 
-    void learningPersistence
-      .review(itemId, rating)
-      .then((updated) => advance(updated, wasNew))
-      .catch((error) => {
-        reportPersistenceError(error)
-        // 写库失败也要让这一张离开队列，否则用户会被卡在同一张卡上。
-        advance(item)
+    const learningStore = learningPersistence
+    setReviewPending(itemId, true)
+    void mutations
+      .mutate(`learning:${itemId}`, () => learningStore.review(itemId, rating), {
+        refresh: () => refreshDomain('learning')
       })
+      .then((updated) => advance(updated, wasNew))
+      .catch(reportPersistenceError)
+      .finally(() => setReviewPending(itemId, false))
   },
 
   startLearningReview: () => {
@@ -1861,11 +2050,23 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
 }))
 
 export function replaceTasks(tasks: Task[]): void {
-  useWorkstation.setState({ tasks })
+  useWorkstation.setState((state) => ({
+    tasks: preservePendingCreates(tasks, state.tasks, state.pendingCreateIds)
+  }))
 }
 
 export function replaceNotes(notes: Note[], total = notes.length): void {
-  useWorkstation.setState({ notes, noteTotal: total })
+  useWorkstation.setState((state) => {
+    const next = preservePendingCreates(notes, state.notes, state.pendingCreateIds)
+    return { notes: next, noteTotal: total + next.length - notes.length }
+  })
+}
+
+export function replaceLearningItems(items: LearningItem[]): void {
+  useWorkstation.setState((state) => ({
+    learningItems: preservePendingCreates(items, state.learningItems, state.pendingCreateIds),
+    learningReady: true
+  }))
 }
 
 export function filterTasks(tasks: Task[], filter: TaskFilter): Task[] {

@@ -13,11 +13,13 @@ export function decryptSecret(value: Buffer | null): string | null {
 
 export function registrationFromStored(stored: StoredOAuth): ExistingOAuth {
   return {
+    issuer: stored.issuer,
+    resource: stored.resource,
     clientId: stored.clientId,
     clientSecret: decryptSecret(stored.clientSecret),
+    authorizationEndpoint: stored.authorizationEndpoint,
     registrationEndpoint: stored.registrationEndpoint,
     tokenEndpoint: stored.tokenEndpoint,
-    resource: stored.resource,
     scopes: stored.scopes,
     authMethod: stored.authMethod
   }

@@ -3,6 +3,7 @@ import type { NoteGraph, NoteGraphEdge } from '../../../shared/ipc'
 import {
   clampGraphZoom,
   graphKeyAction,
+  graphIterationBudget,
   isolatedNodeCount,
   layoutNoteGraph,
   neighborIds,
@@ -56,6 +57,32 @@ describe('layoutNoteGraph', () => {
 
   it('空图谱不产生布局', () => {
     expect(layoutNoteGraph({ nodes: [], edges: [] })).toEqual({ nodes: [], edges: [] })
+  })
+})
+
+describe('layoutNoteGraph performance', () => {
+  it('按节点数选择迭代上限', () => {
+    expect(graphIterationBudget(3)).toBe(150)
+    expect(graphIterationBudget(120)).toBe(110)
+    expect(graphIterationBudget(400)).toBe(24)
+  })
+
+  it('400 节点布局结果确定', () => {
+    const nodes = Array.from({ length: 400 }, (_, index) => ({
+      id: `n-${index}`,
+      title: `节点 ${index}`,
+      time: '刚刚'
+    }))
+    const edges = nodes.map((node, index) => ({
+      sourceId: node.id,
+      targetId: nodes[(index + 1) % nodes.length]!.id,
+      title: `链接 ${index}`
+    }))
+    const graph = { nodes, edges }
+    const first = layoutNoteGraph(graph)
+    expect(first.nodes).toHaveLength(400)
+    expect(first.edges).toHaveLength(400)
+    expect(layoutNoteGraph(graph)).toEqual(first)
   })
 })
 

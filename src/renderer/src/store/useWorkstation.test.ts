@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dateKey } from '../../../shared/date-key'
 import { createInitialData } from '../data/mock'
+import { registerDomainRefresher } from './domain-refresh'
 import { ERROR_DETAIL_SEPARATOR } from '../lib/errors'
+import { cacheMcpApprovalDeadline, readMcpApprovalDeadline } from '../lib/mcp-approval-deadline'
 import {
   bindAgentPersistence,
+  bindLearningPersistence,
+  bindNotePersistence,
   bindReminderPersistence,
   bindTaskPersistence,
   selectPreviewNotes,
@@ -14,6 +18,8 @@ import {
 beforeEach(() => {
   useWorkstation.setState(createInitialData())
   bindTaskPersistence(null)
+  bindNotePersistence(null)
+  bindLearningPersistence(null)
   bindReminderPersistence(null)
   bindAgentPersistence(null)
 })
@@ -47,6 +53,52 @@ describe('任务', () => {
     useWorkstation.getState().setFilter('todo')
     expect(selectVisibleTasks(useWorkstation.getState()).every((task) => !task.done)).toBe(true)
     expect(selectVisibleTasks(useWorkstation.getState())).toHaveLength(6)
+  })
+
+  it('任务写库失败恢复快照', async () => {
+    const update = vi.fn().mockRejectedValue(new Error('locked'))
+    bindTaskPersistence({
+      setDone: vi.fn(),
+      applySchedule: vi.fn(),
+      create: vi.fn(),
+      update,
+      remove: vi.fn(),
+      restore: vi.fn(),
+      renameList: vi.fn()
+    })
+    const before = useWorkstation.getState().tasks
+    useWorkstation.getState().updateTask('t1', { title: '新标题' })
+    expect(useWorkstation.getState().tasks.find((task) => task.id === 't1')?.title).toBe('新标题')
+    await vi.waitFor(() => expect(useWorkstation.getState().tasks).toEqual(before))
+  })
+
+  it('临时任务保存期间禁止删除和勾选', async () => {
+    const before = useWorkstation.getState().tasks
+    let resolveCreate!: (task: (typeof before)[number]) => void
+    const create = vi.fn(
+      () =>
+        new Promise<(typeof before)[number]>((resolve) => {
+          resolveCreate = resolve
+        })
+    )
+    bindTaskPersistence({
+      create,
+      setDone: vi.fn(),
+      applySchedule: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn(),
+      restore: vi.fn(),
+      renameList: vi.fn()
+    })
+    useWorkstation.getState().addTask({ title: '临时任务' })
+    const id = useWorkstation.getState().lastAddedTaskId!
+    useWorkstation.getState().removeTask(id)
+    useWorkstation.getState().toggleTask(id)
+    expect(useWorkstation.getState().tasks.some((task) => task.id === id)).toBe(true)
+    expect(useWorkstation.getState().pendingCreateIds.has(id)).toBe(true)
+    resolveCreate({ ...before[0], id: 'saved-1', title: '临时任务' })
+    await vi.waitFor(() => expect(useWorkstation.getState().pendingCreateIds.size).toBe(0))
+    expect(useWorkstation.getState().tasks.some((task) => task.id === 'saved-1')).toBe(true)
   })
 })
 
@@ -86,6 +138,59 @@ describe('提醒静音', () => {
       taskIds: ['t3']
     })
   })
+})
+
+it('流式追加只替换目标消息对象', () => {
+  const store = useWorkstation.getState()
+  store.beginAgentReply('s-1', 'run-stream')
+  store.appendAgentText('s-1', '第一段')
+  const before = useWorkstation.getState().threads['s-1']!
+  const targetIndex = before.length - 1
+
+  store.appendAgentText('s-1', '第二段')
+  const after = useWorkstation.getState().threads['s-1']!
+
+  expect(after[targetIndex]).not.toBe(before[targetIndex])
+  expect(after[targetIndex]?.text).toBe('第一段第二段')
+  before.forEach((message, index) => {
+    if (index !== targetIndex) expect(after[index]).toBe(message)
+  })
+})
+
+it('解决、回合结束、归档与删除会话都清理 MCP 截止时间', () => {
+  const store = useWorkstation.getState()
+  store.createAgentSession()
+  const sessionId = useWorkstation.getState().activeSessionId
+  const request = {
+    sessionId,
+    requestId: 'deadline-request',
+    domain: 'task' as const,
+    tool: 'tasks_create',
+    detail: '',
+    preview: '{}',
+    createdAt: 1000
+  }
+  store.setMcpPermission(request)
+  cacheMcpApprovalDeadline(request.requestId, 1000)
+  store.clearMcpPermission(sessionId)
+  expect(readMcpApprovalDeadline(request.requestId)).toBeUndefined()
+
+  store.setMcpPermission(request)
+  cacheMcpApprovalDeadline(request.requestId, 1000)
+  store.beginAgentReply(sessionId, 'deadline-run')
+  store.finishAgentReply(sessionId)
+  expect(readMcpApprovalDeadline(request.requestId)).toBeUndefined()
+
+  store.setMcpPermission(request)
+  cacheMcpApprovalDeadline(request.requestId, 1000)
+  store.toggleAgentSessionArchive(sessionId)
+  expect(readMcpApprovalDeadline(request.requestId)).toBeUndefined()
+  store.toggleAgentSessionArchive(sessionId)
+
+  store.setMcpPermission(request)
+  cacheMcpApprovalDeadline(request.requestId, 1000)
+  store.removeAgentSession(sessionId)
+  expect(readMcpApprovalDeadline(request.requestId)).toBeUndefined()
 })
 
 describe('Agent 真分叉状态', () => {
@@ -818,7 +923,7 @@ describe('持久化', () => {
     expect(setDone).toHaveBeenCalledWith('t2', true)
   })
 
-  it('写库失败不阻断界面状态', async () => {
+  it('写库失败回滚界面状态并报告错误', async () => {
     const setDone = vi.fn().mockRejectedValue(new Error('disk full'))
     bindTaskPersistence({
       setDone,
@@ -832,12 +937,116 @@ describe('持久化', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     expect(() => useWorkstation.getState().toggleTask('t2')).not.toThrow()
-    // 失败回调挂在 .then 之后，要多等一个节拍才会执行
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await vi.waitFor(() =>
+      expect(useWorkstation.getState().tasks.find((task) => task.id === 't2')?.done).toBe(false)
+    )
 
-    expect(useWorkstation.getState().tasks.find((task) => task.id === 't2')?.done).toBe(true)
     expect(spy).toHaveBeenCalled()
     spy.mockRestore()
+  })
+})
+
+describe('领域写库一致性', () => {
+  it('清单重命名失败后用数据库真相覆盖并发任务编辑', async () => {
+    const task = {
+      id: 'rename-1',
+      title: '原标题',
+      time: '—',
+      done: false,
+      notes: '',
+      list: '工作'
+    }
+    useWorkstation.setState({ tasks: [task] })
+    let rejectRename!: (error: Error) => void
+    bindTaskPersistence({
+      setDone: vi.fn(),
+      applySchedule: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn().mockResolvedValue(undefined),
+      remove: vi.fn(),
+      restore: vi.fn(),
+      renameList: vi.fn(
+        () =>
+          new Promise<void>((_, reject) => {
+            rejectRename = reject
+          })
+      )
+    })
+    registerDomainRefresher('tasks', async () => {
+      useWorkstation.setState({ tasks: [{ ...task, title: '新标题', list: '学习' }] })
+    })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    useWorkstation.getState().renameTaskList('工作', '生活')
+    useWorkstation.getState().updateTask(task.id, { title: '新标题', list: '学习' })
+    rejectRename(new Error('locked'))
+
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled())
+    expect(useWorkstation.getState().tasks[0]).toMatchObject({ title: '新标题', list: '学习' })
+    spy.mockRestore()
+    registerDomainRefresher('tasks', async () => {})
+  })
+
+  it('笔记更新失败恢复快照', async () => {
+    const update = vi.fn().mockRejectedValue(new Error('locked'))
+    bindNotePersistence({ create: vi.fn(), update })
+    const before = useWorkstation.getState().notes
+    useWorkstation.getState().updateNote(before[0].id, { text: '失败编辑' })
+    await vi.waitFor(() => expect(useWorkstation.getState().notes).toEqual(before))
+  })
+
+  it('笔记更新返回落库结果，失败时为 false 且保留回滚快照', async () => {
+    const update = vi.fn().mockRejectedValue(new Error('locked'))
+    bindNotePersistence({ create: vi.fn(), update })
+    const before = useWorkstation.getState().notes
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const saved = await useWorkstation.getState().updateNote(before[0].id, { text: '失败编辑' })
+
+    expect(saved).toBe(false)
+    expect(useWorkstation.getState().notes).toEqual(before)
+    expect(useWorkstation.getState().persistenceError).toBeTruthy()
+    spy.mockRestore()
+  })
+
+  it('学习卡创建失败移除临时行，pending 评分无效', async () => {
+    const create = vi.fn().mockRejectedValue(new Error('locked'))
+    bindLearningPersistence({ create, update: vi.fn(), review: vi.fn() })
+    useWorkstation.getState().addLearningItem({ title: '临时卡', subject: '测试' })
+    const id = useWorkstation.getState().learningItems[0].id
+    useWorkstation.getState().reviewLearningItem(id, 4)
+    await vi.waitFor(() =>
+      expect(useWorkstation.getState().learningItems.some((item) => item.id === id)).toBe(false)
+    )
+    expect(useWorkstation.getState().pendingCreateIds.size).toBe(0)
+  })
+
+  it('学习评分失败不推进队列', async () => {
+    const review = vi.fn().mockRejectedValue(new Error('locked'))
+    bindLearningPersistence({ create: vi.fn(), update: vi.fn(), review })
+    const before = useWorkstation.getState().learningItems
+    const beforeSession = useWorkstation.getState().learningReviewSession
+    useWorkstation.getState().reviewLearningItem(before[0].id, 4)
+    await vi.waitFor(() => expect(useWorkstation.getState().learningItems).toEqual(before))
+    expect(useWorkstation.getState().learningReviewSession).toEqual(beforeSession)
+  })
+
+  it('学习评分在途时忽略重复提交', async () => {
+    const item = useWorkstation.getState().learningItems[0]
+    let resolveReview!: (value: typeof item) => void
+    const review = vi.fn(
+      () =>
+        new Promise<typeof item>((resolve) => {
+          resolveReview = resolve
+        })
+    )
+    bindLearningPersistence({ create: vi.fn(), update: vi.fn(), review })
+    useWorkstation.getState().reviewLearningItem(item.id, 4)
+    useWorkstation.getState().reviewLearningItem(item.id, 4)
+    expect(review).toHaveBeenCalledOnce()
+    expect(useWorkstation.getState().pendingReviewIds.has(item.id)).toBe(true)
+    resolveReview(item)
+    await vi.waitFor(() => expect(useWorkstation.getState().pendingReviewIds.size).toBe(0))
   })
 })
 
@@ -1223,7 +1432,7 @@ describe('删除与撤销', () => {
     expect(restore.mock.calls).toEqual([[second.id], [first.id]])
   })
 
-  it('撤销后原位放回并调用持久化 restore', () => {
+  it('撤销后原位放回并调用持久化 restore', async () => {
     const restore = vi.fn().mockResolvedValue(undefined)
     bindTaskPersistence({
       setDone: vi.fn().mockResolvedValue(undefined),
@@ -1240,10 +1449,35 @@ describe('删除与撤销', () => {
     useWorkstation.getState().removeTask(target)
     useWorkstation.getState().undoRemoveTask()
 
-    const after = useWorkstation.getState()
-    expect(after.tasks.map((task) => task.id)).toEqual(before)
-    expect(after.lastRemovedTask).toBeNull()
+    expect(useWorkstation.getState().tasks.map((task) => task.id)).toEqual(before)
+    await vi.waitFor(() => expect(useWorkstation.getState().lastRemovedTask).toBeNull())
     expect(restore).toHaveBeenCalledWith(target)
+  })
+
+  it('撤销恢复失败时保留任务与撤销入口供显式重试', async () => {
+    const restore = vi.fn().mockRejectedValue(new Error('locked'))
+    bindTaskPersistence({
+      setDone: vi.fn(),
+      applySchedule: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn().mockResolvedValue(undefined),
+      restore,
+      renameList: vi.fn()
+    })
+    const target = useWorkstation.getState().tasks[1]
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    useWorkstation.getState().removeTask(target.id)
+    useWorkstation.getState().undoRemoveTask()
+
+    expect(useWorkstation.getState().tasks.some((task) => task.id === target.id)).toBe(true)
+    await vi.waitFor(() => expect(useWorkstation.getState().persistenceError).toBeTruthy())
+    expect(useWorkstation.getState().tasks.some((task) => task.id === target.id)).toBe(false)
+    expect(useWorkstation.getState().lastRemovedTask?.task.id).toBe(target.id)
+
+    useWorkstation.getState().undoRemoveTask()
+    expect(restore).toHaveBeenCalledTimes(2)
+    spy.mockRestore()
   })
 
   it('没有可撤销任务时撤销是空操作', () => {

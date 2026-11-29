@@ -167,6 +167,33 @@ describe('hydrateTasks', () => {
     expect(useWorkstation.getState().tasks).toEqual(stored)
   })
 
+  it('创建待落库时刷新不丢临时任务，保存后替换为数据库记录', async () => {
+    let resolveCreate!: (task: TaskRecord) => void
+    const d = deps({
+      create: vi.fn(
+        () =>
+          new Promise<TaskRecord>((resolve) => {
+            resolveCreate = resolve
+          })
+      )
+    })
+    await hydrateTasks(d)
+    useWorkstation.getState().addTask({ title: '创建中' })
+    const localId = useWorkstation.getState().lastAddedTaskId
+    const stored = [{ id: 'existing', title: '库内任务', time: '—', done: false }]
+
+    await refreshTasks({ list: vi.fn().mockResolvedValue(stored) })
+    expect(useWorkstation.getState().tasks.map((task) => task.id)).toEqual([localId, 'existing'])
+
+    const saved = { id: 'saved-create', title: '创建中', time: '—', done: false }
+    resolveCreate(saved)
+    await vi.waitFor(() => expect(useWorkstation.getState().pendingCreateIds.size).toBe(0))
+    expect(useWorkstation.getState().tasks.map((task) => task.id)).toEqual([
+      'saved-create',
+      'existing'
+    ])
+  })
+
   it('刷新失败时保留当前任务', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     await hydrateTasks(deps())

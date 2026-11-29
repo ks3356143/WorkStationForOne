@@ -25,6 +25,8 @@ export interface RestoreState {
   at: number
   error: string
   safety: string
+  /** 文件存在但内容无效；与普通 failed 不同，必须阻止开库并保留现场。 */
+  invalid?: boolean
   /** 启动替换时的回滚目录基名；不暴露给渲染层 */
   pre: string
 }
@@ -74,18 +76,28 @@ export function readRestoreState(dataDir: string): RestoreState {
       status !== 'applied' &&
       status !== 'failed'
     ) {
-      return { ...EMPTY, status: 'failed', error: '恢复状态文件内容无效' }
+      return { ...EMPTY, status: 'failed', invalid: true, error: '恢复状态文件内容无效' }
+    }
+    const backup = asString(raw.backup)
+    const at = typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : 0
+    const pre = asString(raw.pre)
+    if (
+      at <= 0 ||
+      ((status === 'pending' || status === 'applying') && !isBackupFileName(backup)) ||
+      (status === 'applying' && !pre)
+    ) {
+      return { ...EMPTY, status: 'failed', invalid: true, error: '恢复状态文件内容无效' }
     }
     return {
       status,
-      backup: asString(raw.backup),
-      at: typeof raw.at === 'number' && Number.isFinite(raw.at) ? raw.at : 0,
+      backup,
+      at,
       error: asString(raw.error),
       safety: asString(raw.safety),
-      pre: asString(raw.pre)
+      pre
     }
   } catch {
-    return { ...EMPTY, status: 'failed', error: '恢复状态文件无法解析' }
+    return { ...EMPTY, status: 'failed', invalid: true, error: '恢复状态文件无法解析' }
   }
 }
 
@@ -229,28 +241,47 @@ function cleanupOrphanPre(dbFile: string): void {
 function failRestore(
   input: ApplyRestoreInput,
   state: RestoreState,
-  error: string
+  error: string,
+  preserveApplying = false
 ): ApplyRestoreResult {
-  writeRestoreState(input.dataDir, { ...state, status: 'failed', error, pre: '' })
-  return { applied: false, error }
+  writeRestoreState(input.dataDir, {
+    ...state,
+    status: preserveApplying ? 'applying' : 'failed',
+    error,
+    pre: preserveApplying ? state.pre : ''
+  })
+  return { applied: false, ...(preserveApplying ? { blocked: true } : {}), error }
+}
+
+export function assertRestoreSafeToOpen(state: RestoreState): void {
+  if (state.status !== 'applying' && !state.invalid) return
+  throw new Error(
+    state.invalid
+      ? `恢复状态文件无效，已阻止开库以避免数据损坏。请保留 restore.json 与 pre-restore 文件并人工处理。`
+      : `上次恢复中断且回滚未完成，已阻止开库以避免数据损坏。数据目录：${state.pre || '未知'}。请保留 restore.json 与 pre-restore 文件并人工处理。`
+  )
 }
 
 function rollbackInterrupted(input: ApplyRestoreInput, state: RestoreState): ApplyRestoreResult {
   const pre = state.pre
-  const hasPre =
-    Boolean(pre) && ['', '-wal', '-shm'].some((suffix) => existsSync(`${pre}${suffix}`))
+  const hasPre = Boolean(pre) && existsSync(pre)
   if (!hasPre) {
-    return failRestore(input, state, '上次恢复被中断，但找不到回滚文件；当前数据库保持不变')
+    return failRestore(
+      input,
+      state,
+      '上次恢复被中断，但找不到回滚文件；已阻止开库以避免数据损坏',
+      true
+    )
   }
   try {
     removeDbFiles(input.dbFile)
     for (const suffix of ['', '-wal', '-shm']) {
       const from = `${pre}${suffix}`
-      if (existsSync(from)) renameSync(from, `${input.dbFile}${suffix}`)
+      if (existsSync(from)) (input.renameFile ?? renameSync)(from, `${input.dbFile}${suffix}`)
     }
     return failRestore(input, state, '上次恢复在启动前被中断，已回滚到恢复前的数据库')
   } catch (error) {
-    return failRestore(input, state, `上次恢复中断，回滚失败：${messageOf(error)}`)
+    return failRestore(input, state, `上次恢复中断，回滚失败：${messageOf(error)}`, true)
   }
 }
 
@@ -258,10 +289,12 @@ export interface ApplyRestoreInput {
   dbFile: string
   dataDir: string
   backupDir: string
+  renameFile?: (from: string, to: string) => void
 }
 
 export interface ApplyRestoreResult {
   applied: boolean
+  blocked?: boolean
   error?: string
   backup?: string
 }
@@ -272,6 +305,7 @@ export interface ApplyRestoreResult {
  */
 export function applyPendingRestore(input: ApplyRestoreInput): ApplyRestoreResult {
   const state = readRestoreState(input.dataDir)
+  if (state.invalid) return { applied: false, blocked: true, error: state.error }
   if (state.status === 'applying') return rollbackInterrupted(input, state)
   if (state.status === 'applied') {
     cleanupOrphanPre(input.dbFile)
@@ -293,6 +327,7 @@ export function applyPendingRestore(input: ApplyRestoreInput): ApplyRestoreResul
   }
 
   const pre = `${input.dbFile}.pre-restore-${Date.now()}`
+  const renameFile = input.renameFile ?? renameSync
   writeRestoreState(input.dataDir, { ...state, status: 'applying', pre })
   const moved: { from: string; to: string }[] = []
   try {
@@ -300,7 +335,7 @@ export function applyPendingRestore(input: ApplyRestoreInput): ApplyRestoreResul
       const from = `${input.dbFile}${suffix}`
       if (!existsSync(from)) continue
       const to = `${pre}${suffix}`
-      renameSync(from, to)
+      renameFile(from, to)
       moved.push({ from, to })
     }
     copyFileSync(backupFile, input.dbFile)
@@ -322,14 +357,19 @@ export function applyPendingRestore(input: ApplyRestoreInput): ApplyRestoreResul
     return { applied: true, backup: state.backup }
   } catch (error) {
     const message = messageOf(error)
-    removeDbFiles(input.dbFile)
+    let rollbackFailed = false
+    try {
+      removeDbFiles(input.dbFile)
+    } catch {
+      rollbackFailed = true
+    }
     for (const item of moved) {
       try {
-        renameSync(item.to, item.from)
+        renameFile(item.to, item.from)
       } catch {
-        // 单个文件换不回去也继续尝试其余文件
+        rollbackFailed = true
       }
     }
-    return failRestore(input, state, message)
+    return failRestore(input, state, message, rollbackFailed)
   }
 }

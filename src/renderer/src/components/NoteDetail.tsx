@@ -4,7 +4,9 @@ import { noteLinkName } from '../../../shared/note-links'
 import type { NoteLinks, NotePatch, NoteRecord } from '../../../shared/ipc'
 import { applyLink, linkTrigger } from '../lib/note-link-input'
 import { noteToAgentPrompt, type NoteHandoffMode } from '../lib/agent-handoff'
-import { DURATION, EASE_OUT } from '../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
+import { nextTabbable } from '../lib/focus-trap'
+import { hasReplacementNoteDetail } from '../lib/note-detail-focus'
 import { AgentMarkdown, type NoteLinkContext } from './agent/AgentMarkdown'
 import { AnimatedTabs } from './motion/AnimatedTabs'
 
@@ -18,7 +20,7 @@ export interface NoteDetailValue {
 
 interface NoteDetailProps {
   note: NoteDetailValue
-  onSave: (patch: NotePatch) => void
+  onSave: (patch: NotePatch) => Promise<boolean> | undefined
   onDelete: () => void
   onClose: () => void
   onMakeCard: (text: string) => void
@@ -57,6 +59,7 @@ export function NoteDetail({
   transitionName,
   titleRef
 }: NoteDetailProps) {
+  const reduceMotion = motionDisabled()
   const [text, setText] = useState(note.text)
   const [tag, setTag] = useState(note.tag ?? '')
   const [confirming, setConfirming] = useState(false)
@@ -72,20 +75,43 @@ export function NoteDetail({
   const boxRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
+  const restoreNoteIdRef = useRef<string | null>(null)
   const suggestSeq = useRef(0)
   const suggestTimer = useRef<number | null>(null)
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在详情挂载时捕获入口，编辑正文不得覆盖 restore 目标
   useEffect(() => {
-    const root = boxRef.current
+    const detailElement = boxRef.current
     restoreRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
+    restoreNoteIdRef.current = restoreRef.current?.dataset.noteId ?? null
     textRef.current?.focus()
     textRef.current?.setSelectionRange(note.text.length, note.text.length)
     return () => {
-      const active = document.activeElement
-      if (!active || active === document.body || root?.contains(active)) restoreRef.current?.focus()
+      // 双链会在旧详情退场期间挂载替代详情；旧 cleanup 不能把焦点抢回列表。
+      if (hasReplacementNoteDetail(detailElement)) return
+      if (restoreRef.current?.isConnected) {
+        restoreRef.current.focus()
+        return
+      }
+      const noteId = restoreNoteIdRef.current
+      if (!noteId) return
+      let attempts = 0
+      const focusCurrentRow = () => {
+        if (hasReplacementNoteDetail(detailElement)) return
+        const target = document.querySelector<HTMLElement>(
+          `.w1-nvrowbtn[data-note-id="${CSS.escape(noteId)}"]`
+        )
+        if (target) {
+          target.focus()
+          return
+        }
+        attempts += 1
+        if (attempts < 8) window.setTimeout(focusCurrentRow, 50)
+      }
+      focusCurrentRow()
     }
-  }, [note.text])
+  }, [])
 
   const api = typeof window === 'undefined' ? undefined : window.ws?.notes
 
@@ -200,7 +226,7 @@ export function NoteDetail({
 
   const dirty = text.trim() !== note.text || (note.tag ?? '') !== tag.trim()
 
-  const save = () => {
+  const save = async () => {
     const trimmed = text.trim()
     if (!trimmed) return
     const patch: NotePatch = {}
@@ -210,7 +236,7 @@ export function NoteDetail({
       onClose()
       return
     }
-    onSave(patch)
+    await onSave(patch)
   }
 
   /** 交给 Agent 前先落库当前草稿（如果有改动），再切到 Agent 并预填提示词。 */
@@ -226,10 +252,10 @@ export function NoteDetail({
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={transitioning ? false : { opacity: 0 }}
+      initial={reduceMotion || transitioning ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.modalBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.modalBackdrop }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -241,15 +267,30 @@ export function NoteDetail({
         aria-modal="true"
         aria-label="笔记详情"
         tabIndex={-1}
-        initial={transitioning ? false : { opacity: 0, transform: 'translateY(12px)' }}
+        initial={
+          reduceMotion || transitioning ? false : { opacity: 0, transform: 'translateY(12px)' }
+        }
         animate={{ opacity: 1, transform: 'translateY(0px)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.modal, ease: EASE_OUT }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.modal, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return
           if (event.key === 'Escape') {
             event.stopPropagation()
             onClose()
+            return
+          }
+          if (event.key === 'Tab') {
+            const nodes = Array.from(
+              event.currentTarget.querySelectorAll<HTMLElement>(
+                'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+              )
+            ).filter((node) => !node.closest('[inert]'))
+            const target = nextTabbable(nodes, document.activeElement, event.shiftKey)
+            if (target) {
+              event.preventDefault()
+              target.focus()
+            }
           }
         }}
       >
@@ -344,10 +385,10 @@ export function NoteDetail({
               key="pending"
               className="w1-nlsuggestpending"
               role="status"
-              initial={{ opacity: 0, y: -3 }}
+              initial={reduceMotion ? false : { opacity: 0, y: -3 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: DURATION.fast }}
+              exit={reduceMotion ? undefined : { opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : DURATION.fast }}
             >
               正在查找链接笔记…
             </m.div>

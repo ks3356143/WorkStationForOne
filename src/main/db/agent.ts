@@ -86,9 +86,15 @@ export interface AgentRepositoryLimits {
 
 function toCheckpoint(row: CheckpointRow): AgentCheckpointRecord {
   let files: AgentCheckpointFile[] = []
+  let workspace: string | undefined
   try {
     const parsed: unknown = JSON.parse(row.files_json)
     if (Array.isArray(parsed)) files = parsed as AgentCheckpointFile[]
+    else if (parsed && typeof parsed === 'object' && 'files' in parsed) {
+      const envelope = parsed as { files?: unknown; workspace?: unknown }
+      if (Array.isArray(envelope.files)) files = envelope.files as AgentCheckpointFile[]
+      workspace = typeof envelope.workspace === 'string' ? envelope.workspace : undefined
+    }
   } catch {
     files = []
   }
@@ -97,6 +103,7 @@ function toCheckpoint(row: CheckpointRow): AgentCheckpointRecord {
     sessionId: row.session_id,
     runId: row.run_id,
     summary: row.summary,
+    ...(workspace ? { workspace } : {}),
     files,
     createdAt: row.created_at,
     ...(row.restored_at ? { restoredAt: row.restored_at } : {})
@@ -572,6 +579,7 @@ export class AgentRepository {
     sessionId: string
     runId: string
     summary: string
+    workspace?: string
     files: AgentCheckpointFile[]
     createdAt: number
   }): void {
@@ -586,7 +594,11 @@ export class AgentRepository {
         input.sessionId,
         input.runId,
         input.summary,
-        JSON.stringify(input.files),
+        JSON.stringify(
+          input.workspace
+            ? { version: 1, workspace: input.workspace, files: input.files }
+            : input.files
+        ),
         input.createdAt
       )
     // 检查点保存文件原内容：既限制条数，也限制每个会话的总字节数。

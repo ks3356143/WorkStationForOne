@@ -7,8 +7,8 @@ import {
   type McpPermissionDecision,
   type McpPermissionRequest
 } from '../../../../shared/ipc'
-import { DURATION, EASE_OUT } from '../../lib/motion'
-import { clearMcpApprovalDeadline, mcpApprovalExpiresAt } from '../../lib/mcp-approval-deadline'
+import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
+import { clearMcpApprovalDeadline, readMcpApprovalDeadline } from '../../lib/mcp-approval-deadline'
 import { DeadlineRing } from '../motion/DeadlineRing'
 
 interface McpApprovalCardProps {
@@ -24,8 +24,11 @@ const DOMAIN_LABELS: Record<McpDomain, string> = {
 }
 
 export function McpApprovalCard({ request, onResolve }: McpApprovalCardProps) {
+  const reduceMotion = motionDisabled()
   const [busy, setBusy] = useState(false)
-  const [expiresAt] = useState(() => mcpApprovalExpiresAt(request.requestId))
+  const [expiresAt] = useState(
+    () => readMcpApprovalDeadline(request.requestId) ?? Date.now() + MCP_PERMISSION_TIMEOUT_MS
+  )
 
   const resolve = (decision: McpPermissionDecision) => {
     if (busy) return
@@ -38,10 +41,14 @@ export function McpApprovalCard({ request, onResolve }: McpApprovalCardProps) {
     <m.section
       className="w1-perm w1-toolperm w1-mcpapprove"
       aria-label="MCP 数据写入审批"
-      initial={{ opacity: 0, transform: 'translateY(8px)' }}
+      initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(8px)' }}
       animate={{ opacity: 1, transform: 'translateY(0px)' }}
-      exit={{ opacity: 0, transform: 'translateY(8px)', transition: { duration: DURATION.fast } }}
-      transition={{ duration: DURATION.permissionIn, ease: EASE_OUT }}
+      exit={
+        reduceMotion
+          ? undefined
+          : { opacity: 0, transform: 'translateY(8px)', transition: { duration: DURATION.fast } }
+      }
+      transition={{ duration: reduceMotion ? 0 : DURATION.permissionIn, ease: EASE_OUT }}
     >
       <span className="w1-permglow" aria-hidden="true" />
       <BeamLayer />

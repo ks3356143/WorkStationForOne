@@ -1,10 +1,20 @@
 import { act, createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { m } from 'motion/react'
 import { create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { motionDisabled } from '../../lib/motion'
 import { MorphActionButton } from './MorphActionButton'
 
-beforeEach(() => vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true))
+vi.mock('../../lib/motion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/motion')>()),
+  motionDisabled: vi.fn()
+}))
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.mocked(motionDisabled).mockReturnValue(false)
+})
 afterEach(() => vi.unstubAllGlobals())
 
 const states = {
@@ -27,6 +37,20 @@ describe('MorphActionButton', () => {
     expect(html).toContain('aria-label="停止"')
     expect(html).toContain('data-tone="danger"')
     expect(html).toContain('data-morph-root="true"')
+  })
+
+  it('仅在启用动效时传递共享布局 id', () => {
+    const props = { state: 'send', states, onAction: vi.fn(), layoutId: 'composer-action' }
+    let renderer!: ReactTestRenderer
+    act(() => {
+      renderer = create(createElement(MorphActionButton, props))
+    })
+    expect(renderer.root.findByType(m.button).props.layoutId).toBe('composer-action')
+
+    vi.mocked(motionDisabled).mockReturnValue(true)
+    act(() => renderer.update(createElement(MorphActionButton, props)))
+    expect(renderer.root.findByType(m.button).props.layoutId).toBeUndefined()
+    act(() => renderer.unmount())
   })
 
   it('禁用态不触发动作', () => {

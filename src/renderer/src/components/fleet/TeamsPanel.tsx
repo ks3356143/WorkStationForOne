@@ -201,6 +201,7 @@ export function TeamsPanel({ notify, onOpened }: TeamsPanelProps) {
           <button
             type="button"
             key={team.teamId}
+            data-team-id={team.teamId}
             className={`w1-teamrow${team.teamId === selectedId ? ' on' : ''}`}
             style={{ '--i': index } as CSSProperties}
             onClick={() => setSelectedId(team.teamId)}

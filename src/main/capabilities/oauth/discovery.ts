@@ -4,15 +4,15 @@ import type {
   OAuthFetch,
   ProtectedResourceMetadata
 } from './types'
+import { assertSecureOAuthEndpoint } from './endpoint'
 
 const MCP_PROTOCOL_VERSION = '2025-06-18'
 const DISCOVERY_TIMEOUT = 10_000
 
 function isSecureEndpoint(value: string): boolean {
   try {
-    const url = new URL(value)
-    if (url.protocol === 'https:') return true
-    return url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
+    assertSecureOAuthEndpoint(value)
+    return true
   } catch {
     return false
   }
@@ -27,6 +27,7 @@ function stringArray(value: unknown): string[] {
 async function getJson(deps: { fetch: OAuthFetch }, url: string): Promise<Record<string, unknown>> {
   const response = await deps.fetch(url, {
     headers: { accept: 'application/json' },
+    redirect: 'error',
     signal: AbortSignal.timeout(DISCOVERY_TIMEOUT)
   })
   if (!response.ok) throw new Error(`读取 OAuth 元数据失败（${response.status}）：${url}`)
@@ -50,8 +51,10 @@ async function probeProtectedResource(
   deps: { fetch: OAuthFetch },
   resourceUrl: string
 ): Promise<ProtectedResourceMetadata> {
+  assertSecureOAuthEndpoint(resourceUrl)
   const response = await deps.fetch(resourceUrl, {
     method: 'POST',
+    redirect: 'error',
     headers: {
       accept: 'application/json, text/event-stream',
       'content-type': 'application/json',
@@ -76,7 +79,7 @@ async function probeProtectedResource(
     throw new Error(`MCP Server 返回 ${response.status}，无法开始 OAuth 登录`)
   }
   const url = resourceMetadataFromHeader(response.headers.get('www-authenticate'))
-  const metadataUrl = url || fallbackResourceMetadata(resourceUrl)
+  const metadataUrl = assertSecureOAuthEndpoint(url || fallbackResourceMetadata(resourceUrl))
   const metadata = await getJson(deps, metadataUrl)
   const servers = stringArray(metadata.authorization_servers).filter(isSecureEndpoint)
   if (servers.length === 0) throw new Error('OAuth 元数据里没有 https 授权服务器')
@@ -117,11 +120,21 @@ function toServerMetadata(
   issuer: string,
   raw: Record<string, unknown>
 ): AuthorizationServerMetadata {
-  const authorizationEndpoint =
+  const normalizedIssuer = assertSecureOAuthEndpoint(issuer)
+  const authorizationEndpoint = assertSecureOAuthEndpoint(
     typeof raw.authorization_endpoint === 'string' ? raw.authorization_endpoint : ''
-  const tokenEndpoint = typeof raw.token_endpoint === 'string' ? raw.token_endpoint : ''
-  if (!isSecureEndpoint(authorizationEndpoint) || !isSecureEndpoint(tokenEndpoint)) {
-    throw new Error('授权服务器元数据缺少 https 授权端点或 Token 端点')
+  )
+  const tokenEndpoint = assertSecureOAuthEndpoint(
+    typeof raw.token_endpoint === 'string' ? raw.token_endpoint : ''
+  )
+  const registrationEndpoint =
+    typeof raw.registration_endpoint === 'string' && raw.registration_endpoint
+      ? assertSecureOAuthEndpoint(raw.registration_endpoint)
+      : ''
+  if (typeof raw.issuer === 'string' && raw.issuer) {
+    if (assertSecureOAuthEndpoint(raw.issuer) !== normalizedIssuer) {
+      throw new Error('授权服务器元数据 issuer 与发现地址不一致')
+    }
   }
   const methods = stringArray(raw.code_challenge_methods_supported)
   if (!methods.includes('S256')) throw new Error('授权服务器不支持 PKCE（S256）')
@@ -129,8 +142,7 @@ function toServerMetadata(
     issuer: typeof raw.issuer === 'string' && raw.issuer ? raw.issuer : issuer,
     authorizationEndpoint,
     tokenEndpoint,
-    registrationEndpoint:
-      typeof raw.registration_endpoint === 'string' ? raw.registration_endpoint : '',
+    registrationEndpoint,
     scopesSupported: stringArray(raw.scopes_supported),
     codeChallengeMethods: methods,
     tokenEndpointAuthMethods: stringArray(raw.token_endpoint_auth_methods_supported)

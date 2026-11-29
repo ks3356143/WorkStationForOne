@@ -3,7 +3,7 @@ import { AnimatePresence, m } from 'motion/react'
 import type { TaskPatch } from '../../../../shared/ipc'
 import { TASK_DRAG_TYPE } from '../../lib/dnd'
 import type { Task } from '../../types'
-import { DURATION, EASE_OUT } from '../../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { repeatLabel } from '../../lib/repeat'
 import { taskRowTransitionName } from '../../lib/shared-element'
 import { subtaskProgress } from '../../lib/subtasks'
@@ -20,11 +20,14 @@ interface TaskItemProps {
   today: string
   lists: string[]
   expanded: boolean
+  pending?: boolean
   highlight?: boolean
   /** 仅共享元素转场目标临时使用；普通列表名称按组件实例隔离。 */
   sharedTransitionName?: string
+  detailTransitionName?: string
+  returningTransitionName?: string
   onToggle: () => void
-  onExpand: () => void
+  onExpand: (source: HTMLElement | null) => void
   onSave: (patch: TaskPatch) => void
   onDelete: () => void
   onCollapse: () => void
@@ -39,8 +42,11 @@ export function TaskItem({
   today,
   lists,
   expanded,
+  pending = false,
   highlight = false,
   sharedTransitionName,
+  detailTransitionName,
+  returningTransitionName,
   onToggle,
   onExpand,
   onSave,
@@ -51,6 +57,7 @@ export function TaskItem({
   onHandoff
 }: TaskItemProps) {
   const instanceId = useId()
+  const reduceMotion = motionDisabled()
   const due = taskDueLabel(task, today)
   const overdue = Boolean(task.dueDate && task.dueDate < today && !task.done)
   // 挂了很久又一直没有截止日期提醒的任务：给一个「N 天未动」的小标记
@@ -84,15 +91,21 @@ export function TaskItem({
         viewTransitionName: taskRowTransitionName(instanceId, task.id, sharedTransitionName)
       }}
       data-task-id={task.id}
+      data-pending={pending ? 'true' : undefined}
+      aria-busy={pending || undefined}
       data-dragging={dragging ? 'true' : undefined}
     >
       <div className="w1-todorowmain">
         <span
           className="w1-tododrag"
-          draggable
-          title="拖到清单或时间轴改期"
+          draggable={!pending}
+          title={pending ? '保存中' : '拖到清单或时间轴改期'}
           aria-hidden="true"
           onDragStart={(event) => {
+            if (pending) {
+              event.preventDefault()
+              return
+            }
             event.dataTransfer.setData(TASK_DRAG_TYPE, task.id)
             event.dataTransfer.effectAllowed = 'move'
             setDragging(true)
@@ -107,8 +120,8 @@ export function TaskItem({
           role="checkbox"
           aria-checked={task.done}
           aria-label={`${task.title} · ${task.done ? '标记未完成' : '完成'}`}
-          disabled={expanded}
-          title={expanded ? '先保存或收起编辑区' : undefined}
+          disabled={expanded || pending}
+          title={pending ? '保存中' : expanded ? '先保存或收起编辑区' : undefined}
           onClick={onToggle}
         >
           {task.done ? <CheckIcon width={9} height={9} /> : null}
@@ -120,9 +133,19 @@ export function TaskItem({
           id={`todo-row-${task.id}`}
           aria-expanded={expanded}
           aria-controls={expanded ? editorId : undefined}
-          onClick={onExpand}
+          disabled={pending}
+          onClick={(event) =>
+            onExpand(event.currentTarget.querySelector<HTMLElement>('.w1-todotitletext'))
+          }
         >
-          <span className="w1-todotitletext">{task.title}</span>
+          <span
+            className="w1-todotitletext"
+            style={
+              returningTransitionName ? { viewTransitionName: returningTransitionName } : undefined
+            }
+          >
+            {task.title}
+          </span>
           {task.list ? <span className="w1-todolisttag">#{task.list}</span> : null}
           {priority ? (
             <span className={`w1-todopri p${priority}`}>{PRIORITY_LABEL[priority]}</span>
@@ -157,14 +180,15 @@ export function TaskItem({
             key="editor"
             id={editorId}
             className="w1-todoeditorwrap"
-            initial={{ height: 0, opacity: 0 }}
+            initial={reduceMotion ? false : { height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: DURATION.reveal, ease: EASE_OUT }}
+            exit={reduceMotion ? undefined : { height: 0, opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : DURATION.reveal, ease: EASE_OUT }}
           >
             <div className="w1-todoeditorinner">
               <TaskEditor
                 task={task}
+                transitionName={detailTransitionName}
                 tasks={tasks}
                 lists={lists}
                 today={today}

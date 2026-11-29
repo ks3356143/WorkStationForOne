@@ -294,6 +294,16 @@ export class TaskRepository {
     return created
   }
 
+  /** 碰撞检查必须包含软删清单，否则恢复旧任务会与重命名后的清单合并。 */
+  listNames(): string[] {
+    const rows = this.sql(
+      `SELECT DISTINCT list FROM tasks
+       WHERE list IS NOT NULL AND TRIM(list) <> ''
+       ORDER BY list`
+    ).all() as unknown as { list: string }[]
+    return rows.map((row) => row.list)
+  }
+
   /** 一次 UPDATE 改完整组任务，不逐条走 update，避免半途失败留下两个清单。 */
   renameList(from: string, to: string): number {
     const at = Date.now()

@@ -23,6 +23,8 @@ export interface AgentPermissionRequest {
   inputPreview: string
   /** 文件写入类工具的改动预览；没有可读内容时省略 */
   diffs?: AgentFileDiff[]
+  /** 写入前快照使用的路径；即使无法生成 diff 也必须提供。 */
+  paths?: string[]
   /** 主进程判定该工具是否可「此工作区允许」；渲染层只用于决定按钮是否显示 */
   workspaceScope?: boolean
 }

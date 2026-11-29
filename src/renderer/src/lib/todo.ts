@@ -3,6 +3,8 @@ import type { Task, TaskScope } from '../types'
 import { toMinutes } from './date'
 import { topLevel } from './subtasks'
 
+export { LIST_NAME_MAX, listNameError } from '../../../shared/task-list'
+
 export interface TaskCounts {
   inbox: number
   today: number
@@ -144,20 +146,6 @@ export function staleDays(task: Task, today: string): number {
 export function isStale(task: Task, today: string, threshold = STALE_DAYS): boolean {
   if (task.done) return false
   return staleDays(task, today) >= threshold
-}
-
-export const LIST_NAME_MAX = 80
-
-/**
- * 清单重命名的校验。返回错误文案，null 表示可以提交。
- * 与已有清单同名会让两个清单静默合并，代价不明显但不可逆，所以直接拦下。
- */
-export function listNameError(raw: string, existing: string[], current: string): string | null {
-  const name = raw.trim()
-  if (!name) return '清单名不能为空'
-  if (name.length > LIST_NAME_MAX) return `清单名最多 ${LIST_NAME_MAX} 字`
-  if (name !== current && existing.includes(name)) return '已存在同名清单'
-  return null
 }
 
 export function taskDueLabel(task: Task, today: string): string | undefined {

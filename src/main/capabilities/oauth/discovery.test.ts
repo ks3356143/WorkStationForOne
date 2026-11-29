@@ -109,6 +109,39 @@ describe('OAuth 发现', () => {
     )
   })
 
+  it('所有发现请求都禁止跟随重定向', async () => {
+    const fetchImpl = routeFetch({
+      [RESOURCE]: () =>
+        json({}, 401, { 'www-authenticate': `Bearer resource_metadata="${PRM_URL}"` }),
+      [PRM_URL]: () => json(PRM),
+      [AS_URL]: () => json(AS)
+    })
+    await discoverOAuth({ resourceUrl: RESOURCE, fetch: fetchImpl })
+    for (const [, init] of vi.mocked(fetchImpl).mock.calls) {
+      expect(init?.redirect).toBe('error')
+    }
+  })
+
+  it('拒绝不安全或 issuer 不一致的元数据', async () => {
+    const unsafe = routeFetch({
+      [RESOURCE]: () =>
+        json({}, 401, { 'www-authenticate': `Bearer resource_metadata="${PRM_URL}"` }),
+      [PRM_URL]: () => json(PRM),
+      [AS_URL]: () => json({ ...AS, registration_endpoint: 'http://auth.example.com/register' })
+    })
+    await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: unsafe })).rejects.toThrow(/端点/)
+
+    const mismatch = routeFetch({
+      [RESOURCE]: () =>
+        json({}, 401, { 'www-authenticate': `Bearer resource_metadata="${PRM_URL}"` }),
+      [PRM_URL]: () => json(PRM),
+      [AS_URL]: () => json({ ...AS, issuer: 'https://evil.example.com' })
+    })
+    await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: mismatch })).rejects.toThrow(
+      /issuer/
+    )
+  })
+
   it('解析带引号与单引号的 resource_metadata', () => {
     expect(resourceMetadataFromHeader('Bearer resource_metadata="https://a/b"')).toBe('https://a/b')
     expect(resourceMetadataFromHeader("Bearer resource_metadata='https://a/c', scope=x")).toBe(

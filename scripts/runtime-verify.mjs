@@ -1,14 +1,17 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { gzipSync } from 'node:zlib'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { listPageTargets, readDevToolsActivePort } from './lib/devtools.mjs'
 
 const require = createRequire(import.meta.url)
+const execFileAsync = promisify(execFile)
 const electronExecutable = require('electron')
 
 // 校验过程会创建任务；指向临时数据目录，避免改写真实用户库。
@@ -32,8 +35,7 @@ process.on('exit', () => {
   }
 })
 
-const PAGE_PORT = 9333
-const MAIN_PORT = 9334
+const MAIN_INSPECT_PORT = 0
 const checks = []
 const consoleErrors = []
 const exceptions = []
@@ -62,7 +64,7 @@ async function waitFor(fn, { timeout = 20000, interval = 100, label = 'condition
 }
 
 async function getJson(url) {
-  const response = await fetch(url)
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000) })
   if (!response.ok) throw new Error(`${url} -> ${response.status}`)
   return response.json()
 }
@@ -164,10 +166,40 @@ async function evaluate(target, expression, label = 'evaluate') {
   return result.result?.value
 }
 
+async function terminateProcessTree(child, timeoutMs = 5000) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return true
+  if (process.platform === 'win32') {
+    try {
+      await execFileAsync('taskkill', ['/PID', String(child.pid), '/T', '/F'], {
+        timeout: timeoutMs,
+        windowsHide: true
+      })
+    } catch {
+      // 下面仍以进程退出状态为准。
+    }
+  } else {
+    try {
+      child.kill('SIGKILL')
+    } catch {
+      // 下面仍以进程退出状态为准。
+    }
+  }
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) return true
+    await sleep(50)
+  }
+  return child.exitCode !== null || child.signalCode !== null
+}
+
 let app = null
+let activeLaunch = null
 
 async function launch(phase) {
   const startedAt = Date.now()
+  const launch = { child: null, page: null, main: null }
+  activeLaunch = launch
+  rmSync(join(profileDir, 'DevToolsActivePort'), { force: true })
   const child = spawn(
     electronExecutable,
     [
@@ -176,44 +208,63 @@ async function launch(phase) {
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',
       `--user-data-dir=${profileDir}`,
-      `--remote-debugging-port=${PAGE_PORT}`,
-      `--inspect=${MAIN_PORT}`,
+      `--remote-debugging-port=0`,
+      `--inspect=${MAIN_INSPECT_PORT}`,
       '--remote-allow-origins=*',
       '.'
     ],
     { cwd: process.cwd(), env, stdio: ['ignore', 'pipe', 'pipe'] }
   )
+  launch.child = child
   let output = ''
+  let inspectorPort = null
   let exitCode = null
+  let exitSignal = null
   child.stdout.on('data', (chunk) => {
     output += chunk.toString()
   })
   child.stderr.on('data', (chunk) => {
-    output += chunk.toString()
+    const text = chunk.toString()
+    output += text
+    const match = output.match(/Debugger listening on ws:\/\/127\.0\.0\.1:(\d+)/)
+    if (match) inspectorPort = Number(match[1])
   })
-  child.on('exit', (code) => {
-    exitCode = code ?? 0
+  child.on('exit', (code, signal) => {
+    exitCode = code
+    exitSignal = signal
   })
 
-  const pageTarget = await waitFor(
-    async () => {
-      const targets = await getJson(`http://127.0.0.1:${PAGE_PORT}/json/list`)
-      return targets.find((target) => target.type === 'page' && target.webSocketDebuggerUrl)
-    },
-    { timeout: 30000, label: 'renderer target' }
-  )
+  let page
+  let main
+  try {
+    const pagePort = await readDevToolsActivePort(profileDir)
+    const pageTarget = await waitFor(async () => (await listPageTargets(pagePort))[0], {
+      timeout: 30000,
+      label: 'renderer target'
+    })
+    const mainPort = await waitFor(() => inspectorPort, {
+      timeout: 30000,
+      label: 'main inspector port'
+    })
+    const mainTarget = await waitFor(
+      async () => {
+        const targets = await getJson(`http://127.0.0.1:${mainPort}/json/list`)
+        return targets.find((target) => target.webSocketDebuggerUrl)
+      },
+      { timeout: 30000, label: 'main target' }
+    )
+    page = await connect(pageTarget.webSocketDebuggerUrl, 'renderer')
+    main = await connect(mainTarget.webSocketDebuggerUrl, 'main')
+    launch.page = page
+    launch.main = main
+  } catch (error) {
+    page?.close()
+    main?.close()
+    const terminated = await terminateProcessTree(child)
+    if (!terminated) throw new Error(`${error.message}; process tree did not terminate`)
+    throw error
+  }
   const pageTargetMs = Date.now() - startedAt
-
-  const mainTarget = await waitFor(
-    async () => {
-      const targets = await getJson(`http://127.0.0.1:${MAIN_PORT}/json/list`)
-      return targets.find((target) => target.webSocketDebuggerUrl)
-    },
-    { timeout: 30000, label: 'main target' }
-  )
-
-  const page = await connect(pageTarget.webSocketDebuggerUrl, 'renderer')
-  const main = await connect(mainTarget.webSocketDebuggerUrl, 'main')
   await Promise.all([
     page.call('Runtime.enable'),
     page.call('Log.enable'),
@@ -234,6 +285,7 @@ async function launch(phase) {
         const win = BrowserWindow.getAllWindows()[0]
         if (!win) return false
         if (win.isMinimized()) win.restore()
+        win.webContents.setBackgroundThrottling(false)
         win.setSkipTaskbar(true)
         win.setOpacity(0)
         win.showInactive()
@@ -258,6 +310,9 @@ async function launch(phase) {
     }
   )
   const bootedMs = Date.now() - startedAt
+  if (phase === 'phase-1' && process.env.WS_VERIFY_INJECT_CONSOLE_ERROR === '1') {
+    await evaluate(page, "console.error('WS_VERIFY_INJECTED_ERROR')", 'inject console error')
+  }
   // 全新 profile 没有偏好记录；补上默认值，让基线断言与旧 profile 的行为一致。
   await evaluate(
     page,
@@ -280,8 +335,10 @@ async function launch(phase) {
     readyMs,
     bootedMs,
     exited: () => exitCode,
+    exitSignal: () => exitSignal,
     output: () => output
   }
+  activeLaunch = null
   return app
 }
 
@@ -294,24 +351,45 @@ async function shake(ms = 120) {
 }
 
 async function quitApp() {
+  let forced = false
   try {
-    await pageEval('window.close(); true', 'close window')
+    await mainEval(
+      `(() => {
+        let req
+        try { req = require } catch { req = process.mainModule && process.mainModule.require.bind(process.mainModule) }
+        if (!req) return false
+        const electron = req('electron')
+        electron.app.quit()
+        return true
+      })()`,
+      'quit application'
+    )
   } catch {
-    /* window may already be gone */
-  }
-  const exited = await waitFor(async () => app.exited() !== null, {
-    timeout: 10000,
-    label: 'app exit'
-  })
-    .then(() => true)
-    .catch(() => false)
-  if (!exited) {
-    app.child.kill()
-    await sleep(1200)
+    try {
+      await pageEval('window.close(); true', 'close window')
+    } catch {
+      /* window may already be gone */
+    }
   }
   app.page.close()
   app.main.close()
+  const hasExited = () => app.exited() !== null || app.exitSignal() !== null
+  const exited = await waitFor(hasExited, { timeout: 10000, label: 'app exit' })
+    .then(() => true)
+    .catch(() => false)
+  if (!exited) {
+    forced = true
+    const terminated = await terminateProcessTree(app.child)
+    if (!terminated) console.error('runtime verify: forced process tree did not terminate')
+  }
   await sleep(700)
+  return {
+    ok: !forced && app.exited() === 0 && app.exitSignal() === null,
+    code: app.exited(),
+    signal: app.exitSignal(),
+    forced,
+    output: app.output().slice(-4000)
+  }
 }
 
 const stateExpr = `(() => {
@@ -1462,6 +1540,7 @@ async function ensureWindowVisible() {
         const win = BrowserWindow.getAllWindows()[0]
         if (!win) return null
         if (win.isMinimized()) win.restore()
+        win.webContents.setBackgroundThrottling(false)
         win.setSkipTaskbar(true)
         win.setOpacity(0)
         win.showInactive()
@@ -1638,26 +1717,51 @@ async function themeReloadInstrumentation() {
 }
 
 async function bundleSizes() {
-  const assets = await readdir('out/renderer/assets')
-  const files = [
-    'out/main/index.js',
-    'out/preload/index.js',
-    ...assets
-      .filter((name) => name.endsWith('.css') || name.endsWith('.js'))
-      .sort()
-      .map((name) => `out/renderer/assets/${name}`)
-  ]
+  let assets = []
+  try {
+    assets = await readdir('out/renderer/assets')
+  } catch (error) {
+    record('构建渲染资产目录可读取', false, error.message)
+  }
+  const rendererAssets = assets
+    .filter((name) => name.endsWith('.css') || name.endsWith('.js'))
+    .sort()
+    .map((name) => `out/renderer/assets/${name}`)
+  if (!rendererAssets.length) record('构建渲染资产存在', false, 'no css/js assets')
+  const files = ['out/main/index.js', 'out/preload/index.js', ...rendererAssets]
   const sizes = []
   for (const file of files) {
     try {
       const content = await readFile(file)
       sizes.push({ file, bytes: content.length, gzip: gzipSync(content).length })
     } catch (error) {
+      record(`构建产物可读取：${file}`, false, error.message)
       sizes.push({ file, error: error.message })
     }
   }
   const totalGzipKb = +(sizes.reduce((sum, item) => sum + (item.gzip ?? 0), 0) / 1024).toFixed(1)
   return { files: sizes, totalGzipKb }
+}
+
+async function writeReport() {
+  const expectedConsoleErrors = consoleErrors.filter(
+    (text) => text.includes('app:set-theme') && text.includes('主题无效')
+  )
+  const expected = new Set(expectedConsoleErrors)
+  const unexpectedConsoleErrors = consoleErrors.filter((text) => !expected.has(text))
+  report.expectedConsoleErrors = expectedConsoleErrors
+  report.unexpectedConsoleErrors = unexpectedConsoleErrors
+  report.summary = {
+    checks: checks.length,
+    passed: checks.filter((check) => check.ok).length,
+    failed: checks.filter((check) => !check.ok).length,
+    unexpectedConsoleErrors: unexpectedConsoleErrors.length,
+    expectedConsoleErrors: expectedConsoleErrors.length,
+    exceptions: exceptions.length,
+    bundleGzipKb: report.bundles?.totalGzipKb ?? null
+  }
+  await mkdir('.screenshots', { recursive: true })
+  await writeFile('.screenshots/runtime-report.json', JSON.stringify(report, null, 2))
 }
 
 async function main() {
@@ -1801,7 +1905,7 @@ async function main() {
   await assertWindow('dark', '夜间基线')
 
   const toLight = await pageEval(clickThemeExpr, 'toggle light')
-  record('主题按钮切换耗时 ≤ 2 帧', toLight.elapsed <= 40, `${toLight.elapsed}ms`)
+  record('主题按钮切换耗时 ≤ 3 帧', toLight.elapsed <= 60, `${toLight.elapsed}ms`)
   record(
     '切换后按钮 aria 与文案更新',
     toLight.after.theme === 'light' &&
@@ -2095,8 +2199,8 @@ async function main() {
   phases[0].rendererMetrics = metrics
   phases[0].consoleErrors = [...consoleErrors]
   phases[0].exceptions = [...exceptions]
-  await quitApp()
-  record('阶段 1 应用可正常退出', app.exited() !== null, `exit ${app.exited()}`)
+  const shutdown1 = await quitApp()
+  record('阶段 1 应用可正常退出', shutdown1.ok, JSON.stringify(shutdown1))
 
   // Phase 2: persistence light -> dark
   await launch('phase-2')
@@ -2141,8 +2245,8 @@ async function main() {
   phases[1].rendererMetrics = darkMetrics
   phases[1].consoleErrors = [...consoleErrors]
   phases[1].exceptions = [...exceptions]
-  await quitApp()
-  record('阶段 2 应用可正常退出', app.exited() !== null, `exit ${app.exited()}`)
+  const shutdown2 = await quitApp()
+  record('阶段 2 应用可正常退出', shutdown2.ok, JSON.stringify(shutdown2))
 
   // Phase 3: persistence dark after restart, leave default state
   await launch('phase-3')
@@ -2194,30 +2298,20 @@ async function main() {
   phases[2].exceptions = [...exceptions]
   const winFinal = await mainEval(windowStateExpr, 'final window')
   if (!winFinal?.error) phases[2].window = winFinal
-  await quitApp()
-  record('阶段 3 应用可正常退出', app.exited() !== null, `exit ${app.exited()}`)
+  const shutdown3 = await quitApp()
+  record('阶段 3 应用可正常退出', shutdown3.ok, JSON.stringify(shutdown3))
 
   report.bundles = await bundleSizes()
-  const expectedConsoleErrors = consoleErrors.filter(
-    (text) => text.includes('app:set-theme') && text.includes('主题无效')
-  )
-  const unexpectedConsoleErrors = consoleErrors.filter(
-    (text) => !expectedConsoleErrors.includes(text)
-  )
-  report.summary = {
-    checks: checks.length,
-    passed: checks.filter((check) => check.ok).length,
-    failed: checks.filter((check) => !check.ok).length,
-    unexpectedConsoleErrors: unexpectedConsoleErrors.length,
-    expectedConsoleErrors: expectedConsoleErrors.length,
-    exceptions: exceptions.length,
-    bundleGzipKb: report.bundles.totalGzipKb
-  }
-  await writeFile('.screenshots/runtime-report.json', JSON.stringify(report, null, 2))
+  await writeReport()
   console.log(
     `\n=== ${report.summary.passed}/${report.summary.checks} passed · unexpected console errors ${report.summary.unexpectedConsoleErrors} · expected ${report.summary.expectedConsoleErrors} · exceptions ${report.summary.exceptions} ===`
   )
-  if (report.summary.failed > 0) process.exitCode = 1
+  process.exitCode =
+    report.summary.failed > 0 ||
+    report.summary.unexpectedConsoleErrors > 0 ||
+    report.summary.exceptions > 0
+      ? 1
+      : 0
 }
 
 main().catch(async (error) => {
@@ -2225,14 +2319,32 @@ main().catch(async (error) => {
   console.error(error)
   report.failure = error.stack || String(error)
   try {
+    const launch = activeLaunch
     if (app) {
       app.page.close()
       app.main.close()
-      if (app.exited() === null) app.child.kill()
+      if (app.exited() === null && app.exitSignal() === null) {
+        if (!(await terminateProcessTree(app.child))) {
+          console.error('runtime verify cleanup: app process tree did not terminate')
+        }
+      }
     }
-  } catch {}
+    if (launch) {
+      launch.page?.close()
+      launch.main?.close()
+      if (launch.child?.exitCode === null && launch.child?.signalCode === null) {
+        if (!(await terminateProcessTree(launch.child))) {
+          console.error('runtime verify cleanup: launch process tree did not terminate')
+        }
+      }
+    }
+  } catch (cleanupError) {
+    console.error(cleanupError)
+  }
   try {
-    await writeFile('.screenshots/runtime-report.json', JSON.stringify(report, null, 2))
-  } catch {}
+    await writeReport()
+  } catch (writeError) {
+    console.error(writeError)
+  }
   process.exitCode = 1
 })

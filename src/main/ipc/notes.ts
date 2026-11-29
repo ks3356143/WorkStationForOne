@@ -1,25 +1,27 @@
 import { ipcMain } from 'electron'
-import { assertNotEmpty, assertRecord } from '../validate'
+import { assertNotEmpty, assertRecord, assertText } from '../validate'
 import type { NoteRepository } from '../db/notes'
 import type { NotePatch, NoteRecord } from '../../shared/ipc'
 import { IPC_CHANNELS } from '../../shared/ipc'
 
 const MAX_NOTE_TEXT = 4000
 const MAX_NOTE_TAG = 40
+const MAX_NOTES_BOOTSTRAP = 1000
 
 function assertNote(value: unknown): NoteRecord {
   const note = assertRecord(value, '笔记')
   if (typeof note.id !== 'string' || note.id.length === 0) throw new TypeError('笔记 id 无效')
   if (typeof note.text !== 'string' || note.text.length === 0) throw new TypeError('笔记正文无效')
+  const text = assertText(note.text, '笔记正文', MAX_NOTE_TEXT)
   if (typeof note.time !== 'string') throw new TypeError('笔记时间无效')
-  if (note.tag !== undefined && typeof note.tag !== 'string') throw new TypeError('笔记标签无效')
+  const tag = note.tag === undefined ? undefined : assertText(note.tag, '笔记标签', MAX_NOTE_TAG)
   if (note.pinned !== undefined && typeof note.pinned !== 'boolean')
     throw new TypeError('置顶状态无效')
   return {
     id: note.id,
-    text: note.text,
+    text,
     time: note.time,
-    tag: note.tag,
+    tag,
     pinned: note.pinned
   }
 }
@@ -97,7 +99,10 @@ export const noteValidators = {
 
 export function registerNoteHandlers(repository: NoteRepository): void {
   ipcMain.handle(IPC_CHANNELS.notesBootstrap, (_event, value: unknown) => {
-    repository.bootstrap((Array.isArray(value) ? value : []).map(assertNote))
+    if (!Array.isArray(value) || value.length > MAX_NOTES_BOOTSTRAP) {
+      throw new TypeError(`笔记引导数据必须是数组，且最多 ${MAX_NOTES_BOOTSTRAP} 条`)
+    }
+    repository.bootstrap(value.map(assertNote))
   })
 
   ipcMain.handle(
@@ -120,9 +125,10 @@ export function registerNoteHandlers(repository: NoteRepository): void {
   ipcMain.handle(IPC_CHANNELS.notesTags, () => repository.tags())
 
   ipcMain.handle(IPC_CHANNELS.notesCreate, (_event, text: unknown, tag: unknown) => {
-    if (typeof text !== 'string' || text.trim().length === 0) throw new TypeError('笔记正文无效')
-    if (tag !== undefined && typeof tag !== 'string') throw new TypeError('笔记标签无效')
-    return repository.create(text.trim(), tag)
+    const body = assertText(text, '笔记正文', MAX_NOTE_TEXT).trim()
+    if (!body) throw new TypeError('笔记正文无效')
+    const noteTag = tag === undefined ? undefined : assertText(tag, '笔记标签', MAX_NOTE_TAG).trim()
+    return repository.create(body, noteTag || undefined)
   })
 
   ipcMain.handle(IPC_CHANNELS.notesTogglePin, (_event, id: unknown) => {

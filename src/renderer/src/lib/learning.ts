@@ -66,6 +66,14 @@ export function dueQueue(
     .slice(0, REVIEW_QUEUE_LIMIT)
 }
 
+export function isReviewPending(
+  itemId: string,
+  pendingReviewIds: ReadonlySet<string>,
+  pendingCreateIds: ReadonlySet<string>
+): boolean {
+  return pendingReviewIds.has(itemId) || pendingCreateIds.has(itemId)
+}
+
 export function estimatedMinutes(dueCount: number): number {
   return Math.ceil(dueCount * MINUTES_PER_CARD)
 }

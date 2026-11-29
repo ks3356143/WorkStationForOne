@@ -3,7 +3,11 @@ import type { LearningItemRecord } from '../../../shared/ipc'
 import { addDaysKey, dateKey } from '../../../shared/date-key'
 import { createInitialData } from '../data/mock'
 import { useWorkstation } from '../store/useWorkstation'
-import { hydrateLearning, type HydrateLearningDeps } from './learning-persistence'
+import {
+  hydrateLearning,
+  refreshLearningFromDatabase,
+  type HydrateLearningDeps
+} from './learning-persistence'
 
 function deps(overrides: Partial<HydrateLearningDeps> = {}): HydrateLearningDeps {
   let stored: LearningItemRecord[] = []
@@ -89,6 +93,48 @@ describe('hydrateLearning', () => {
     expect(d.create).toHaveBeenCalledWith({ subject: '英语二', title: 'require' })
   })
 
+  it('创建待落库时刷新保留临时卡片，保存后替换记录', async () => {
+    let resolveCreate!: (item: LearningItemRecord) => void
+    const d = deps({
+      create: vi.fn(
+        () =>
+          new Promise<LearningItemRecord>((resolve) => {
+            resolveCreate = resolve
+          })
+      )
+    })
+    await hydrateLearning(d)
+    useWorkstation.getState().addLearningItem({ subject: '测试', title: '创建中' })
+    const localId = useWorkstation.getState().learningItems[0].id
+    const stored: LearningItemRecord[] = [
+      {
+        id: 'existing',
+        subject: '测试',
+        title: '库内卡片',
+        source: '',
+        notes: '',
+        repetitions: 0,
+        intervalDays: 0,
+        ease: 2.5,
+        nextReviewOn: dateKey(),
+        active: true
+      }
+    ]
+
+    await refreshLearningFromDatabase(deps({ list: vi.fn().mockResolvedValue(stored) }))
+    expect(useWorkstation.getState().learningItems.map((item) => item.id)).toEqual([
+      localId,
+      'existing'
+    ])
+
+    resolveCreate({ ...stored[0], id: 'saved-card', title: '创建中' })
+    await vi.waitFor(() => expect(useWorkstation.getState().pendingCreateIds.size).toBe(0))
+    expect(useWorkstation.getState().learningItems.map((item) => item.id)).toEqual([
+      'saved-card',
+      'existing'
+    ])
+  })
+
   it('hydrate 后更新写入数据库', async () => {
     const d = deps()
     await hydrateLearning(d)
@@ -137,9 +183,21 @@ describe('hydrateLearning', () => {
     expect(d.review).toHaveBeenCalledWith('l1', 3)
   })
 
-  it('评分写库失败仍从队列移除，避免卡死', async () => {
+  it('评分写库失败保留队列与进度，并允许显式重试', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const today = dateKey()
+    const reviewed = {
+      id: 'l1',
+      subject: '英语二',
+      title: 'analyze',
+      source: '',
+      notes: '',
+      repetitions: 1,
+      intervalDays: 1,
+      ease: 2.5,
+      nextReviewOn: addDaysKey(today, 1),
+      active: true
+    }
     const d = deps({
       list: vi.fn().mockResolvedValue([
         {
@@ -155,7 +213,7 @@ describe('hydrateLearning', () => {
           active: true
         }
       ]),
-      review: vi.fn().mockRejectedValue(new Error('disk full'))
+      review: vi.fn().mockRejectedValueOnce(new Error('disk full')).mockResolvedValueOnce(reviewed)
     })
     await hydrateLearning(d)
     useWorkstation.getState().startLearningReview()
@@ -163,8 +221,14 @@ describe('hydrateLearning', () => {
 
     useWorkstation.getState().reviewLearningItem('l1', 3)
 
-    await vi.waitFor(() => expect(useWorkstation.getState().learningReviewSession).toEqual([]))
+    await vi.waitFor(() => expect(useWorkstation.getState().pendingReviewIds.size).toBe(0))
+    expect(useWorkstation.getState().learningReviewSession).toEqual(['l1'])
+    expect(useWorkstation.getState().learningItems[0].nextReviewOn).toBe(today)
     expect(spy).toHaveBeenCalled()
+
+    useWorkstation.getState().reviewLearningItem('l1', 3)
+    await vi.waitFor(() => expect(useWorkstation.getState().learningReviewSession).toEqual([]))
+    expect(useWorkstation.getState().learningItems[0]).toEqual(reviewed)
     spy.mockRestore()
   })
 })

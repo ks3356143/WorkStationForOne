@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { LayoutGroup, m } from 'motion/react'
 import { dayCapacity, formatMinutes } from '../../lib/capacity'
 import { DURATION, EASE_OUT, directionContentVariants, motionDisabled } from '../../lib/motion'
 import type { Task } from '../../types'
 import { SpringLayout } from '../motion/SpringLayout'
 import { CapacityBar } from './CapacityBar'
+import { focusPlanningTask } from '../../lib/planning-focus'
+import { nextTabbable } from '../../lib/focus-trap'
 
 interface PlanningPanelProps {
   tasks: Task[]
@@ -25,6 +27,7 @@ export function PlanningPanel({
 }: PlanningPanelProps) {
   const boxRef = useRef<HTMLDivElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const [pendingFocusTaskId, setPendingFocusTaskId] = useState<string | null>(null)
   const capacity = dayCapacity(tasks, today, nowMinutes)
   const reduceMotion = motionDisabled()
   const backdropVariants = directionContentVariants(0)
@@ -32,10 +35,42 @@ export function PlanningPanel({
   const unplanned = tasks.filter((task) => !task.done && task.plannedFor !== today).slice(0, 40)
 
   useEffect(() => {
+    const backdrop = boxRef.current?.parentElement
+    if (!backdrop) return
+    const restored: { element: HTMLElement; inert: boolean }[] = []
+    let current: HTMLElement | null = backdrop
+    while (current && current !== document.body) {
+      const parent: HTMLElement | null = current.parentElement
+      if (!parent) break
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling === current || !(sibling instanceof HTMLElement)) continue
+        if (sibling.closest('[role="dialog"][aria-modal="true"]')) continue
+        restored.push({ element: sibling, inert: sibling.inert })
+        sibling.inert = true
+      }
+      current = parent
+    }
+    return () => {
+      for (const { element, inert } of restored) element.inert = inert
+    }
+  }, [])
+
+  useEffect(() => {
     const restore = document.activeElement instanceof HTMLElement ? document.activeElement : null
     closeRef.current?.focus()
     return () => restore?.focus()
   }, [])
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 跨列后 tasks 更新触发目标焦点恢复
+  useEffect(() => {
+    if (!pendingFocusTaskId) return
+    const frame = requestAnimationFrame(() => {
+      if (focusPlanningTask(boxRef.current, pendingFocusTaskId)) {
+        setPendingFocusTaskId(null)
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [pendingFocusTaskId, tasks])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -71,6 +106,19 @@ export function PlanningPanel({
         animate={{ opacity: 1, y: 0 }}
         exit={reduceMotion ? undefined : { opacity: 0, y: 8 }}
         transition={{ duration: DURATION.view, ease: EASE_OUT }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return
+          const nodes = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+            )
+          ).filter((node) => !node.closest('[inert]'))
+          const target = nextTabbable(nodes, document.activeElement, event.shiftKey)
+          if (target) {
+            event.preventDefault()
+            target.focus()
+          }
+        }}
       >
         <div className="w1-modalhead">
           <span className="w1-eyebrow">// 计划今天</span>
@@ -105,7 +153,15 @@ export function PlanningPanel({
                       data-task-id={task.id}
                       className="w1-planrowitem"
                     >
-                      <button type="button" className="w1-planrow" onClick={() => onPlan(task.id)}>
+                      <button
+                        type="button"
+                        className="w1-planrow"
+                        data-task-id={task.id}
+                        onClick={() => {
+                          setPendingFocusTaskId(task.id)
+                          onPlan(task.id)
+                        }}
+                      >
                         <span className="w1-planrowtitle">{task.title}</span>
                         <span className="w1-planmeta">
                           {task.estimateMinutes ? formatMinutes(task.estimateMinutes) : '未估时'}
@@ -136,7 +192,11 @@ export function PlanningPanel({
                       <button
                         type="button"
                         className="w1-planrow on"
-                        onClick={() => onUnplan(task.id)}
+                        data-task-id={task.id}
+                        onClick={() => {
+                          setPendingFocusTaskId(task.id)
+                          onUnplan(task.id)
+                        }}
                       >
                         <span className="w1-planrowtitle">{task.title}</span>
                         <span className="w1-planmeta">

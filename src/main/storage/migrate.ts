@@ -108,6 +108,35 @@ export function cleanupStale(targetRoot: string): void {
   }
 }
 
+export interface RenameRetryOptions {
+  rename?: (from: string, to: string) => void
+  sleep?: (ms: number) => void
+  attempts?: number
+  delayMs?: number
+}
+
+export function renameDirectoryWithRetry(
+  from: string,
+  to: string,
+  {
+    rename = renameSync,
+    sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+    attempts = 5,
+    delayMs = 50
+  }: RenameRetryOptions = {}
+): void {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      rename(from, to)
+      return
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (attempt >= attempts || (code !== 'EPERM' && code !== 'EBUSY')) throw error
+      sleep(delayMs)
+    }
+  }
+}
+
 /**
  * 复制 → 校验 → 落位 → 切指针 → 删旧根。
  * 任何一步失败都保留原根与位置文件，只返回原因。
@@ -167,7 +196,7 @@ export function migrateRoot(input: MigrateInput): MigrateResult {
   try {
     // 目标目录刚才可能是空的，改名会失败；先删掉空壳
     if (existsSync(input.targetRoot)) rmSync(input.targetRoot, { recursive: true, force: true })
-    renameSync(staging, input.targetRoot)
+    renameDirectoryWithRetry(staging, input.targetRoot)
   } catch (error) {
     rmSync(staging, { recursive: true, force: true })
     return fail(`落位失败：${error instanceof Error ? error.message : '未知错误'}`)

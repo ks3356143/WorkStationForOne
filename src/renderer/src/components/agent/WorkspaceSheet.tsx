@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { m } from 'motion/react'
 import type { WorkspaceEntry } from '../../../../shared/ipc'
 import { parseCsvRows } from '../../../../shared/csv'
-import { DURATION, EASE_OUT } from '../../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { FolderIcon } from '../Glyphs'
 import { friendlyMessage } from '../../lib/errors'
 
@@ -15,6 +15,7 @@ interface WorkspaceSheetProps {
 }
 
 export function WorkspaceSheet({ sessionId, workspace, artifacts, onClose }: WorkspaceSheetProps) {
+  const reduceMotion = motionDisabled()
   const api = typeof window === 'undefined' ? undefined : window.ws?.agent
   const boxRef = useRef<HTMLDivElement>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
@@ -81,10 +82,10 @@ export function WorkspaceSheet({ sessionId, workspace, artifacts, onClose }: Wor
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={{ opacity: 0 }}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.modalBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.modalBackdrop }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -96,10 +97,10 @@ export function WorkspaceSheet({ sessionId, workspace, artifacts, onClose }: Wor
         aria-modal="true"
         aria-label="Agent 工作区"
         tabIndex={-1}
-        initial={{ opacity: 0, transform: 'translateY(10px) scale(0.99)' }}
+        initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(10px) scale(0.99)' }}
         animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.modal, ease: EASE_OUT }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.modal, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()

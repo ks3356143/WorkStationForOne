@@ -1,11 +1,15 @@
-import { bindLearningPersistence, useWorkstation } from '../store/useWorkstation'
+import {
+  bindLearningPersistence,
+  replaceLearningItems,
+  useWorkstation
+} from '../store/useWorkstation'
 import type {
   LearningDraft,
   LearningItemRecord,
   LearningPatch,
   LearningRating
 } from '../../../shared/ipc'
-import type { LearningItem } from '../types'
+import { registerDomainRefresher } from '../store/domain-refresh'
 
 export interface HydrateLearningDeps {
   list: () => Promise<LearningItemRecord[]>
@@ -50,8 +54,22 @@ export async function hydrateLearning(
 }
 
 export function replaceLearning(items: LearningItemRecord[]): void {
-  useWorkstation.setState({ learningItems: items satisfies LearningItem[], learningReady: true })
+  replaceLearningItems(items)
 }
+
+export async function refreshLearningFromDatabase(
+  deps: HydrateLearningDeps | undefined = bridgeLearning(),
+  isCurrent?: () => boolean
+): Promise<void> {
+  if (!deps) return
+  const items = await deps.list()
+  if (isCurrent && !isCurrent()) return
+  replaceLearning(items)
+}
+
+registerDomainRefresher('learning', (isCurrent) =>
+  refreshLearningFromDatabase(undefined, isCurrent)
+)
 
 function bridgeLearning(): HydrateLearningDeps | undefined {
   return typeof window === 'undefined' ? undefined : window.ws?.learning

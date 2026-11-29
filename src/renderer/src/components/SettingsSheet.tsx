@@ -200,10 +200,10 @@ export function SettingsSheet({ onClose, notify }: SettingsSheetProps) {
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={{ opacity: 0 }}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.modalBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.modalBackdrop }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -216,10 +216,10 @@ export function SettingsSheet({ onClose, notify }: SettingsSheetProps) {
         aria-modal="true"
         aria-label="设置"
         tabIndex={-1}
-        initial={{ opacity: 0, transform: 'translateY(12px) scale(0.99)' }}
+        initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(12px) scale(0.99)' }}
         animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.modal, ease: EASE_OUT }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.modal, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()
@@ -274,7 +274,7 @@ export function SettingsSheet({ onClose, notify }: SettingsSheetProps) {
             initial={reduceMotion ? false : 'initial'}
             animate="animate"
             exit={reduceMotion ? undefined : 'exit'}
-            transition={{ duration: DURATION.ui, ease: EASE_OUT }}
+            transition={{ duration: reduceMotion ? 0 : DURATION.ui, ease: EASE_OUT }}
           >
             {settingsTab === 'basic' ? (
               <>

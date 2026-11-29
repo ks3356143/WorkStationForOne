@@ -211,6 +211,10 @@ export interface WorkstationData {
   agentDraftSessionId: string | null
   lastAddedTaskId: string | null
   lastRemovedTask: { task: Task; index: number } | null
+  /** 正在写入数据库的临时实体 ID；保存期间禁用破坏性操作。 */
+  pendingCreateIds: Set<string>
+  /** 正在写入数据库的复习评分；防止双击与数字键重复提交。 */
+  pendingReviewIds: Set<string>
   habits: Habit[]
   notes: Note[]
   noteTotal: number

@@ -12,6 +12,7 @@ import {
   type MotionDirection
 } from '../lib/motion'
 import { noteToCard } from '../lib/note-card'
+import { saveNoteDetail } from '../lib/note-detail-save'
 import {
   createSharedTransitionTracker,
   sharedElementName,
@@ -78,6 +79,8 @@ export function NotesView() {
   const [searchRefresh, setSearchRefresh] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [detail, setDetail] = useState<NoteDetailValue | null>(null)
+  const detailRef = useRef(detail)
+  detailRef.current = detail
   const [openingNoteId, setOpeningNoteId] = useState<string | null>(null)
   const [returningNoteId, setReturningNoteId] = useState<string | null>(null)
   const openingNoteTransitionRef = useRef<SharedTransitionTracker | null>(null)
@@ -301,12 +304,29 @@ export function NotesView() {
     setGraphOpen(next)
   }
 
+  const focusNoteRow = (noteId: string) => {
+    let attempts = 0
+    const focus = () => {
+      const row = document.querySelector<HTMLElement>(
+        `.w1-nvrowbtn[data-note-id="${CSS.escape(noteId)}"]`
+      )
+      if (row && !document.querySelector('.w1-notedetail')) {
+        row.focus()
+        return
+      }
+      attempts += 1
+      if (attempts < 20) window.setTimeout(focus, 50)
+    }
+    requestAnimationFrame(focus)
+  }
+
   const closeDetail = () => {
     if (!detail) return
     const source = detailTitleRef.current
     const target = noteTitleRefs.current.get(detail.id)
     if (!source?.isConnected || !target?.isConnected) {
       setDetail(null)
+      focusNoteRow(detail.id)
       return
     }
     const token = returningNoteTransition.start(detail.id)
@@ -319,7 +339,10 @@ export function NotesView() {
       }
     )
     const clearReturning = () => {
-      if (returningNoteTransition.clear(token)) setReturningNoteId(null)
+      if (returningNoteTransition.clear(token)) {
+        setReturningNoteId(null)
+        focusNoteRow(detail.id)
+      }
     }
     if (transition) void transition.finished.finally(clearReturning).catch(() => {})
     else clearReturning()
@@ -336,10 +359,12 @@ export function NotesView() {
   }
 
   const saveDetail = (patch: NotePatch) => {
-    if (!detail) return
-    updateNote(detail.id, patch)
-    closeDetail()
-    flash('已保存修改')
+    if (!detail) return Promise.resolve(false)
+    return saveNoteDetail(detail.id, patch, updateNote, () => {
+      if (detailRef.current?.id !== detail.id) return
+      closeDetail()
+      flash('已保存修改')
+    })
   }
 
   const deleteDetail = () => {

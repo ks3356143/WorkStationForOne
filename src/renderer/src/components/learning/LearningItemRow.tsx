@@ -13,6 +13,7 @@ interface LearningItemRowProps {
   today: string
   subjects: string[]
   expanded: boolean
+  pending?: boolean
   jump?: boolean
   onExpand: () => void
   onSave: (patch: LearningPatch) => void
@@ -25,6 +26,7 @@ export function LearningItemRow({
   today,
   subjects,
   expanded,
+  pending = false,
   jump = false,
   onExpand,
   onSave,
@@ -49,6 +51,7 @@ export function LearningItemRow({
   )
 
   const requestDelete = () => {
+    if (pending) return
     if (confirmingDelete) {
       if (deleteTimer.current) window.clearTimeout(deleteTimer.current)
       setConfirmingDelete(false)
@@ -75,6 +78,8 @@ export function LearningItemRow({
     <div
       id={`learn-item-${item.id}`}
       className={`w1-litem${item.active ? '' : ' off'}${expanded ? ' open' : ''}${jump ? ' jump' : ''}`}
+      data-pending={pending ? 'true' : undefined}
+      aria-busy={pending || undefined}
     >
       <div className="w1-litemrow">
         <span className={`w1-ldot${due ? ' due' : ''}`} aria-hidden="true" />
@@ -83,6 +88,7 @@ export function LearningItemRow({
           type="button"
           aria-expanded={expanded}
           aria-controls={expanded ? editorId : undefined}
+          disabled={pending}
           onClick={onExpand}
         >
           <span className="w1-ltitle">{item.title}</span>
@@ -208,7 +214,7 @@ export function LearningItemRow({
                 <button
                   className="w1-todosave"
                   type="submit"
-                  disabled={!title.trim() || !subject.trim()}
+                  disabled={pending || !title.trim() || !subject.trim()}
                 >
                   保存
                 </button>
@@ -218,6 +224,7 @@ export function LearningItemRow({
                 <button
                   className="w1-todocancel"
                   type="button"
+                  disabled={pending}
                   onClick={() => onSave({ active: !item.active })}
                 >
                   {item.active ? '停用卡片' : '重新启用'}
@@ -225,6 +232,7 @@ export function LearningItemRow({
                 <button
                   className={`w1-tododelete${confirmingDelete ? ' confirming' : ''}`}
                   type="button"
+                  disabled={pending}
                   onClick={requestDelete}
                   onBlur={() => {
                     if (deleteTimer.current) window.clearTimeout(deleteTimer.current)

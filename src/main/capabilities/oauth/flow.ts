@@ -2,6 +2,8 @@ import { discoverOAuth } from './discovery'
 import { CALLBACK_PATH, type CallbackServer } from './loopback'
 import { codeChallenge, createCodeVerifier, createState } from './pkce'
 import type { OAuthFetch } from './types'
+import { assertSecureOAuthEndpoint } from './endpoint'
+import { redactSensitiveText } from '../../../shared/redact'
 
 const REQUEST_TIMEOUT = 20_000
 
@@ -32,11 +34,13 @@ export interface LoginDeps {
 }
 
 export interface ExistingOAuth {
+  issuer: string
+  resource: string
   clientId: string
   clientSecret: string | null
+  authorizationEndpoint: string
   registrationEndpoint: string
   tokenEndpoint: string
-  resource: string
   scopes: string
   authMethod: string
 }
@@ -66,8 +70,10 @@ async function registerClient(
     throw new Error('该服务要求预先注册 OAuth 客户端，当前版本暂不支持')
   }
   const redirectUris = input.ports.map((port) => `http://127.0.0.1:${port}${CALLBACK_PATH}`)
-  const response = await input.deps.fetch(server.registrationEndpoint, {
+  const registrationEndpoint = assertSecureOAuthEndpoint(server.registrationEndpoint)
+  const response = await input.deps.fetch(registrationEndpoint, {
     method: 'POST',
+    redirect: 'error',
     headers: { 'content-type': 'application/json', accept: 'application/json' },
     body: JSON.stringify({
       client_name: 'WorkStationForOne',
@@ -129,8 +135,9 @@ async function tokenRequest(
   if (registration.authMethod === 'client_secret_post' && clientSecret) {
     body.set('client_secret', clientSecret)
   }
-  const response = await deps.fetch(registration.tokenEndpoint, {
+  const response = await deps.fetch(assertSecureOAuthEndpoint(registration.tokenEndpoint), {
     method: 'POST',
+    redirect: 'error',
     headers: {
       ...tokenHeaders(registration, clientSecret),
       'content-type': 'application/x-www-form-urlencoded'
@@ -146,7 +153,10 @@ async function tokenRequest(
 
 function tokenError(status: number, body: Record<string, unknown>): Error {
   const code = typeof body.error === 'string' ? body.error : ''
-  const description = typeof body.error_description === 'string' ? body.error_description : ''
+  const description =
+    typeof body.error_description === 'string'
+      ? redactSensitiveText(body.error_description, 300)
+      : ''
   if (code === 'invalid_grant') return new Error('登录已过期，请重新登录')
   if (code === 'invalid_client') return new Error('OAuth 客户端无效，需要重新登录')
   return new Error(
@@ -180,8 +190,14 @@ export async function loginOAuth(input: LoginInput): Promise<LoginOutput> {
     fetch: input.deps.fetch
   })
   const existing = input.existing
+  // 凭据只绑定到本次发现的完整身份；issuer、resource 或任一端点变化都重新注册。
   const registration =
-    existing?.clientId && existing.registrationEndpoint === discovery.server.registrationEndpoint
+    existing?.clientId &&
+    existing.issuer === discovery.server.issuer &&
+    existing.resource === discovery.resource.resource &&
+    existing.authorizationEndpoint === discovery.server.authorizationEndpoint &&
+    existing.tokenEndpoint === discovery.server.tokenEndpoint &&
+    existing.registrationEndpoint === discovery.server.registrationEndpoint
       ? {
           issuer: discovery.server.issuer,
           resource: discovery.resource.resource,

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import { DURATION, EASE_OUT } from '../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
 import { useWorkstation } from '../store/useWorkstation'
 
 export function QuickNoteModal() {
+  const reduceMotion = motionDisabled()
   const addNote = useWorkstation((state) => state.addNote)
   const closeQuickNote = useWorkstation((state) => state.closeQuickNote)
   const [text, setText] = useState('')
@@ -31,10 +32,10 @@ export function QuickNoteModal() {
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={{ opacity: 0 }}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.modalBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.modalBackdrop }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) closeQuickNote()
       }}
@@ -51,10 +52,10 @@ export function QuickNoteModal() {
           if (!target.closest('button, a, input, textarea, select, [tabindex]'))
             boxRef.current?.focus()
         }}
-        initial={{ opacity: 0, transform: 'translateY(12px)' }}
+        initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(12px)' }}
         animate={{ opacity: 1, transform: 'translateY(0px)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.modal, ease: EASE_OUT }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.modal, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (event.key !== 'Tab') return
           const root = boxRef.current

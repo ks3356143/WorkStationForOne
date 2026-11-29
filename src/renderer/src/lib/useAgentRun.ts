@@ -3,6 +3,8 @@ import type { AgentRunEvent } from '../../../shared/agent-stream'
 import type { AgentEventEnvelope } from '../../../shared/ipc'
 import { useWorkstation } from '../store/useWorkstation'
 import { demoReply } from './agent'
+import { cacheMcpApprovalDeadline } from './mcp-approval-deadline'
+import { MCP_PERMISSION_TIMEOUT_MS } from '../../../shared/ipc'
 
 /** 把主进程推来的事件写进对应会话的线程 */
 function apply(event: AgentRunEvent, sessionId: string): void {
@@ -66,6 +68,27 @@ export function useAgentRun(): void {
   const runSessions = useRef(new Map<string, string>())
   const finishedRuns = useRef(new Set<string>())
   const buffered = useRef<AgentEventEnvelope[]>([])
+  const mcpTimeouts = useRef(new Map<string, number>())
+  const mcpPermissions = useWorkstation((state) => state.mcpPermissions)
+
+  useEffect(
+    () => () => {
+      for (const timer of mcpTimeouts.current.values()) window.clearTimeout(timer)
+      mcpTimeouts.current.clear()
+    },
+    []
+  )
+
+  useEffect(() => {
+    const activeIds = new Set(
+      Object.values(mcpPermissions).map((permission) => permission.requestId)
+    )
+    for (const [requestId, timer] of mcpTimeouts.current) {
+      if (activeIds.has(requestId)) continue
+      window.clearTimeout(timer)
+      mcpTimeouts.current.delete(requestId)
+    }
+  }, [mcpPermissions])
 
   // 订阅主进程事件
   useEffect(() => {
@@ -100,13 +123,18 @@ export function useAgentRun(): void {
     const mcp = typeof window === 'undefined' ? undefined : window.ws?.mcp
     if (!mcp?.onPermission) return
     return mcp.onPermission((request) => {
+      cacheMcpApprovalDeadline(request.requestId)
       useWorkstation.getState().setMcpPermission(request)
-      window.setTimeout(() => {
+      const previous = mcpTimeouts.current.get(request.requestId)
+      if (previous !== undefined) window.clearTimeout(previous)
+      const timer = window.setTimeout(() => {
+        mcpTimeouts.current.delete(request.requestId)
         const current = useWorkstation.getState().mcpPermissions[request.sessionId]
         if (current?.requestId === request.requestId) {
           useWorkstation.getState().clearMcpPermission(request.sessionId)
         }
-      }, 61_000)
+      }, MCP_PERMISSION_TIMEOUT_MS + 1000)
+      mcpTimeouts.current.set(request.requestId, timer)
     })
   }, [])
 

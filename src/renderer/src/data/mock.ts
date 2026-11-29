@@ -33,6 +33,8 @@ export function createInitialData(): WorkstationData {
     agentDraftSessionId: null,
     lastAddedTaskId: null,
     lastRemovedTask: null,
+    pendingCreateIds: new Set<string>(),
+    pendingReviewIds: new Set<string>(),
     habits: createSeedHabits(),
     notes,
     noteTotal: notes.length,

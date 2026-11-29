@@ -78,6 +78,9 @@ export function initDatabase(): DatabaseContext {
   const restore = applyPendingRestore({ dbFile, dataDir, backupDir })
   if (restore.applied) console.info(`[restore] 已从 ${restore.backup} 恢复`)
   else if (restore.error) console.error('[restore]', restore.error)
+  if (restore.blocked) {
+    throw new Error(restore.error ?? '恢复状态不安全，已阻止开库')
+  }
   const db = openDatabase(dbFile)
   migrate(db)
   const audit = new AuditLog(db)

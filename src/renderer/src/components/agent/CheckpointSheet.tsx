@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { m } from 'motion/react'
 import type { AgentCheckpointView } from '../../../../shared/ipc'
-import { DURATION, EASE_OUT } from '../../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { friendlyMessage } from '../../lib/errors'
 
 interface CheckpointSheetProps {
@@ -19,6 +19,7 @@ function timeLabel(at: number): string {
 }
 
 export function CheckpointSheet({ sessionId, running, onClose, notify }: CheckpointSheetProps) {
+  const reduceMotion = motionDisabled()
   const api = typeof window === 'undefined' ? undefined : window.ws?.agent
   const boxRef = useRef<HTMLDivElement>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
@@ -90,10 +91,10 @@ export function CheckpointSheet({ sessionId, running, onClose, notify }: Checkpo
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={{ opacity: 0 }}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.modalBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.modalBackdrop }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -105,10 +106,10 @@ export function CheckpointSheet({ sessionId, running, onClose, notify }: Checkpo
         aria-modal="true"
         aria-label="会话检查点"
         tabIndex={-1}
-        initial={{ opacity: 0, transform: 'translateY(10px) scale(0.99)' }}
+        initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(10px) scale(0.99)' }}
         animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.modal, ease: EASE_OUT }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.modal, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault()
@@ -135,41 +136,51 @@ export function CheckpointSheet({ sessionId, running, onClose, notify }: Checkpo
           {!error && items.length === 0 ? (
             <p className="w1-capnote">这个会话还没有检查点。Agent 写入文件后会自动出现。</p>
           ) : null}
-          {items.map((checkpoint) => (
-            <div
-              className={`w1-cprow${checkpoint.restoredAt ? ' restored' : ''}`}
-              key={checkpoint.id}
-            >
-              <div className="w1-cpmain">
-                <b>{checkpoint.summary}</b>
-                <span>
-                  {timeLabel(checkpoint.createdAt)} · {checkpoint.files.length} 个文件
-                  {checkpoint.restoredAt ? ' · 已回退' : ''}
-                </span>
-                <div className="w1-cpfiles">
-                  {checkpoint.files.slice(0, 4).map((file) => (
-                    <i key={file.path}>{file.path}</i>
-                  ))}
-                  {checkpoint.files.length > 4 ? <i>+{checkpoint.files.length - 4}</i> : null}
-                </div>
-              </div>
-              <button
-                className={`w1-cprollback${armed === checkpoint.id ? ' armed' : ''}`}
-                type="button"
-                disabled={running || busy !== null}
-                title={running ? '会话运行中，先停止再回退' : '恢复这些文件到写入前'}
-                onClick={() => rollback(checkpoint)}
+          {items.map((checkpoint, index) => {
+            const canRollback =
+              index === 0 && Boolean(checkpoint.workspace) && !checkpoint.restoredAt
+            return (
+              <div
+                className={`w1-cprow${checkpoint.restoredAt ? ' restored' : ''}`}
+                key={checkpoint.id}
               >
-                {busy === checkpoint.id
-                  ? '回退中…'
-                  : armed === checkpoint.id
-                    ? '确认回退'
-                    : checkpoint.restoredAt
-                      ? '再次回退'
-                      : '回退'}
-              </button>
-            </div>
-          ))}
+                <div className="w1-cpmain">
+                  <b>{checkpoint.summary}</b>
+                  <span>
+                    {timeLabel(checkpoint.createdAt)} · {checkpoint.files.length} 个文件
+                    {checkpoint.restoredAt ? ' · 已回退' : ''}
+                  </span>
+                  <div className="w1-cpfiles">
+                    {checkpoint.files.slice(0, 4).map((file) => (
+                      <i key={file.path}>{file.path}</i>
+                    ))}
+                    {checkpoint.files.length > 4 ? <i>+{checkpoint.files.length - 4}</i> : null}
+                  </div>
+                </div>
+                <button
+                  className={`w1-cprollback${armed === checkpoint.id ? ' armed' : ''}`}
+                  type="button"
+                  disabled={running || busy !== null || !canRollback}
+                  title={
+                    running
+                      ? '会话运行中，先停止再回退'
+                      : canRollback
+                        ? '恢复这些文件到写入前'
+                        : '仅最新检查点可回退'
+                  }
+                  onClick={() => rollback(checkpoint)}
+                >
+                  {busy === checkpoint.id
+                    ? '回退中…'
+                    : armed === checkpoint.id
+                      ? '确认回退'
+                      : canRollback
+                        ? '回退'
+                        : '仅查看'}
+                </button>
+              </div>
+            )
+          })}
         </div>
 
         <footer className="w1-wsfoot">

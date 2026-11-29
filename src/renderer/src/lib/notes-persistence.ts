@@ -1,6 +1,7 @@
 import { bindNotePersistence, replaceNotes, useWorkstation } from '../store/useWorkstation'
 import type { NotePatch, NoteRecord } from '../../../shared/ipc'
 import type { Note } from '../types'
+import { registerDomainRefresher } from '../store/domain-refresh'
 
 export interface HydrateNoteDeps {
   bootstrap: (notes: NoteRecord[]) => Promise<void>
@@ -48,6 +49,18 @@ export async function hydrateNotes(
     useWorkstation.setState({ notesReady: true })
   }
 }
+
+export async function refreshNotesFromDatabase(
+  deps: HydrateNoteDeps | undefined = bridgeNotes(),
+  isCurrent?: () => boolean
+): Promise<void> {
+  if (!deps) return
+  const first = await deps.page(0, 3)
+  if (isCurrent && !isCurrent()) return
+  replaceNotes(first.items satisfies Note[], first.total)
+}
+
+registerDomainRefresher('notes', (isCurrent) => refreshNotesFromDatabase(undefined, isCurrent))
 
 function bridgeNotes(): HydrateNoteDeps | undefined {
   return typeof window === 'undefined' ? undefined : window.ws?.notes

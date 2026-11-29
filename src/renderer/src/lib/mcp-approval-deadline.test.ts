@@ -1,23 +1,29 @@
-import { describe, expect, it } from 'vitest'
-import { clearMcpApprovalDeadline, mcpApprovalExpiresAt } from './mcp-approval-deadline'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  cacheMcpApprovalDeadline,
+  clearMcpApprovalDeadline,
+  readMcpApprovalDeadline
+} from './mcp-approval-deadline'
+
+afterEach(() => {
+  vi.useRealTimers()
+  clearMcpApprovalDeadline('event-request')
+})
 
 describe('MCP approval deadline', () => {
-  it('首次展示开始计时，重挂载复用同一过期时间', () => {
-    const requestId = 'remount-request'
-    clearMcpApprovalDeadline(requestId)
-    expect(mcpApprovalExpiresAt(requestId, 1000)).toBe(61000)
-    expect(mcpApprovalExpiresAt(requestId, 5000)).toBe(61000)
-    clearMcpApprovalDeadline(requestId)
+  it('收到权限事件时缓存，重挂载只读同一截止时间', () => {
+    expect(cacheMcpApprovalDeadline('event-request', 1000)).toBe(61000)
+    expect(cacheMcpApprovalDeadline('event-request', 5000)).toBe(61000)
+    expect(readMcpApprovalDeadline('event-request')).toBe(61000)
   })
 
-  it('不同请求互不影响，清理后按新展示时刻重新计时', () => {
-    clearMcpApprovalDeadline('request-a')
-    clearMcpApprovalDeadline('request-b')
-    expect(mcpApprovalExpiresAt('request-a', 1000)).toBe(61000)
-    expect(mcpApprovalExpiresAt('request-b', 2000)).toBe(62000)
-    clearMcpApprovalDeadline('request-a')
-    expect(mcpApprovalExpiresAt('request-a', 9000)).toBe(69000)
-    clearMcpApprovalDeadline('request-a')
-    clearMcpApprovalDeadline('request-b')
+  it('解决或超时后清理缓存', () => {
+    vi.useFakeTimers()
+    cacheMcpApprovalDeadline('event-request', 1000)
+    clearMcpApprovalDeadline('event-request')
+    expect(readMcpApprovalDeadline('event-request')).toBeUndefined()
+    cacheMcpApprovalDeadline('event-request', 1000)
+    vi.advanceTimersByTime(61001)
+    expect(readMcpApprovalDeadline('event-request')).toBeUndefined()
   })
 })

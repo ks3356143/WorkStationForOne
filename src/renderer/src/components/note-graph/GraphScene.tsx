@@ -12,6 +12,11 @@ interface GraphSceneProps {
   onDeactivate: () => void
 }
 
+function nodeIdFromTarget(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null
+  return target.closest<SVGGElement>('.w1-gnode')?.dataset.nodeId ?? null
+}
+
 function GraphSceneView({
   layout,
   activeId,
@@ -21,8 +26,39 @@ function GraphSceneView({
   onActivate,
   onDeactivate
 }: GraphSceneProps) {
+  const showLabels = layout.nodes.length <= 180
   return (
-    <>
+    // biome-ignore lint/a11y/noStaticElementInteractions: 根层事件委托，节点保留独立 button 语义
+    <g
+      className="w1-gscene"
+      onMouseOver={(event) => {
+        const id = nodeIdFromTarget(event.target)
+        if (id) onActivate(id)
+      }}
+      onMouseOut={(event) => {
+        const id = nodeIdFromTarget(event.target)
+        if (id && id !== nodeIdFromTarget(event.relatedTarget)) onDeactivate()
+      }}
+      onFocus={(event) => {
+        const id = nodeIdFromTarget(event.target)
+        if (id) onActivate(id)
+      }}
+      onBlur={(event) => {
+        const id = nodeIdFromTarget(event.target)
+        if (id && id !== nodeIdFromTarget(event.relatedTarget)) onDeactivate()
+      }}
+      onClick={(event) => {
+        const id = nodeIdFromTarget(event.target)
+        if (id) onOpen(id)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return
+        const id = nodeIdFromTarget(event.target)
+        if (!id) return
+        event.preventDefault()
+        onOpen(id)
+      }}
+    >
       <g className="w1-gedges">
         {layout.edges.map((item) => {
           const active = activeId === item.edge.sourceId || activeId === item.edge.targetId
@@ -44,6 +80,7 @@ function GraphSceneView({
           return (
             <g
               key={item.node.id}
+              data-node-id={item.node.id}
               className={[
                 'w1-gnode',
                 tone > 0 ? `w1-gtone-${tone}` : '',
@@ -55,32 +92,26 @@ function GraphSceneView({
                 .filter(Boolean)
                 .join(' ')}
               transform={`translate(${item.x} ${item.y})`}
-              style={{ animationDelay: `${Math.min(index * 22, 400)}ms` }}
+              style={showLabels ? { animationDelay: `${Math.min(index * 22, 400)}ms` } : undefined}
               role="button"
               tabIndex={0}
               aria-label={`打开笔记：${item.node.title}${
                 item.node.tag ? `（${item.node.tag}）` : ''
               }`}
-              onClick={() => onOpen(item.node.id)}
-              onMouseEnter={() => onActivate(item.node.id)}
-              onMouseLeave={onDeactivate}
-              onFocus={() => onActivate(item.node.id)}
-              onBlur={onDeactivate}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return
-                event.preventDefault()
-                onOpen(item.node.id)
-              }}
             >
               <circle r={item.radius} />
-              <text y={item.radius + 16}>
-                {item.node.title.length > 14 ? `${item.node.title.slice(0, 14)}…` : item.node.title}
-              </text>
+              {showLabels ? (
+                <text y={item.radius + 16}>
+                  {item.node.title.length > 14
+                    ? `${item.node.title.slice(0, 14)}…`
+                    : item.node.title}
+                </text>
+              ) : null}
             </g>
           )
         })}
       </g>
-    </>
+    </g>
   )
 }
 

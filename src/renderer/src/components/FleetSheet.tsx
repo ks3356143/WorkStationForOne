@@ -3,7 +3,7 @@ import { m } from 'motion/react'
 import type { AgentPresetRecord, AgentRunRecord, DiscoveredAgentSession } from '../../../shared/ipc'
 import { AGENT_META, sortPinnedFirst, workspaceName } from '../lib/agent'
 import { summarizeFleet } from '../lib/fleet'
-import { DURATION, EASE_OUT } from '../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
 import { useListAnimate } from '../lib/use-list-animate'
 import { formatCost, formatDuration, summarizeUsage, usageByDay } from '../lib/usage'
 import { useWorkstation } from '../store/useWorkstation'
@@ -48,6 +48,7 @@ const stamp = (ms: number) => {
 }
 
 export function FleetSheet({ onClose, notify }: FleetSheetProps) {
+  const reduceMotion = motionDisabled()
   const sessions = useWorkstation((state) => state.sessions)
   const activeSessionId = useWorkstation((state) => state.activeSessionId)
   const streams = useWorkstation((state) => state.streams)
@@ -282,10 +283,10 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={{ opacity: 0 }}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.modalBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.modalBackdrop }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -297,10 +298,10 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
         aria-modal="true"
         aria-label="舰队控制台"
         tabIndex={-1}
-        initial={{ opacity: 0, transform: 'translateY(12px) scale(0.99)' }}
+        initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(12px) scale(0.99)' }}
         animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.modal, ease: EASE_OUT }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.modal, ease: EASE_OUT }}
       >
         <header className="w1-fleethead">
           <div>

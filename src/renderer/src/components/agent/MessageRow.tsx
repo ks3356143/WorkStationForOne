@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import { DURATION, EASE_OUT } from '../../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { AGENT_META } from '../../lib/agent'
 import { fallbackCopy } from '../../lib/clipboard'
 import { sharedFallbackFor } from '../../lib/fallback-cache'
@@ -108,14 +108,14 @@ interface MessageRowProps {
   agent: AgentId
   animate?: boolean
   streaming?: boolean
-  onRetry?: () => void
-  onFork?: () => void
-  onSaveNote?: () => void
-  onSaveTask?: () => void
+  onRetry?: (message: ChatMessage) => void
+  onFork?: (message: ChatMessage) => void
+  onSaveNote?: (message: ChatMessage) => void
+  onSaveTask?: (message: ChatMessage) => void
   /** 本轮有文件改动时提供：一键把「跑验证并修复」预填到输入栏 */
-  onVerify?: (paths: string[]) => void
+  onVerify?: (message: ChatMessage, paths: string[]) => void
   /** 成功且有工具步骤的回复可提炼为自定义专家 */
-  onSaveExpert?: () => void
+  onSaveExpert?: (message: ChatMessage) => void
   turnCheckpoint?: AgentCheckpointView
   turnRollbackEnabled?: boolean
   onRollbackTurn?: (checkpoint: AgentCheckpointView) => Promise<AgentRollbackResult>
@@ -144,6 +144,7 @@ export const MessageRow = memo(function MessageRow({
   forkTitle = '复制到此消息为止的对话；模型上下文从新会话开始',
   forking = false
 }: MessageRowProps) {
+  const reduceMotion = motionDisabled()
   const meta = AGENT_META[agent]
   const changedPaths = Array.from(
     new Set((message.tools ?? []).flatMap((tool) => tool.diffs?.map((diff) => diff.path) ?? []))
@@ -212,32 +213,35 @@ export const MessageRow = memo(function MessageRow({
           <button type="button" className="w1-copy" aria-label="复制这条回复" onClick={copy}>
             {copied ? '已复制' : '复制'}
           </button>
-          {onSaveNote ? (
+          {onSaveNote && !message.error && message.text.trim() ? (
             <button
               type="button"
               className="w1-copy w1-capture"
               aria-label="把这条回复存为笔记"
-              onClick={onSaveNote}
+              onClick={() => onSaveNote(message)}
             >
               存为笔记
             </button>
           ) : null}
-          {onSaveTask ? (
+          {onSaveTask && !message.error && message.text.trim() ? (
             <button
               type="button"
               className="w1-copy w1-capture"
               aria-label="用这条回复建一个任务"
-              onClick={onSaveTask}
+              onClick={() => onSaveTask(message)}
             >
               建任务
             </button>
           ) : null}
-          {onSaveExpert ? (
+          {onSaveExpert &&
+          !message.error &&
+          !message.imported &&
+          (message.tools?.length ?? 0) > 0 ? (
             <button
               type="button"
               className="w1-copy w1-capture"
               aria-label="把这次成功回合提炼为专家"
-              onClick={onSaveExpert}
+              onClick={() => onSaveExpert(message)}
             >
               存为专家
             </button>
@@ -247,19 +251,19 @@ export const MessageRow = memo(function MessageRow({
               type="button"
               className="w1-copy w1-capture"
               aria-label="预填跑验证并修复"
-              onClick={() => onVerify(changedPaths)}
+              onClick={() => onVerify(message, changedPaths)}
             >
               验证并修复
             </button>
           ) : null}
-          {onFork ? (
+          {onFork && !running ? (
             <button
               type="button"
               className="w1-copy w1-fork"
               aria-label="从这条回复分叉会话"
               title={forkTitle}
               disabled={forking}
-              onClick={onFork}
+              onClick={() => onFork(message)}
             >
               {forking ? '分叉中…' : '分叉'}
             </button>
@@ -298,13 +302,13 @@ export const MessageRow = memo(function MessageRow({
             )}
           </div>
         )}
-        {message.error && onRetry ? (
-          <button type="button" className="w1-retry" onClick={onRetry}>
+        {message.error && !message.imported && !running && onRetry ? (
+          <button type="button" className="w1-retry" onClick={() => onRetry(message)}>
             重试
           </button>
         ) : null}
-        {message.error && onRetry ? (
-          <FallbackRetry agent={agent} onRetry={onRetry} notify={notify} />
+        {message.error && !message.imported && !running && onRetry ? (
+          <FallbackRetry agent={agent} onRetry={() => onRetry(message)} notify={notify} />
         ) : null}
         <TurnChanges
           tools={message.tools}
@@ -333,9 +337,9 @@ export const MessageRow = memo(function MessageRow({
     <m.div
       className="w1-amsg"
       data-message-id={message.id}
-      initial={{ opacity: 0, transform: 'translateY(4px)' }}
+      initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(4px)' }}
       animate={{ opacity: 1, transform: 'translateY(0px)' }}
-      transition={{ duration: DURATION.reveal, ease: EASE_OUT }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.reveal, ease: EASE_OUT }}
     >
       {content}
     </m.div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import type { Task } from '../types'
 import { addDaysKey, dateKey } from '../../../shared/date-key'
-import { DURATION, EASE_OUT } from '../lib/motion'
+import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
 import { reminderBuckets, snoozeTime } from '../lib/reminder-center'
 import { useNow } from '../lib/useNow'
 import { useWorkstation } from '../store/useWorkstation'
@@ -30,14 +30,15 @@ function ReminderRow({
   onSnooze: (minutes: number | 'tomorrow') => void
   onMute: () => void
 }) {
+  const reduceMotion = motionDisabled()
   return (
     <m.div
       className={`w1-reminderrow ${kind}`}
       layout="position"
-      initial={{ opacity: 0, transform: 'translateY(6px)' }}
+      initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(6px)' }}
       animate={{ opacity: 1, transform: 'translateY(0px)' }}
-      exit={{ opacity: 0, transform: 'translateX(10px)' }}
-      transition={{ duration: DURATION.ui, ease: EASE_OUT }}
+      exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateX(10px)' }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.ui, ease: EASE_OUT }}
     >
       <button className="w1-reminderopen" type="button" onClick={onOpen}>
         <time>{task.time}</time>
@@ -121,6 +122,7 @@ function ReminderSnooze({ onPick }: { onPick: (minutes: number | 'tomorrow') => 
 }
 
 export function ReminderSheet({ notify, onClose, onOpenTask }: ReminderSheetProps) {
+  const reduceMotion = motionDisabled()
   const tasks = useWorkstation((state) => state.tasks)
   const tasksReady = useWorkstation((state) => state.tasksReady)
   const reminderMutes = useWorkstation((state) => state.reminderMutes)
@@ -193,10 +195,10 @@ export function ReminderSheet({ notify, onClose, onOpenTask }: ReminderSheetProp
     <m.div
       className="w1-modalbackdrop"
       role="presentation"
-      initial={{ opacity: 0 }}
+      initial={reduceMotion ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DURATION.modalBackdrop }}
+      exit={reduceMotion ? undefined : { opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : DURATION.modalBackdrop }}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose()
       }}
@@ -208,10 +210,10 @@ export function ReminderSheet({ notify, onClose, onOpenTask }: ReminderSheetProp
         aria-modal="true"
         aria-label="提醒中心"
         tabIndex={-1}
-        initial={{ opacity: 0, transform: 'translateY(12px) scale(0.99)' }}
+        initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(12px) scale(0.99)' }}
         animate={{ opacity: 1, transform: 'translateY(0px) scale(1)' }}
-        exit={{ opacity: 0, transform: 'translateY(8px)' }}
-        transition={{ duration: DURATION.modal, ease: EASE_OUT }}
+        exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(8px)' }}
+        transition={{ duration: reduceMotion ? 0 : DURATION.modal, ease: EASE_OUT }}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return
           event.preventDefault()
@@ -280,10 +282,10 @@ export function ReminderSheet({ notify, onClose, onOpenTask }: ReminderSheetProp
               className="w1-remindermutedbar"
               role="status"
               layout
-              initial={{ opacity: 0, transform: 'translateY(6px)' }}
+              initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(6px)' }}
               animate={{ opacity: 1, transform: 'translateY(0px)' }}
-              exit={{ opacity: 0, transform: 'translateY(4px)' }}
-              transition={{ duration: DURATION.ui, ease: EASE_OUT }}
+              exit={reduceMotion ? undefined : { opacity: 0, transform: 'translateY(4px)' }}
+              transition={{ duration: reduceMotion ? 0 : DURATION.ui, ease: EASE_OUT }}
             >
               <span>
                 今天已静音 <b>{mutedItems.length}</b> 项

@@ -7,6 +7,7 @@ import {
   filterItems,
   isDue,
   isNewCard,
+  isReviewPending,
   learningDueLabel,
   learningSubjects,
   subjectBreakdown,
@@ -31,6 +32,14 @@ function card(overrides: Partial<LearningItem> = {}): LearningItem {
 }
 
 const today = '2026-10-27'
+
+describe('isReviewPending', () => {
+  it('创建未落库或评分在途时都禁止重复评分', () => {
+    expect(isReviewPending('l1', new Set(), new Set(['l1']))).toBe(true)
+    expect(isReviewPending('l1', new Set(['l1']), new Set())).toBe(true)
+    expect(isReviewPending('l1', new Set(), new Set())).toBe(false)
+  })
+})
 
 describe('dueQueue', () => {
   it('只收今天与逾期的启用卡片', () => {

@@ -7,6 +7,7 @@ import {
 import { dateKey } from '../../../shared/date-key'
 import type { ReminderApi, TaskDraft, TaskPatch, TaskRecord } from '../../../shared/ipc'
 import type { Task } from '../types'
+import { registerDomainRefresher } from '../store/domain-refresh'
 
 export interface HydrateDeps {
   list: () => Promise<TaskRecord[]>
@@ -67,15 +68,20 @@ export async function hydrateTasks(deps: HydrateDeps | undefined = bridgeTasks()
 
 /** 捕获窗等外部写入后重新拉取任务，广播到达时调用。 */
 export async function refreshTasks(
-  deps: Pick<HydrateDeps, 'list'> | undefined = bridgeTasks()
+  deps: Pick<HydrateDeps, 'list'> | undefined = bridgeTasks(),
+  isCurrent?: () => boolean
 ): Promise<void> {
   if (!deps) return
   try {
-    replaceTasks(await deps.list())
+    const tasks = await deps.list()
+    if (isCurrent && !isCurrent()) return
+    replaceTasks(tasks)
   } catch (error) {
     console.error('[persistence] 任务刷新失败', error)
   }
 }
+
+registerDomainRefresher('tasks', (isCurrent) => refreshTasks(undefined, isCurrent))
 
 export async function hydrateReminderMutes(
   deps: ReminderApi | undefined = bridgeReminders()

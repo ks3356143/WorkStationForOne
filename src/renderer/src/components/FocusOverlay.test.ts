@@ -5,8 +5,9 @@ import { FocusOverlay } from './FocusOverlay'
 
 afterEach(() => vi.unstubAllGlobals())
 
-function renderOverlay(visible: boolean): string {
+function renderOverlay(visible: boolean, motionOff = false): string {
   vi.stubGlobal('window', { matchMedia: vi.fn(() => ({ matches: false })) })
+  vi.stubGlobal('document', { querySelector: vi.fn(() => (motionOff ? {} : null)) })
   return renderToStaticMarkup(
     createElement(FocusOverlay, {
       focus: { id: 'focus-test', label: '写方案', minutes: 25 },
@@ -26,6 +27,12 @@ describe('FocusOverlay 可见性', () => {
     expect(html).toContain('inert=""')
     expect(html).toContain('role="dialog"')
     expect(html).toContain('>收起</button>')
+  })
+
+  it('motion-off 时不产生位移或透明度入场', () => {
+    const html = renderOverlay(true, true)
+    expect(html).not.toContain('opacity:0')
+    expect(html).not.toContain('translateY')
   })
 
   it('可见时不隐藏、不 inert，并提供收起操作', () => {

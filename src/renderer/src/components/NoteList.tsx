@@ -132,6 +132,7 @@ export function NoteList({
             >
               <button
                 className="w1-nvrowbtn"
+                data-note-id={row.id}
                 type="button"
                 onClick={(event) =>
                   onOpen(row, event.currentTarget.querySelector<HTMLElement>('.w1-nvtext'))

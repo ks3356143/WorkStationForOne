@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   utimesSync,
   writeFileSync
@@ -13,7 +14,13 @@ import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { backupEntries, createBackup, listBackups } from './backup'
 import { MIGRATIONS, migrate, openDatabase } from './database'
-import { applyPendingRestore, inspectBackup, readRestoreState, requestRestore } from './restore'
+import {
+  applyPendingRestore,
+  assertRestoreSafeToOpen,
+  inspectBackup,
+  readRestoreState,
+  requestRestore
+} from './restore'
 
 const dirs: string[] = []
 
@@ -180,6 +187,37 @@ describe('requestRestore', () => {
 })
 
 describe('applyPendingRestore', () => {
+  it('回滚失败保留 applying + pre 并阻止开库', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const pre = `${dbFile}.pre-restore-1`
+    copyFileSync(dbFile, pre)
+    writeFileSync(
+      join(dir, 'restore.json'),
+      JSON.stringify({
+        status: 'applying',
+        backup: 'workstation-20300101-000000.db',
+        at: Date.now(),
+        error: '',
+        safety: '',
+        pre
+      })
+    )
+
+    const result = applyPendingRestore({
+      dbFile,
+      dataDir: dir,
+      backupDir: join(dir, 'backups'),
+      renameFile: () => {
+        throw new Error('locked')
+      }
+    })
+    expect(result).toMatchObject({ applied: false, blocked: true })
+    expect(readRestoreState(dir)).toMatchObject({ status: 'applying', pre })
+    expect(() => assertRestoreSafeToOpen(readRestoreState(dir))).toThrow(/回滚|人工处理/)
+  })
+
   it('开库前替换数据库并标记 applied', () => {
     const dir = tempDir()
     const dbFile = join(dir, 'workstation.db')
@@ -258,6 +296,84 @@ describe('applyPendingRestore', () => {
     expect(markerOf(dbFile)).toBe('current')
     expect(readRestoreState(dir)).toMatchObject({ status: 'failed' })
     expect(existsSync(pre)).toBe(false)
+  })
+
+  it('主库已还原但 WAL 还原失败时，下次启动仍阻止开库', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const pre = `${dbFile}.pre-restore-1`
+    copyFileSync(dbFile, pre)
+    writeFileSync(`${pre}-wal`, 'wal')
+    writeFileSync(
+      join(dir, 'restore.json'),
+      JSON.stringify({
+        status: 'applying',
+        backup: 'workstation-20300101-000000.db',
+        at: Date.now(),
+        error: '',
+        safety: '',
+        pre
+      })
+    )
+    const input = {
+      dbFile,
+      dataDir: dir,
+      backupDir: join(dir, 'backups'),
+      renameFile: (from: string, to: string) => {
+        if (from.endsWith('-wal')) throw new Error('wal locked')
+        renameSync(from, to)
+      }
+    }
+
+    expect(applyPendingRestore(input)).toMatchObject({ applied: false, blocked: true })
+    expect(markerOf(dbFile)).toBe('current')
+    expect(applyPendingRestore({ dbFile, dataDir: dir, backupDir: input.backupDir })).toMatchObject(
+      {
+        applied: false,
+        blocked: true
+      }
+    )
+    expect(markerOf(dbFile)).toBe('current')
+    expect(readRestoreState(dir)).toMatchObject({ status: 'applying', pre })
+  })
+
+  it('restore.json 截断时阻止开库并保留当前库与 pre 文件', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const pre = `${dbFile}.pre-restore-1`
+    copyFileSync(dbFile, pre)
+    writeFileSync(`${pre}-wal`, 'wal')
+    const restoreFile = join(dir, 'restore.json')
+    writeFileSync(restoreFile, '{"status":"applying","pre":')
+    const before = readFileSync(dbFile)
+    const beforePre = readFileSync(pre)
+    const beforeState = readFileSync(restoreFile)
+
+    const result = applyPendingRestore({ dbFile, dataDir: dir, backupDir: join(dir, 'backups') })
+    expect(result).toMatchObject({ applied: false, blocked: true })
+    expect(result.error).toMatch(/无法解析|无效/)
+    expect(() => assertRestoreSafeToOpen(readRestoreState(dir))).toThrow(/阻止开库/)
+    expect(readFileSync(dbFile).equals(before)).toBe(true)
+    expect(readFileSync(pre).equals(beforePre)).toBe(true)
+    expect(readFileSync(`${pre}-wal`, 'utf8')).toBe('wal')
+    expect(readFileSync(restoreFile).equals(beforeState)).toBe(true)
+  })
+
+  it('待恢复状态缺少备份名时视为无效并保留现场', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const restoreFile = join(dir, 'restore.json')
+    writeFileSync(restoreFile, JSON.stringify({ status: 'pending', at: Date.now() }))
+    const before = readFileSync(dbFile)
+    const beforeState = readFileSync(restoreFile)
+
+    const result = applyPendingRestore({ dbFile, dataDir: dir, backupDir: join(dir, 'backups') })
+    expect(result).toMatchObject({ applied: false, blocked: true })
+    expect(readFileSync(dbFile).equals(before)).toBe(true)
+    expect(readFileSync(restoreFile).equals(beforeState)).toBe(true)
   })
 
   it('没有待恢复记录时不动数据库', () => {

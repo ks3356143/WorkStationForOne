@@ -5,6 +5,7 @@ import { IPC_CHANNELS } from '../shared/ipc'
 import type { TaskRepository } from './db/tasks'
 import { registerTaskHandlersIPC } from './ipc/tasks'
 import { captureWindowBounds, type Size } from './capture-bounds'
+import { isAllowedRendererNavigation, isCaptureSender } from './navigation'
 
 const CAPTURE_SIZE: Size = { width: 560, height: 168 }
 const CAPTURE_SHORTCUT = 'CommandOrControl+Alt+Space'
@@ -50,6 +51,17 @@ export function openCaptureWindow(): void {
 
   win.setAlwaysOnTop(true, 'screen-saver')
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event, url) => {
+    if (
+      !isAllowedRendererNavigation(
+        url,
+        process.env.ELECTRON_RENDERER_URL ?? '',
+        captureUrl().split('#')[0]
+      )
+    ) {
+      event.preventDefault()
+    }
+  })
   win.on('blur', () => win.hide())
   win.on('closed', () => {
     captureWindow = null
@@ -71,6 +83,7 @@ export function registerCaptureHandlers(repository: TaskRepository): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.captureCreate, (event, value: unknown) => {
+    if (!isCaptureSender(event, captureWindow)) throw new TypeError('捕获窗调用来源无效')
     const created = repository.create(registerTaskHandlersIPC.assertTaskDraft(value))
     // 捕获窗不共享主窗口状态：写完广播，主窗口重新拉一次库。
     for (const win of BrowserWindow.getAllWindows()) {

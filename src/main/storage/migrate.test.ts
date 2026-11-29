@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readLocation, resolveLayout, writeLocation } from './location'
-import { cleanupStale, migrateRoot } from './migrate'
+import { cleanupStale, migrateRoot, renameDirectoryWithRetry } from './migrate'
 
 const dirs: string[] = []
 
@@ -45,6 +45,33 @@ function locationFor(root: string): string {
   writeLocation(file, { root, pending: null, previous: null })
   return file
 }
+
+describe('renameDirectoryWithRetry', () => {
+  it('Windows 临时占用导致 EPERM 时有界重试后成功', () => {
+    const rename = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw Object.assign(new Error('locked'), { code: 'EPERM' })
+      })
+      .mockImplementation(() => undefined)
+    const sleep = vi.fn()
+
+    expect(() => renameDirectoryWithRetry('staging', 'target', { rename, sleep })).not.toThrow()
+    expect(rename).toHaveBeenCalledTimes(2)
+    expect(sleep).toHaveBeenCalledWith(50)
+  })
+
+  it('持续失败时抛原错误，不无限重试', () => {
+    const rename = vi.fn(() => {
+      throw Object.assign(new Error('locked'), { code: 'EPERM' })
+    })
+    const sleep = vi.fn()
+
+    expect(() => renameDirectoryWithRetry('staging', 'target', { rename, sleep })).toThrow('locked')
+    expect(rename).toHaveBeenCalledTimes(5)
+    expect(sleep).toHaveBeenCalledTimes(4)
+  })
+})
 
 describe('migrateRoot', () => {
   it('复制、校验、切换并删除旧根', () => {

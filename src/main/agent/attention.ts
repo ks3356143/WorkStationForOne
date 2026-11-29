@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs'
 import { Notification } from 'electron'
 import type { AgentRunEvent } from '../../shared/agent-stream'
+import { redactSensitiveText } from '../../shared/redact'
 import { IPC_CHANNELS, type AgentAttention } from '../../shared/ipc'
 
 const MAX_TITLE = 64
@@ -35,7 +36,8 @@ function toolNotice(
 ): AgentAttentionNotice {
   const agent = session.agent === 'claude' ? 'Claude Code' : 'Codex'
   const name = clip(session.title || '新会话', 32)
-  const suffix = detail ? `：${detail}` : ''
+  const safeDetail = tool === 'Shell' || tool === 'Bash' ? '' : redactSensitiveText(detail, 300)
+  const suffix = safeDetail ? `：${safeDetail}` : ''
   return {
     sessionId: session.id,
     requestId,
@@ -52,7 +54,10 @@ export function buildAttentionNotice(
   if (event.kind === 'question') {
     const agent = session.agent === 'claude' ? 'Claude Code' : 'Codex'
     const name = clip(session.title || '新会话', 32)
-    const question = event.request.questions[0]?.question ?? 'Agent 有问题需要你回答'
+    const question = redactSensitiveText(
+      event.request.questions[0]?.question ?? 'Agent 有问题需要你回答',
+      120
+    )
     return {
       sessionId: session.id,
       requestId: event.request.requestId,

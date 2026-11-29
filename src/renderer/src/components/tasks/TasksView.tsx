@@ -89,6 +89,7 @@ let lastHandledComposeRequest = 0
 
 export function TasksView({ notify }: TasksViewProps) {
   const tasks = useWorkstation((state) => state.tasks)
+  const pendingCreateIds = useWorkstation((state) => state.pendingCreateIds)
   const tasksReady = useWorkstation((state) => state.tasksReady)
   const scope = useWorkstation((state) => state.taskScope)
   const setScope = useWorkstation((state) => state.setTaskScope)
@@ -115,6 +116,11 @@ export function TasksView({ notify }: TasksViewProps) {
   const [dragTarget, setDragTarget] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<TaskDisplayMode>('list')
   const [sharedTaskId, setSharedTaskId] = useState<string | null>(null)
+  const [listSharedTaskId, setListSharedTaskId] = useState<string | null>(null)
+  const [listReturningTaskId, setListReturningTaskId] = useState<string | null>(null)
+  const listTransitionRef = useRef<SharedTransitionTracker | null>(null)
+  listTransitionRef.current ??= createSharedTransitionTracker()
+  const listTransition = listTransitionRef.current
   const boardReturnRef = useRef<TaskBoardReturnSource | null>(null)
   const boardReturnTokenRef = useRef(0)
   const returnNameTimerRef = useRef<number | null>(null)
@@ -323,6 +329,56 @@ export function TasksView({ notify }: TasksViewProps) {
     }
   }, [taskJumpId, clearTaskJump, changeViewMode])
 
+  const finishListTransition = useCallback(
+    (token: number, taskId: string) => {
+      if (!listTransition.clear(token)) return
+      setListSharedTaskId(null)
+      setListReturningTaskId(null)
+      requestAnimationFrame(() => document.getElementById(`todo-row-${taskId}`)?.focus())
+    },
+    [listTransition]
+  )
+
+  const expandListTask = useCallback(
+    (taskId: string, source: HTMLElement | null) => {
+      const token = listTransition.start(taskId)
+      const transition = withSharedElementTransition(
+        source,
+        sharedElementName('task', taskId),
+        () => {
+          setSharedTaskId(null)
+          setListSharedTaskId(taskId)
+          setExpandedId(taskId)
+        }
+      )
+      if (transition)
+        void transition.finished.finally(() => finishListTransition(token, taskId)).catch(() => {})
+      else finishListTransition(token, taskId)
+    },
+    [finishListTransition, listTransition]
+  )
+
+  const collapseListTask = useCallback(
+    (taskId: string, update?: () => void) => {
+      const source = document.getElementById(`todo-title-${taskId}`)
+      const token = listTransition.start(taskId)
+      const transition = withSharedElementTransition(
+        source,
+        sharedElementName('task', taskId),
+        () => {
+          setExpandedId(null)
+          setListSharedTaskId(null)
+          setListReturningTaskId(taskId)
+          update?.()
+        }
+      )
+      if (transition)
+        void transition.finished.finally(() => finishListTransition(token, taskId)).catch(() => {})
+      else finishListTransition(token, taskId)
+    },
+    [finishListTransition, listTransition]
+  )
+
   const returnTaskToBoard = useCallback(
     (taskId: string, update?: () => void) => {
       const returnSource = boardReturnRef.current
@@ -331,15 +387,7 @@ export function TasksView({ notify }: TasksViewProps) {
         (item) => item.dataset.taskId === taskId
       )
       if (!returnSource || returnSource.taskId !== taskId) {
-        if (update) {
-          withViewTransition(() => {
-            update()
-            setExpandedId(null)
-          })
-        } else {
-          setExpandedId(null)
-        }
-        requestAnimationFrame(() => document.getElementById(`todo-row-${taskId}`)?.focus())
+        collapseListTask(taskId, update)
         return
       }
       const finish = () => {
@@ -385,7 +433,7 @@ export function TasksView({ notify }: TasksViewProps) {
       if (transition) void transition.finished.finally(finish).catch(() => {})
       else finish()
     },
-    [changeScope, changeViewMode]
+    [changeScope, changeViewMode, collapseListTask]
   )
 
   // 详情打开后焦点可能落在行外（日期、清单栏），Esc 仍应收起。
@@ -838,9 +886,20 @@ export function TasksView({ notify }: TasksViewProps) {
                             today={today}
                             lists={listNames}
                             expanded={expandedId === task.id}
+                            pending={pendingCreateIds.has(task.id)}
                             highlight={task.id === lastAddedTaskId}
                             sharedTransitionName={
                               task.id === sharedTaskId
+                                ? sharedElementName('task', task.id)
+                                : undefined
+                            }
+                            detailTransitionName={
+                              task.id === listSharedTaskId
+                                ? sharedElementName('task', task.id)
+                                : undefined
+                            }
+                            returningTransitionName={
+                              task.id === listReturningTaskId
                                 ? sharedElementName('task', task.id)
                                 : undefined
                             }
@@ -849,7 +908,7 @@ export function TasksView({ notify }: TasksViewProps) {
                               withViewTransition(() => addSubtask(task.id, title))
                             }
                             onToggleSubtask={(id) => withViewTransition(() => toggleTask(id))}
-                            onExpand={() => {
+                            onExpand={(source) => {
                               if (expandedId === task.id) {
                                 returnTaskToBoard(task.id)
                                 return
@@ -865,7 +924,7 @@ export function TasksView({ notify }: TasksViewProps) {
                                 setReturnFocusTaskId(null)
                                 setReturnNameActive(false)
                               }
-                              setExpandedId(task.id)
+                              expandListTask(task.id, source)
                             }}
                             onHandoff={(prompt) => {
                               composeAgent(prompt)

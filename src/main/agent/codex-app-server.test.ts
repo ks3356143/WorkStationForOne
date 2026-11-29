@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentRunEvent } from '../../shared/agent-stream'
 import type { CodexMcpRuntime } from '../capabilities/codex-mcp'
 import type { ProviderRuntime } from '../providers'
@@ -47,6 +47,8 @@ function run(
     autoApprove?: (toolName: string) => 'session' | 'workspace' | null
     onPermission?: (handle: ReturnType<typeof startCodexAppServerRun>) => void
     onQuestion?: (handle: ReturnType<typeof startCodexAppServerRun>) => void
+    onWriteIntent?: (paths: string[], toolName: string) => void
+    cli?: AgentCli
   } = {}
 ) {
   const events: AgentRunEvent[] = []
@@ -65,10 +67,11 @@ function run(
         ? { developerInstructions: options.developerInstructions }
         : {}),
       ...(options.autoApprove ? { autoApprove: options.autoApprove } : {}),
+      ...(options.onWriteIntent ? { onWriteIntent: options.onWriteIntent } : {}),
       cwd: process.cwd(),
       provider,
       home: home(),
-      cli: CLI,
+      cli: options.cli ?? CLI,
       onEvent: (event) => {
         events.push(event)
         if (event.kind === 'permission') options.onPermission?.(handle)
@@ -720,6 +723,47 @@ describe('startCodexAppServerRun · stub 链路', () => {
     expect(exit).toMatchObject({ code: 0, cancelled: false })
     expect(events.some((event) => event.kind === 'permission')).toBe(false)
     expect(streamText(events)).toBe('已允许写入。')
+  })
+
+  it('Patch 规则自动批准时，空 diff 仍捕获写入路径', async () => {
+    const dir = home()
+    const stub = join(dir, 'empty-diff-codex.cjs')
+    writeFileSync(
+      stub,
+      `const emit = (value) => process.stdout.write(JSON.stringify(value) + '\\n')
+let buffer = ''
+process.stdin.setEncoding('utf8')
+process.stdin.on('data', (chunk) => {
+  buffer += chunk
+  let index
+  while ((index = buffer.indexOf('\\n')) >= 0) {
+    const line = buffer.slice(0, index)
+    buffer = buffer.slice(index + 1)
+    if (!line.trim()) continue
+    const request = JSON.parse(line)
+    if (request.method === 'initialize') emit({ id: request.id, result: {} })
+    else if (request.method === 'thread/start') emit({ id: request.id, result: { thread: { id: 'thread-empty' } } })
+    else if (request.method === 'turn/start') {
+      emit({ id: request.id, result: { turn: { id: 'turn-empty' } } })
+      emit({ method: 'item/started', params: { item: { id: 'patch-empty', type: 'fileChange', changes: [{ path: 'note.txt', kind: 'update', diff: '' }] } } })
+      emit({ id: 9002, method: 'item/fileChange/requestApproval', params: { itemId: 'patch-empty', reason: 'empty diff' } })
+    } else if (request.id === 9002) {
+      emit({ method: 'turn/completed', params: { threadId: 'thread-empty', turn: { id: 'turn-empty', status: 'completed', items: [] } } })
+    }
+  }
+})`
+    )
+    const onWriteIntent = vi.fn()
+    const { events, done } = run('空 diff 写入', {
+      cli: { bin: process.execPath, prefixArgs: [stub], viaNode: true },
+      autoApprove: () => 'workspace',
+      onWriteIntent
+    })
+    const exit = await done
+
+    expect(onWriteIntent).toHaveBeenCalledWith(['note.txt'], 'Patch')
+    expect(exit).toMatchObject({ code: 0, cancelled: false })
+    expect(events.some((event) => event.kind === 'permission')).toBe(false)
   })
 
   it('Permissions 未命中规则时仍发卡', async () => {

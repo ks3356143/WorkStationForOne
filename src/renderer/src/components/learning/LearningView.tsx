@@ -36,6 +36,7 @@ interface LearningLibraryProps {
 
 export function LearningLibrary({ onStartReview }: LearningLibraryProps) {
   const items = useWorkstation((state) => state.learningItems)
+  const pendingCreateIds = useWorkstation((state) => state.pendingCreateIds)
   const learningReady = useWorkstation((state) => state.learningReady)
   const learningNewPerDay = useWorkstation((state) => state.learningNewPerDay)
   const learningNewIntroduced = useWorkstation((state) => state.learningNewIntroduced)
@@ -435,6 +436,7 @@ export function LearningLibrary({ onStartReview }: LearningLibraryProps) {
                 today={today}
                 subjects={subjectOptions}
                 expanded={expandedId === item.id}
+                pending={pendingCreateIds.has(item.id)}
                 jump={jumpId === item.id}
                 onExpand={() => setExpandedId((current) => (current === item.id ? null : item.id))}
                 onSave={(patch) => {
