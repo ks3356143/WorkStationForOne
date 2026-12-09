@@ -1916,23 +1916,36 @@ async function run() {
           }
         }
         const closeSettings = async () => {
-          if (one('.w1-settings-sheet')) { esc(); await waitFor(() => !one('.w1-settings-sheet')) }
+          // App 的全局 Esc 是 if/else 链：舰队 / 提醒面板开着时，Esc 先关它们。循环按几次，
+          // 仍关不掉就直接点遮罩（SettingsSheet 的遮罩 mousedown 会关闭自己）。
+          for (let i = 0; i < 3; i++) {
+            if (!one('.w1-settings-sheet')) return
+            esc()
+            await waitFor(() => !one('.w1-settings-sheet'), 1200)
+          }
+          if (one('.w1-settings-sheet')) {
+            // 只点「包着设置面板的那个遮罩」，避免点掉别处先匹配到的弹层遮罩。
+            const sheet = one('.w1-settings-sheet')
+            const backdrop = all('.w1-modalbackdrop').find((el) => el.contains(sheet))
+            backdrop?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+            await waitFor(() => !one('.w1-settings-sheet'), 2000)
+          }
         }
         const openSettings = async () => {
-          await closeSettings()
-          one('.w1-settings')?.click()
-          await waitFor(() => !!one('.w1-settings-sheet'))
-          // App 的全局 Esc 是 if/else 链：舰队或提醒面板还开着时，Esc 关的是它们而不是设置，
-          // 面板就一直挂载着。切一次页签强制重挂载，否则本机模型卡不会重新读取，摘掉 handler 也看不到错误态。
-          const tabButton = (label) =>
-            all('.w1-settablabel').find((el) => el.textContent?.trim() === label)?.closest('button')
-          tabButton('能力中心')?.click()
-          await waitFor(() => tabButton('能力中心')?.getAttribute('aria-selected') === 'true', 2000)
-          // 等旧页真正退场再切回来：popLayout 下切回还在退场的同一个 key 会复用实例，
-          // 状态不重置，卡片就不会重新读取（表现为摘掉 handler 后仍然读取成功）。
-          await waitFor(() => all('.w1-setpane').length === 1, 2000)
-          tabButton('基础')?.click()
-          await waitFor(() => tabButton('基础')?.getAttribute('aria-selected') === 'true', 2000)
+          // 反复「关→开」直到出现一张还没读完的卡片（输入框禁用）：已加载的旧实例不会重新读取，
+          // 摘掉或抛错 handler 都看不到错误态（探针已确认 handler 生效）。
+          for (let attempt = 0; attempt < 3; attempt++) {
+            await closeSettings()
+            // 冒烟窗口是透明非激活的，Chromium 可能暂停 rAF：这里只能用定时等待。
+            await sleep(80)
+            one('.w1-settings')?.click()
+            await waitFor(() => !!one('.w1-settings-sheet'))
+            const fresh = await waitFor(
+              () => all('.w1-localmodel').some((card) => card.querySelector('input')?.disabled === true),
+              1500
+            )
+            if (fresh) return
+          }
           await waitFor(() => Boolean(currentLocalModel()), 3000)
           await sleep(300)
         }
@@ -2016,9 +2029,18 @@ async function run() {
     `)
     results.checks.push(...r.checks)
 
+    // 用抛错的 handler 制造真实拒绝（仍走真实 IPC 路径）：只 removeHandler 时，
+    // 复跑中出现过卡片全新挂载却读取成功的情况，错误态就永远等不到。
     ipcMain.removeHandler('agent:local-model-get')
+    ipcMain.handle('agent:local-model-get', () => {
+      throw new Error('smoke: 本机模型读取失败')
+    })
     r = await runPage(`
       await openSettings()
+      // 探针：渲染层此刻能不能看到抛错的 handler（区分「卡片没重读」与「handler 没生效」）。
+      const probeRead = await window.ws.agent
+        .getLocalModel()
+        .then(() => 'ok', (error) => 'err:' + String(error?.message ?? error))
       // 直接在所有卡片里找错误态：残留的旧面板 / 退场面板会让 currentLocalModel() 选到已经读成功的旧实例。
       const errCard = () => all('.w1-localmodel').find((card) => !!card.querySelector('.w1-loaderr')) ?? null
       const err = await waitFor(() => Boolean(errCard()))
@@ -2033,11 +2055,13 @@ async function run() {
           ' | panes=' + all('.w1-setpane').length +
           ' | paneIdx=' + all('.w1-setpane').findIndex((pane) => pane.contains(localModel)) +
           ' | tab=' + (all('.w1-settablabel').find((el) => el.closest('button')?.getAttribute('aria-selected') === 'true')?.textContent?.trim() ?? 'none') +
+          ' | probe=' + probeRead +
           ' | sheet=' + Boolean(one('.w1-settings-sheet')) +
           ' | disabled=' + String(localModel?.querySelector('input')?.disabled)
       )
     `)
     results.checks.push(...r.checks)
+    ipcMain.removeHandler('agent:local-model-get')
     ipcMain.handle('agent:local-model-get', () => ({ enabled: false, baseUrl: '', model: '' }))
     r = await runPage(`
       const errCard = all('.w1-localmodel').find((card) => !!card.querySelector('.w1-loaderr')) ?? null

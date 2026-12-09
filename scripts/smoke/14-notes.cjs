@@ -2,7 +2,7 @@
 module.exports = `    // 笔记详情：编辑正文、改标签、删除
     const noteRow = all('.w1-nvrowbtn')[0]
     noteRow?.click()
-    await sleep(400)
+    await waitFor(() => Boolean(one('.w1-notedetail-text')), 3000)
     const detail = one('.w1-notedetail')
     check('笔记行可打开详情', Boolean(detail) && !!one('.w1-notedetail-text'))
     const noteTabbables = [...(detail?.querySelectorAll(
@@ -21,9 +21,19 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
     const detailText = one('.w1-notedetail-text')
     const originalText = detailText?.value ?? ''
     setValue(detailText, originalText + '［冒烟改写］')
-    await sleep(150)
+    await waitFor(() => (one('.w1-notedetail-text')?.value ?? '').includes('冒烟改写'), 1000)
     byText('.w1-notedetail .w1-pb.pri', '保存修改')?.click()
-    await sleep(600)
+    await waitFor(
+      () => !one('.w1-notedetail') && (one('.w1-nvlist')?.textContent ?? '').includes('冒烟改写'),
+      3000
+    )
+    // 焦点归位发生在退场动画之后，单独等一次，避免读到 body。
+    await waitFor(
+      () =>
+        document.activeElement?.getAttribute('data-note-id') ===
+        noteRow?.getAttribute('data-note-id'),
+      2000
+    )
     check(
       '笔记编辑后列表同步',
       !one('.w1-notedetail') && (one('.w1-nvlist')?.textContent ?? '').includes('冒烟改写'),
@@ -37,11 +47,14 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
 
     // 删除：详情里连点两次确认，删掉刚才那条
     all('.w1-nvrowbtn')[0]?.click()
-    await sleep(400)
+    await waitFor(() => Boolean(one('.w1-notedetail-text')), 3000)
     byText('.w1-notedetail-del', '删除')?.click()
-    await sleep(150)
+    await waitFor(() => Boolean(byText('.w1-notedetail-del', '再次点击确认删除')), 2000)
     byText('.w1-notedetail-del', '再次点击确认删除')?.click()
-    await sleep(600)
+    await waitFor(
+      () => !one('.w1-notedetail') && !(one('.w1-nvlist')?.textContent ?? '').includes('冒烟改写'),
+      3000
+    )
     check(
       '笔记删除后从列表消失',
       !one('.w1-notedetail') && !(one('.w1-nvlist')?.textContent ?? '').includes('冒烟改写'),
@@ -50,10 +63,15 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
 
     // 笔记转卡：详情里点「变成卡片」应跳到学习视图并留下这张卡
     all('.w1-nvrowbtn')[0]?.click()
-    await sleep(400)
+    await waitFor(() => Boolean(one('.w1-notedetail-text')), 3000)
     const noteTitle = (one('.w1-notedetail-text')?.value ?? '').slice(0, 12)
     byText('.w1-notedetail-card', '变成卡片')?.click()
-    await sleep(800)
+    await waitFor(
+      () =>
+        activeNav() === '学习' &&
+        all('.w1-litem').some((el) => el.textContent?.includes(noteTitle)),
+      4000
+    )
     check(
       '笔记可转成学习卡',
       activeNav() === '学习' &&
@@ -61,20 +79,25 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
       activeNav() + '|' + noteTitle
     )
     await navTo('笔记')
-    await sleep(400)
+    await waitFor(() => all('.w1-nvrowbtn').length > 0, 3000)
 
     // 笔记双链：建两篇，来源引用目标，详情里能来回跳
     const createNote = async (value) => {
       one('.w1-nvnew:not(.w1-nvgraphbtn)')?.click()
-      await sleep(300)
+      await waitFor(() => Boolean(one('.w1-modal .w1-noteinput')), 2000)
       setValue(one('.w1-modal .w1-noteinput'), value)
       byText('.w1-modalacts .w1-pb.pri', '保存笔记')?.click()
-      await sleep(600)
+      await waitFor(
+        () =>
+          !one('.w1-modal') &&
+          (one('.w1-nvlist')?.textContent ?? '').includes(value.split('\\n')[0]),
+        3000
+      )
     }
     await createNote('冒烟目标笔记\\n这是被引用的目标')
     await createNote('冒烟来源\\n先看 [[冒烟目标笔记]]')
     all('.w1-nvrowbtn')[0]?.click()
-    await sleep(500)
+    await waitFor(() => (one('.w1-notedetail-text')?.value ?? '').startsWith('冒烟来源'), 3000)
     const linkChip = one('.w1-nlchip')
     check(
       '笔记出链可见',
@@ -82,7 +105,10 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
       linkChip?.textContent ?? ''
     )
     linkChip?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-notedetail-text')?.value ?? '').startsWith('冒烟目标笔记'),
+      3000
+    )
     check(
       '链接跳到目标并显示反向链接',
       (one('.w1-notedetail-text')?.value ?? '').startsWith('冒烟目标笔记') &&
@@ -98,14 +124,14 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
         : '无详情'
     )
     one('.w1-modalx')?.click()
-    await sleep(300)
+    await waitFor(() => !one('.w1-notedetail'), 2000)
 
     // 笔记预览：复用 Markdown 渲染，双链可点，缺失链接只提示
     const sourceRow = all('.w1-nvrowbtn').find((row) =>
       (row.textContent ?? '').includes('冒烟来源')
     )
     sourceRow?.click()
-    await sleep(400)
+    await waitFor(() => (one('.w1-notedetail-text')?.value ?? '').startsWith('冒烟来源'), 3000)
     const previewInput = one('.w1-notedetail-text')
     const notePreviewDraft =
       (previewInput?.value ?? '') +
@@ -114,7 +140,7 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
     const noteSuggestPending = await waitFor(() => !!one('.w1-nlsuggestpending'), 800)
     check('双链补全等待中有 pending 反馈', noteSuggestPending)
     setValue(previewInput, notePreviewDraft)
-    await sleep(150)
+    await waitFor(() => (one('.w1-notedetail-text')?.value ?? '').includes('加粗重点'), 1000)
     byText('.w1-notedetail [role="tab"]', '预览')?.click()
     const previewReady = await waitFor(() => Boolean(one('.w1-npreview .w1-md')), 2000)
     check(
@@ -165,5 +191,5 @@ module.exports = `    // 笔记详情：编辑正文、改标签、删除
       one('.w1-notedetail-text')?.value?.slice(0, 20) ?? 'missing'
     )
     one('.w1-modalx')?.click()
-    await sleep(300)
+    await waitFor(() => !one('.w1-notedetail'), 2000)
 `
