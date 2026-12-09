@@ -962,7 +962,13 @@ async function run() {
       nav?.click()
       await waitFor(() => Boolean(byText('.w1-sess', '长会话验证')))
       byText('.w1-sess', '长会话验证')?.click()
-      await sleep(1500)
+      // 等增量窗口真正渲染出来（顶部「还有」入口 + 至少一条消息），不再靠固定 1.5 秒。
+      await waitFor(
+        () =>
+          Boolean(document.querySelector('.w1-threadmore')) &&
+          all('.w1-umsg, .w1-amsg').length > 0,
+        5000
+      )
       const countMessages = () => all('.w1-umsg, .w1-amsg').length
       const before = countMessages()
       const more = byText('.w1-threadmore', '还有')
@@ -971,7 +977,7 @@ async function run() {
       const thread = document.querySelector('.w1-thread')
       if (thread) thread.scrollTop = 0
       thread?.dispatchEvent(new Event('scroll', { bubbles: true }))
-      await sleep(250)
+      await waitFor(() => all('.w1-threadmore').length > 0, 1500)
       const loaderAfterScroll = all('.w1-threadmore').length > 0
       const loadedMore = await waitFor(() => countMessages() === 80)
       // 回复收进笔记 / 任务：按钮在助手消息的 meta 行
@@ -1009,7 +1015,13 @@ async function run() {
       const firstTaskTitle =
         firstTaskRow?.querySelector('.w1-todotitletext')?.textContent?.trim() ?? ''
       firstTaskRow?.querySelector('.w1-todobody')?.click()
-      await waitFor(() => Boolean(document.querySelector('.w1-todohand')), 2500)
+      let taskDetailOpened = await waitFor(() => Boolean(document.querySelector('.w1-todohand')), 2500)
+      if (!taskDetailOpened) {
+        // 列表可能还在 View Transition 里换节点，第一次点击落在旧行上：重新取第一行再点一次。
+        const retryTaskRow = all('.w1-todorowwrap')[0]
+        retryTaskRow?.querySelector('.w1-todobody')?.click()
+        taskDetailOpened = await waitFor(() => Boolean(document.querySelector('.w1-todohand')), 2500)
+      }
       document.querySelector('.w1-todohand')?.click()
       let taskHandoff = await waitFor(() => {
         const input = document.querySelector('#composer-input')
@@ -1111,6 +1123,16 @@ async function run() {
         return Boolean(input) && (input.value ?? '').includes('请总结下面这篇笔记')
       }
       await waitFor(() => Boolean(currentNoteDetail()), 3000)
+      let noteDetailOpened = Boolean(currentNoteDetail())
+      if (!noteDetailOpened) {
+        // 虚拟列表与转场会换掉行节点：重新取一行再点一次，仍不出现才判定失败。
+        const retryNoteRow =
+          all('.w1-nvrowbtn').find(
+            (row) => (row.querySelector('.w1-nvtext')?.textContent ?? '').trim().length > 8
+          ) ?? all('.w1-nvrowbtn')[0]
+        retryNoteRow?.click()
+        noteDetailOpened = await waitFor(() => Boolean(currentNoteDetail()), 3000)
+      }
       const clickNoteButton = (button) =>
         button?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
       await waitFor(() => Boolean(noteDetailButton('交给 Agent')), 2000)
@@ -1900,6 +1922,19 @@ async function run() {
           await closeSettings()
           one('.w1-settings')?.click()
           await waitFor(() => !!one('.w1-settings-sheet'))
+          // 本机模型卡在「基础」页；上一段可能把设置停在「能力中心」，这里先切回来再断言。
+          const basicTab = all('.w1-settablabel').find((el) => el.textContent?.trim() === '基础')?.closest('button')
+          if (basicTab && basicTab.getAttribute('aria-selected') !== 'true') {
+            basicTab.click()
+            await waitFor(
+              () =>
+                all('.w1-settablabel')
+                  .find((el) => el.textContent?.trim() === '基础')
+                  ?.closest('button')
+                  ?.getAttribute('aria-selected') === 'true',
+              2000
+            )
+          }
           await sleep(300)
         }
         ${code}

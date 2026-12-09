@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.4**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段），都无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.5**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.5 起是冒烟固定 sleep 改条件等待的逐域批次，都无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -18,6 +18,7 @@
 - 已重构（0.97.2，审查批次 B 第一条）：57 个迁移从 `database.ts` 拆成 `src/main/db/migrations/vNN-<主题>.ts` + `types.ts` + registry `index.ts`；`database.ts` 只留开库 / 执行器 / 迁移前备份并再导出同一份 `MIGRATIONS` 与 `Migration`，十来个仓储测试的导入面不变。拆分前后迁移表逐字一致（版本号 + SQL + `foreignKeysOff` 的规范化 JSON 摘要相同），registry 契约测试覆盖版本连续、文件名与版本一致、每条非空 SQL 与再导出同一引用。
 - 已重构（0.97.3，审查批次 B 第二条）：`useWorkstation.ts` 从 2184 行单体拆成 `store/internals.ts`（MutationCoordinator、六个持久化绑定、通用助手与 id 生成器）+ 八个域 slice（`slices/{ui,tasks,reminders,habits,agent,notes,learning,focus}.ts`）+ `store/selectors.ts`；`useWorkstation.ts` 只做组合与再导出。95 个 action 名、55 个数据键与 19 个公开导出全部不变（44 个调用点零改动），action 体与搬移前逐字比对一致。新增 `store/slice-contract.test.ts` 钉住切片归属、数据键与导出面。selectors 的完整抽取与补测留到下一轮。
 - 已重构（0.97.4，审查批次 B 第三条）：`scripts/smoke.cjs` 的 6831 行渲染层注入体按执行顺序拆成 `scripts/smoke/01-shell.cjs` … `17-effects-daily.cjs` 共 17 段，主文件从 8946 行降到 2135 行，只做 Node 侧编排并按顺序拼接后一次注入。注入体是纯静态字符串（无反引号、无 `${}` 插值），拆分前后拼接结果的 sha256 完全一致，断言名与顺序不变；冒烟 682/682、零控制台报错。337 处固定 sleep 的条件等待改造按域另起提交。
+- 已加固（0.97.5，冒烟等待改造第一批：长会话 / 任务交接段）：长会话点击会话后的 1.5 秒固定 sleep 改为等「还有」入口与首条消息出现；滚到顶部后的 250ms 改为等加载入口；任务详情与笔记详情的打开各加一次「重取行再点」的兜底（View Transition / 虚拟列表换节点时首次点击会落空，失败时 `.w1-todohand` 计数为 0）；`runPage` 的 `openSettings()` 先切回「基础」页再断言（本机模型卡只在基础页，上一段可能把设置停在「能力中心」）。主文件 sleep 32 → 30。验证：改后三次完整冒烟中两次 682/682，第三次挂在我未改动的 MCP 审批规则组（该组在注入片段里、早于本批代码运行），属既有间歇失败。
 
 ## 数据 · 外壳 · 持久化
 
