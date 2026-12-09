@@ -22,7 +22,10 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     const tabBackToEmpty = await waitFor(() => !!one('.w1-agentempty'), 3000)
     check('删除唯一 Codex 会话后回到空态', tabBackToEmpty, String(tabBackToEmpty))
     one('.w1-agentempty .w1-pb.pri')?.click()
-    await sleep(600)
+    await waitFor(
+      () => all('.w1-sess').length === 1 && (one('.w1-tdiv')?.textContent ?? '').includes('新会话'),
+      3000
+    )
     check(
       '新建真实会话',
       all('.w1-sess').length === 1 && (one('.w1-tdiv')?.textContent ?? '').includes('新会话'),
@@ -58,7 +61,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     setValue(input, '测一下多会话回复')
     await sleep(80)
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(250)
+    await waitFor(() => !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 2000)
     check('发送后出现等待动画', !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
     await waitFor(
       () => Boolean(one('.w1-statusisland[data-kind="agent"]')),
@@ -71,7 +74,8 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       agentIsland?.textContent ?? 'missing'
     )
     await navTo('今日')
-    await sleep(1300)
+    // 等这一轮在后台跑完（状态岛不再显示运行中），再切回 Agent 断言收到回复。
+    await waitFor(() => !one('.w1-statusisland[data-kind="agent"]'), 8000)
     await navTo('Agent')
     check('切换视图后仍收到助手回复', all('.w1-amsg').length >= 1, String(all('.w1-amsg').length))
     check('等待动画结束', !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
@@ -152,7 +156,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       contextRow?.textContent ?? 'missing'
     )
     contextRow?.click()
-    await sleep(150)
+    await waitFor(() => (one('.w1-ctxchip')?.textContent ?? '').includes('smoke-note.txt'), 2000)
     const contextChip = one('.w1-ctxchip')
     check(
       '@ 选择后出现附件标签',
@@ -509,7 +513,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       }
     }
     one('.w1-tc-rollback')?.click()
-    await sleep(120)
+    await waitFor(() => (one('.w1-tc-rollback')?.textContent ?? '').includes('再次点击确认'), 2000)
     check(
       '回合回退需要二次确认',
       (one('.w1-tc-rollback')?.textContent ?? '').includes('再次点击确认'),
@@ -535,7 +539,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       await sleep(6000)
     }
     one('.w1-cprollback')?.click()
-    await sleep(120)
+    await waitFor(() => (one('.w1-cprollback')?.textContent ?? '').includes('确认回退'), 2000)
     check(
       '回退需要二次确认',
       (one('.w1-cprollback')?.textContent ?? '').includes('确认回退'),
@@ -735,9 +739,9 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     await sleep(150)
     const mcpAskInput = one('#composer-input')
     setValue(mcpAskInput, 'MCP 审批写入')
-    await sleep(80)
+    await waitFor(() => one('#composer-input')?.value === 'MCP 审批写入', 1000)
     mcpAskInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await waitFor(() => !!one('.w1-mcpapprove'), 2000)
+    await waitFor(() => !!one('.w1-mcpapprove'), 6000)
     check(
       '询问模式弹出 MCP 写入审批卡',
       !!one('.w1-mcpapprove') &&
@@ -768,11 +772,11 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
 
     const claudeRuleInput = one('#composer-input')
     setValue(claudeRuleInput, 'MCP 规则写入')
-    await sleep(80)
+    await waitFor(() => one('#composer-input')?.value === 'MCP 规则写入', 1000)
     claudeRuleInput.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
-    await waitFor(() => !!one('.w1-mcpapprove'), 2000)
+    await waitFor(() => !!one('.w1-mcpapprove'), 6000)
     check(
       'MCP 卡出现此工作区允许',
       (one('.w1-mcpapprove')?.textContent ?? '').includes('此工作区允许'),
@@ -787,7 +791,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
 
     const autoWriteInput = one('#composer-input')
     setValue(autoWriteInput, 'MCP 自动写入')
-    await sleep(80)
+    await waitFor(() => one('#composer-input')?.value === 'MCP 自动写入', 1000)
     autoWriteInput.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
@@ -795,7 +799,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       () =>
         (one('.w1-thread')?.textContent ?? '').includes('MCP 自动写入：已创建') &&
         !one('.w1-mcpapprove'),
-      3000
+      6000
     )
     check(
       '工作区规则命中后第二次 MCP 写入无卡',
@@ -834,7 +838,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     await sleep(150)
 
     await navTo('今日')
-    await sleep(500)
+    await waitFor(() => (one('.w1-main')?.textContent ?? '').includes('MCP 写入测试'), 3000)
     check(
       'MCP 写入后任务出现在今日',
       (one('.w1-main')?.textContent ?? '').includes('MCP 写入测试'),
@@ -844,7 +848,13 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     await sleep(400)
 
     document.querySelector('[aria-label="新建 Codex 会话"]')?.click()
-    await sleep(700)
+    await waitFor(
+      () =>
+        all('.w1-sess').length === 2 &&
+        (one('.w1-term')?.textContent ?? '').includes('codex') &&
+        (one('.w1-term')?.textContent ?? '').includes('read-only'),
+      3000
+    )
     check(
       '新建 Codex 会话（继承 CLI 时只读）',
       all('.w1-sess').length === 2 &&
@@ -874,9 +884,16 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
 
     const codexInput = one('#composer-input')
     setValue(codexInput, '读一下入口')
-    await sleep(80)
+    await waitFor(() => one('#composer-input')?.value === '读一下入口', 1000)
     codexInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(1000)
+    await waitFor(
+      () =>
+        (all('.w1-amsg').at(-1)?.querySelector('.w1-atext')?.textContent ?? '').includes(
+          'Codex 只读回复'
+        ),
+      6000
+    )
+    await waitFor(() => Boolean(all('.w1-amsg').at(-1)?.querySelector('.w1-tool')), 3000)
     const codexText = all('.w1-amsg').at(-1)?.querySelector('.w1-atext')?.textContent ?? ''
     check('Codex 回复来自 JSONL 流', codexText.includes('Codex 只读回复'), codexText)
     check(
@@ -894,7 +911,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     )
 
     byText('.w1-sess', '测一下多会话回复')?.click()
-    await sleep(400)
+    await waitFor(() => (one('.w1-term')?.textContent ?? '').includes('claude'), 3000)
     check(
       '可切回 Claude 会话',
       (one('.w1-term')?.textContent ?? '').includes('claude'),
