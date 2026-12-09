@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.2**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2 为审查批次 B 的第一条（迁移拆文件），两者都无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.3**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2 / v0.97.3 为审查批次 B 的前两条（迁移拆文件、store 切 slice），都无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -16,6 +16,7 @@
 - 已重构（0.97.1，审查批次 A）：新增 `@shared/*` 别名（`tsconfig.node.json` / `tsconfig.web.json` 的 `paths`、electron-vite 的 main / preload / renderer 与 `vitest.config.mts` 各配一处），350 处深相对引用改写为 `@shared/…`，删除 0 引用的 `@renderer/*` 死配置与两处死样式（`.w1-nlpreviewbtn`、`.w1-spring-accordion`）；`quoteIdentifier()` 统一到 `db/sql.ts`；`assertSourceName` 移到 `src/shared/plugin-source-name.ts`；IPC 入参校验统一走 `validate.ts`（新增 `assertPathString`，`agentLocalModelSet` 补 `assertRecord` 形状校验）。
 - 2026-12-09 验证：typecheck 与 `npm run check` 无错误；227 文件 / 1811 项单测通过；冒烟 682/682、零控制台报错；runtime-verify 250/250；三端构建产物中无残留 `@shared` 外部引用。
 - 已重构（0.97.2，审查批次 B 第一条）：57 个迁移从 `database.ts` 拆成 `src/main/db/migrations/vNN-<主题>.ts` + `types.ts` + registry `index.ts`；`database.ts` 只留开库 / 执行器 / 迁移前备份并再导出同一份 `MIGRATIONS` 与 `Migration`，十来个仓储测试的导入面不变。拆分前后迁移表逐字一致（版本号 + SQL + `foreignKeysOff` 的规范化 JSON 摘要相同），registry 契约测试覆盖版本连续、文件名与版本一致、每条非空 SQL 与再导出同一引用。
+- 已重构（0.97.3，审查批次 B 第二条）：`useWorkstation.ts` 从 2184 行单体拆成 `store/internals.ts`（MutationCoordinator、六个持久化绑定、通用助手与 id 生成器）+ 八个域 slice（`slices/{ui,tasks,reminders,habits,agent,notes,learning,focus}.ts`）+ `store/selectors.ts`；`useWorkstation.ts` 只做组合与再导出。95 个 action 名、55 个数据键与 19 个公开导出全部不变（44 个调用点零改动），action 体与搬移前逐字比对一致。新增 `store/slice-contract.test.ts` 钉住切片归属、数据键与导出面。selectors 的完整抽取与补测留到下一轮。
 
 ## 数据 · 外壳 · 持久化
 
