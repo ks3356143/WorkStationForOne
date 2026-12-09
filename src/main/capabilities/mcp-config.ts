@@ -1,4 +1,4 @@
-import type { ExternalMcpSaveInput, ExternalMcpServerRecord } from '../../shared/ipc'
+import type { ExternalMcpSaveInput, ExternalMcpServerRecord } from '@shared/ipc'
 
 export interface McpImportParseResult {
   inputs: ExternalMcpSaveInput[]

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
-import { IPC_CHANNELS, type StorageInfo, type Theme } from '../../shared/ipc'
+import { IPC_CHANNELS, type StorageInfo, type Theme } from '@shared/ipc'
+import { assertText } from '../validate'
 import { backupEntries, backupSize, createBackup, listBackups } from '../db/backup'
 import { readRestoreInfo, requestRestore } from '../db/restore'
 import {
@@ -51,12 +52,12 @@ export function registerAppHandlers(backup: BackupTarget): void {
   }))
 
   ipcMain.handle(IPC_CHANNELS.appRestoreBackup, (_event, name: unknown) => {
-    if (typeof name !== 'string') throw new TypeError('备份文件名无效')
+    // 合法备份名由 BACKUP_NAME_RE 限定长度，这里的上限只是拦住离谱入参。
     const result = requestRestore({
       db: backup.db,
       backupDir: backup.dir,
       dataDir: backup.dataDir,
-      name
+      name: assertText(name, '备份文件名', 120)
     })
     return { ...result, restartRequired: true as const }
   })

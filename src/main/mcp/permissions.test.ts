@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { McpPermissionRequest } from '../../shared/ipc'
+import type { McpPermissionRequest } from '@shared/ipc'
 import type { AuditLog } from '../db/audit'
 import { McpPermissionBroker } from './permissions'
 

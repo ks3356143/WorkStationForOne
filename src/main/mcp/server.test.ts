@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { HabitRecord, LearningItemRecord, NoteSearchHit, TaskRecord } from '../../shared/ipc'
+import type { HabitRecord, LearningItemRecord, NoteSearchHit, TaskRecord } from '@shared/ipc'
 import { McpBridge } from './server'
 import type { McpData } from './tools'
 
@@ -239,6 +239,105 @@ describe('MCP HTTP 桥', () => {
     const missingKey = await call(13, 'tasks_create', { title: '缺键' })
     const missingBody = (await missingKey.json()) as { result: { isError?: boolean } }
     expect(missingBody.result.isError).toBe(true)
+  })
+
+  it('通知渲染层抛错不影响已提交的写入', async () => {
+    const source = data()
+    const create = vi.fn(source.tasks.create)
+    source.tasks.create = create
+    bridge = new McpBridge(source, 'test', {
+      mode: (domain) => (domain === 'task' ? 'write' : 'read'),
+      notifyChanged: () => {
+        throw new Error('renderer gone')
+      }
+    })
+    await bridge.start()
+    const endpoint = bridge.issue('s-notify')
+    if (!endpoint) throw new Error('没有 issue token')
+
+    const call = (id: number, key: string) =>
+      rpc(endpoint.url, endpoint.token, {
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name: 'tasks_create', arguments: { title: '已提交', idempotency_key: key } }
+      })
+
+    const first = await call(40, 'n1')
+    const firstBody = (await first.json()) as {
+      result: { isError?: boolean; content: { text: string }[] }
+    }
+    expect(firstBody.result.isError).toBeUndefined()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(source.audit.recordStrict).toHaveBeenCalledWith(
+      expect.objectContaining({ domain: 'mcp', action: 'write', title: 'tasks_create' })
+    )
+    expect(source.audit.record).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'fail' })
+    )
+
+    // 幂等缓存必须照常写入，否则模型重试会真的再写一次。
+    const repeat = await call(41, 'n1')
+    const repeatBody = (await repeat.json()) as { result: { content: { text: string }[] } }
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(repeatBody.result.content[0].text).toBe(firstBody.result.content[0].text)
+  })
+
+  it('写入工具返回工具错误时审计记 fail 而不是 write', async () => {
+    const source = data()
+    bridge = new McpBridge(source, 'test', { mode: () => 'write' })
+    await bridge.start()
+    const endpoint = bridge.issue('s-tool-error')
+    if (!endpoint) throw new Error('没有 issue token')
+
+    const response = await rpc(endpoint.url, endpoint.token, {
+      jsonrpc: '2.0',
+      id: 42,
+      method: 'tools/call',
+      params: {
+        name: 'tasks_complete',
+        arguments: { id: 'missing', idempotency_key: 'e1' }
+      }
+    })
+    const body = (await response.json()) as {
+      result: { isError?: boolean; content: { text: string }[] }
+    }
+    expect(body.result.isError).toBe(true)
+    expect(source.audit.recordStrict).toHaveBeenCalledWith(
+      expect.objectContaining({ domain: 'mcp', action: 'fail', title: 'tasks_complete' })
+    )
+    expect(source.audit.recordStrict).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'write' })
+    )
+  })
+
+  it('幂等缓存有上限，最旧的键被淘汰', async () => {
+    const source = data()
+    const create = vi.fn(source.tasks.create)
+    source.tasks.create = create
+    bridge = new McpBridge(source, 'test', { mode: () => 'write' }, { idempotencyLimit: 2 })
+    await bridge.start()
+    const endpoint = bridge.issue('s-idem')
+    if (!endpoint) throw new Error('没有 issue token')
+
+    const call = (id: number, key: string) =>
+      rpc(endpoint.url, endpoint.token, {
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name: 'tasks_create', arguments: { title: key, idempotency_key: key } }
+      })
+
+    await call(50, 'k1')
+    await call(51, 'k2')
+    await call(52, 'k3')
+    expect(create).toHaveBeenCalledTimes(3)
+
+    // k3 仍在缓存里；k1 已被淘汰，重放会重新执行。
+    await call(53, 'k3')
+    expect(create).toHaveBeenCalledTimes(3)
+    await call(54, 'k1')
+    expect(create).toHaveBeenCalledTimes(4)
   })
 
   it('写入事务失败时审计记 fail 而不是 write', async () => {

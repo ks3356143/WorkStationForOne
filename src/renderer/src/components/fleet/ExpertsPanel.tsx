@@ -5,7 +5,7 @@ import type {
   ExpertSaveInput,
   ExternalMcpServerRecord,
   SkillRecord
-} from '../../../../shared/ipc'
+} from '@shared/ipc'
 import { useWorkstation } from '../../store/useWorkstation'
 import { useListAnimate } from '../../lib/use-list-animate'
 import { ClaudeGlyph, CodexGlyph } from '../Glyphs'

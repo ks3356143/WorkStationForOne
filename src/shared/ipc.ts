@@ -61,6 +61,7 @@ export type {
   AgentThreadBundle,
   AgentSessionSummary,
   AgentSessionSearchHit,
+  AgentTaskTraceItem,
   AgentExportResult,
   AgentCreateInput,
   AgentSessionPatch,

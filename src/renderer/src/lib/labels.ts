@@ -1,4 +1,4 @@
-import type { AuditLogDomain, McpDomain, McpMode } from '../../../shared/ipc'
+import type { AuditLogDomain, McpDomain, McpMode } from '@shared/ipc'
 
 /** 数据域的中文名：能力中心、设置页与 MCP 权限矩阵共用一份。 */
 export const MCP_DOMAIN_LABELS: Record<McpDomain, string> = {

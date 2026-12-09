@@ -2,9 +2,9 @@
  * 把底层报错翻译成「发生了什么 + 怎么办」。
  * 原则：不甩原始堆栈给用户，也不说「发生了错误」这种没有信息量的话。
  */
-import type { AgentKind } from '../../../shared/ipc'
-import { classifyProviderError } from '../../../shared/provider-error'
-import { redactSensitiveText } from '../../../shared/redact'
+import type { AgentKind } from '@shared/ipc'
+import { classifyProviderError } from '@shared/provider-error'
+import { redactSensitiveText } from '@shared/redact'
 
 export type ErrorKind =
   | 'auth'

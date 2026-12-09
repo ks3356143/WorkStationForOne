@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { dateKey } from '../../../shared/date-key'
-import type { MoodRecord, MoodSaveInput } from '../../../shared/ipc'
+import { dateKey } from '@shared/date-key'
+import type { MoodRecord, MoodSaveInput } from '@shared/ipc'
 import { clampLevel } from './mood'
 
 // 无 preload 桥（浏览器调试 / capture）时的内存退路，与真实桥共用同一组件。

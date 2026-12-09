@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AuditLog } from './audit'
-import { addDaysKey, dateKey, isDateKey } from '../../shared/date-key'
-import type { MoodRecord, MoodSaveInput } from '../../shared/ipc'
+import { addDaysKey, dateKey, isDateKey } from '@shared/date-key'
+import type { MoodRecord, MoodSaveInput } from '@shared/ipc'
 
 interface MoodRow {
   day: string

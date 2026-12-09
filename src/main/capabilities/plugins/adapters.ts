@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { PluginAgent } from '../../../shared/ipc'
+import type { PluginAgent } from '@shared/ipc'
 import type { StoredPlugin } from '../../db/capabilities'
 import { readCodexPluginEnabled } from './codex-config'
 

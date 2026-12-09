@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertSourceName } from '../main/capabilities/plugins/sources'
+import { assertSourceName } from './plugin-source-name'
 import {
   CLI_RECOMMEND_CATEGORIES,
   MCP_RECOMMENDATIONS,

@@ -1,5 +1,5 @@
-import type { MoodRecord } from '../../../shared/ipc'
-import { addDaysKey } from '../../../shared/date-key'
+import type { MoodRecord } from '@shared/ipc'
+import { addDaysKey } from '@shared/date-key'
 
 export const MOOD_LEVELS = 5
 

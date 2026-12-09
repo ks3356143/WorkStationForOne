@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
-import type { TaskPatch } from '../../../../shared/ipc'
+import type { TaskPatch } from '@shared/ipc'
 import { TASK_DRAG_TYPE } from '../../lib/dnd'
 import type { Task } from '../../types'
 import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
@@ -33,7 +33,7 @@ interface TaskItemProps {
   onCollapse: () => void
   onAddSubtask: (title: string) => void
   onToggleSubtask: (id: string) => void
-  onHandoff: (prompt: string) => void
+  onHandoff: (input: { patch: TaskPatch; prompt: string }) => Promise<void>
 }
 
 export function TaskItem({

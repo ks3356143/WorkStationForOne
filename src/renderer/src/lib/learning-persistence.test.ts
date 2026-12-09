@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LearningItemRecord } from '../../../shared/ipc'
-import { addDaysKey, dateKey } from '../../../shared/date-key'
+import type { LearningItemRecord } from '@shared/ipc'
+import { addDaysKey, dateKey } from '@shared/date-key'
 import { createInitialData } from '../data/mock'
 import { useWorkstation } from '../store/useWorkstation'
 import {

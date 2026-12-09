@@ -8,7 +8,7 @@ import {
   type McpPermissionDecision,
   type McpPermissionResponse,
   type McpPolicyRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import type { AuditLog } from '../db/audit'
 import type { McpPolicyRepository } from '../db/mcp'
 

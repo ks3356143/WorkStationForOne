@@ -1,4 +1,4 @@
-import type { AgentSessionRecord, AgentSessionSummary } from '../../../shared/ipc'
+import type { AgentSessionRecord, AgentSessionSummary } from '@shared/ipc'
 import {
   ACTIVE_AGENT_KEY,
   bindAgentPersistence,

@@ -1,5 +1,5 @@
-import type { AgentRunRecord } from '../../../shared/ipc'
-import { dateKey } from '../../../shared/date-key'
+import type { AgentRunRecord } from '@shared/ipc'
+import { dateKey } from '@shared/date-key'
 
 export interface UsageSummary {
   runs: number

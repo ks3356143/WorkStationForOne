@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MIGRATIONS, migrate, openDatabase, userVersion } from './database'
 import { NoteRepository, planSearch } from './notes'
-import type { NoteRecord } from '../../shared/ipc'
+import type { NoteRecord } from '@shared/ipc'
 
 const dirs: string[] = []
 

@@ -1,4 +1,4 @@
-import type { AgentImageRef } from '../../../shared/ipc'
+import type { AgentImageRef } from '@shared/ipc'
 
 interface CacheOptions {
   maxEntries?: number

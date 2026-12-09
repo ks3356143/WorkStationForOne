@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import type { Task } from '../types'
-import { addDaysKey, dateKey } from '../../../shared/date-key'
+import { addDaysKey, dateKey } from '@shared/date-key'
 import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
 import { reminderBuckets, snoozeTime } from '../lib/reminder-center'
 import { useNow } from '../lib/useNow'

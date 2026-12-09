@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import type { AgentFileDiff } from '../../../../shared/agent-stream'
+import type { AgentFileDiff } from '@shared/agent-stream'
 
 const DiffView = lazy(() =>
   import('./FileDiffView').then((module) => ({ default: module.FileDiffView }))

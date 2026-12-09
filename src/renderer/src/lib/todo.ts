@@ -1,9 +1,9 @@
-import { addDaysKey } from '../../../shared/date-key'
+import { addDaysKey } from '@shared/date-key'
 import type { Task, TaskScope } from '../types'
 import { toMinutes } from './date'
 import { topLevel } from './subtasks'
 
-export { LIST_NAME_MAX, listNameError } from '../../../shared/task-list'
+export { LIST_NAME_MAX, listNameError } from '@shared/task-list'
 
 export interface TaskCounts {
   inbox: number

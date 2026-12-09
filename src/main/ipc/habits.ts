@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
-import { isDateKey } from '../../shared/date-key'
-import { IPC_CHANNELS, type HabitRecord } from '../../shared/ipc'
+import { isDateKey } from '@shared/date-key'
+import { assertBoolean } from '../validate'
+import { IPC_CHANNELS, type HabitRecord } from '@shared/ipc'
 import type { HabitRepository } from '../db/habits'
 
 const IPC = IPC_CHANNELS
@@ -49,8 +50,7 @@ export function registerHabitHandlers(repository: HabitRepository): void {
 
   ipcMain.handle(IPC.habitsSetCheckin, (_event, id: unknown, day: unknown, done: unknown) => {
     if (!isDateKey(day)) throw new TypeError('打卡日期无效')
-    if (typeof done !== 'boolean') throw new TypeError('打卡状态无效')
-    repository.setCheckin(assertId(id), day, done)
+    repository.setCheckin(assertId(id), day, assertBoolean(done, '打卡状态'))
   })
 
   ipcMain.handle(IPC.habitsCreate, (_event, name: unknown) => {

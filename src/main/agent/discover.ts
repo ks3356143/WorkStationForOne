@@ -1,7 +1,7 @@
 import type { Dirent } from 'node:fs'
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import type { DiscoveredAgentSession } from '../../shared/ipc'
+import type { DiscoveredAgentSession } from '@shared/ipc'
 
 const MAX_FILES = 300
 const MAX_PER_AGENT = 60

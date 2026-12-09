@@ -3,13 +3,13 @@ import type {
   ProviderTarget,
   ProviderTestResult,
   ProviderWireApi
-} from '../shared/ipc'
+} from '@shared/ipc'
 import {
   providerAuthScheme,
   providerEndpoint,
   type ProviderAuthScheme
-} from '../shared/provider-profile'
-import { classifyProviderError, classifyProviderStatus } from '../shared/provider-error'
+} from '@shared/provider-profile'
+import { classifyProviderError, classifyProviderStatus } from '@shared/provider-error'
 
 const DEFAULT_TIMEOUT_MS = 12_000
 const MAX_ERROR = 180

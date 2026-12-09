@@ -12,7 +12,7 @@ import {
   uninstallRuntime,
   versionFromTag
 } from './runtimes'
-import { RECOMMENDED_CLI_TOOLS } from '../../shared/recommendations'
+import { RECOMMENDED_CLI_TOOLS } from '@shared/recommendations'
 
 const dirs: string[] = []
 function tempDir(): string {

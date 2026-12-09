@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import type { BackupEntry } from '../../shared/ipc'
+import type { BackupEntry } from '@shared/ipc'
+import { quoteIdentifier } from './sql'
 
 export const BACKUP_DIR = 'backups'
 export const KEEP_BACKUPS = 10
@@ -48,10 +49,6 @@ export function pruneBackups(dir: string, keep = KEEP_BACKUPS): string[] {
   return removed
 }
 
-function quote(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`
-}
-
 /**
  * VACUUM INTO 生成一致性快照：不需要停写入，也不会拷到 WAL 中间态。
  * 目标文件必须不存在，所以先确保目录干净。
@@ -65,7 +62,7 @@ export function createBackup(db: DatabaseSync, dir: string, now = new Date()): s
     index += 1
     file = join(dir, base.replace(/\.db$/, `-${index}.db`))
   }
-  db.exec(`VACUUM INTO ${quote(file)}`)
+  db.exec(`VACUUM INTO ${quoteIdentifier(file)}`)
   pruneBackups(dir)
   return file
 }
@@ -120,7 +117,7 @@ export function createSafetyBackup(db: DatabaseSync, dir: string, now = new Date
     index += 1
     file = join(dir, `${base}-pre-${index}.db`)
   }
-  db.exec(`VACUUM INTO ${quote(file)}`)
+  db.exec(`VACUUM INTO ${quoteIdentifier(file)}`)
   pruneBackups(dir)
   return file
 }

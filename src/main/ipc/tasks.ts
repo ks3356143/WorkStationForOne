@@ -1,8 +1,8 @@
 import { ipcMain } from 'electron'
-import { assertNotEmpty, assertRecord, assertText } from '../validate'
-import { isDateKey } from '../../shared/date-key'
-import { isRepeatRule } from '../../shared/repeat'
-import { listNameError } from '../../shared/task-list'
+import { assertBoolean, assertNotEmpty, assertRecord, assertText } from '../validate'
+import { isDateKey } from '@shared/date-key'
+import { isRepeatRule } from '@shared/repeat'
+import { listNameError } from '@shared/task-list'
 import type { TaskRepository } from '../db/tasks'
 import {
   IPC_CHANNELS,
@@ -12,7 +12,7 @@ import {
   type TaskRecord,
   type TaskScheduleChange,
   type TaskTone
-} from '../../shared/ipc'
+} from '@shared/ipc'
 
 const IPC = IPC_CHANNELS
 
@@ -70,10 +70,7 @@ export function assertTaskRecord(value: unknown): TaskRecord {
     id: assertTaskId(record.id),
     title: assertText(record.title, '任务标题', MAX_TITLE),
     time: assertTime(record.time),
-    done: (() => {
-      if (typeof record.done !== 'boolean') throw new TypeError('任务完成状态无效')
-      return record.done
-    })(),
+    done: assertBoolean(record.done, '任务完成状态'),
     tag: record.tag === undefined ? undefined : assertLabel(record.tag, '任务标签'),
     tone: record.tone === undefined ? undefined : assertTone(record.tone),
     notes: record.notes === undefined ? '' : assertText(record.notes, '任务备注', MAX_NOTES),
@@ -187,8 +184,8 @@ export function registerTaskHandlers(repository: TaskRepository): void {
 
   ipcMain.handle(IPC.tasksSetDone, (_event, id: unknown, done: unknown) => {
     const taskId = assertTaskId(id)
-    if (typeof done !== 'boolean') throw new TypeError('完成状态无效')
-    if (!done) {
+    const value = assertBoolean(done, '完成状态')
+    if (!value) {
       repository.setDone(taskId, false)
       return null
     }

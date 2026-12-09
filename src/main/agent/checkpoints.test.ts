@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,6 +54,30 @@ describe('文件检查点', () => {
     const snapshots = captureFiles(root, ['a.ts', './a.ts', '../outside.ts', 'C:/Windows/win.ini'])
     expect(snapshots).toHaveLength(1)
     expect(snapshots[0]?.path).toBe('a.ts')
+  })
+
+  it('符号链接目录里的新文件不会落到工作区外', () => {
+    const root = workspace()
+    const outside = workspace()
+    symlinkSync(outside, join(root, 'link'), 'junction')
+
+    // 目标文件还不存在，但父目录是指向工作区外的链接：既不能抓快照，也不能回退。
+    expect(captureFiles(root, ['link/evil.txt'])).toEqual([])
+
+    const result = restoreFiles(root, [{ path: 'link/evil.txt', existed: false, content: null }])
+    expect(result).toEqual({ restored: 0, removed: 0, failed: ['link/evil.txt'] })
+    expect(existsSync(join(outside, 'evil.txt'))).toBe(false)
+  })
+
+  it('尚不存在的嵌套目录里的新文件仍可回退', () => {
+    const root = workspace()
+    const snapshots = captureFiles(root, ['deep/nested/new.ts'])
+    expect(snapshots).toEqual([{ path: 'deep/nested/new.ts', existed: false, content: null }])
+
+    mkdirSync(join(root, 'deep', 'nested'), { recursive: true })
+    writeFileSync(join(root, 'deep', 'nested', 'new.ts'), '临时内容')
+    expect(restoreFiles(root, snapshots)).toEqual({ restored: 0, removed: 1, failed: [] })
+    expect(existsSync(join(root, 'deep', 'nested', 'new.ts'))).toBe(false)
   })
 
   it('超大文件标记截断且拒绝回退', () => {

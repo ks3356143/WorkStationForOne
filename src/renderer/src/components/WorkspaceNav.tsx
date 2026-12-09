@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { summarizeFleet } from '../lib/fleet'
 import { deferredNewCount, dueQueue } from '../lib/learning'
 import { useNow } from '../lib/useNow'

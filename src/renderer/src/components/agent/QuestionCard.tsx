@@ -2,7 +2,7 @@ import { BeamLayer } from '../effects/BeamLayer'
 import { useEffect, useMemo, useState } from 'react'
 import { m } from 'motion/react'
 import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
-import type { AgentQuestionRequest } from '../../../../shared/agent-stream'
+import type { AgentQuestionRequest } from '@shared/agent-stream'
 import { SpringAccordion } from '../motion/SpringAccordion'
 
 interface QuestionCardProps {

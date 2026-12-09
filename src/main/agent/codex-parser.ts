@@ -1,4 +1,4 @@
-import type { AgentRunEvent } from '../../shared/agent-stream'
+import type { AgentRunEvent } from '@shared/agent-stream'
 import { buildCodexFileDiffs } from './file-diff'
 
 export const MAX_DETAIL = 120

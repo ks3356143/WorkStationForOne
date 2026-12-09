@@ -3,7 +3,7 @@ import type {
   BuiltinToolRecord,
   ToolSurfaceBundle,
   ToolSurfaceRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import {
   buildToolPriorityPrompt,
   cleanToolNote,
@@ -11,7 +11,7 @@ import {
   codexDeniedTools,
   codexFlags,
   nativeTools
-} from '../../shared/tool-surface'
+} from '@shared/tool-surface'
 import type { CapabilityRepository } from '../db/capabilities'
 import type { ToolPrefRepository } from '../db/tool-prefs'
 

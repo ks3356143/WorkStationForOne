@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
-import type { AgentRunEvent } from '../../../shared/agent-stream'
-import type { AgentEventEnvelope } from '../../../shared/ipc'
+import type { AgentRunEvent } from '@shared/agent-stream'
+import type { AgentEventEnvelope } from '@shared/ipc'
 import { useWorkstation } from '../store/useWorkstation'
 import { demoReply } from './agent'
 import { cacheMcpApprovalDeadline } from './mcp-approval-deadline'
-import { MCP_PERMISSION_TIMEOUT_MS } from '../../../shared/ipc'
+import { MCP_PERMISSION_TIMEOUT_MS } from '@shared/ipc'
 
 /** 把主进程推来的事件写进对应会话的线程 */
 function apply(event: AgentRunEvent, sessionId: string): void {

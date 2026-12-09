@@ -3,7 +3,7 @@ import { m } from 'motion/react'
 import { estimatedMinutes } from '../../lib/learning'
 import { DURATION, EASE_OUT } from '../../lib/motion'
 import { dailyReviewCounts, learningStats, ratingDistribution } from '../../lib/learning-stats'
-import type { LearningItemRecord, LearningReviewRecord } from '../../../../shared/ipc'
+import type { LearningItemRecord, LearningReviewRecord } from '@shared/ipc'
 import type { LearningItem } from '../../types'
 
 interface LearningStatsModalProps {

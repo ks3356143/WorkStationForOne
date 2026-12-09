@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { addDaysKey } from '../../../../shared/date-key'
-import type { TaskPatch } from '../../../../shared/ipc'
+import { addDaysKey } from '@shared/date-key'
+import type { TaskPatch } from '@shared/ipc'
 import type { Task } from '../../types'
 import {
   buildRepeatRule,
@@ -11,13 +11,14 @@ import {
   WEEKDAY_NAMES,
   type RepeatKind,
   type RepeatRule
-} from '../../../../shared/repeat'
+} from '@shared/repeat'
 import { childrenOf, subtaskProgress } from '../../lib/subtasks'
 import { taskToAgentPrompt } from '../../lib/agent-handoff'
 import { ComboSelect } from '../fields/ComboSelect'
 import { DatePicker } from '../fields/DatePicker'
 import { TimePicker } from '../fields/TimePicker'
 import { SpringAccordion } from '../motion/SpringAccordion'
+import { TaskAgentTrace } from './TaskAgentTrace'
 
 const ESTIMATES = [0, 15, 30, 60, 90, 120] as const
 
@@ -50,8 +51,8 @@ interface TaskEditorProps {
   onSave: (patch: TaskPatch) => void
   onDelete: () => void
   onClose: () => void
-  /** 把当前草稿交给 Agent：只预填输入栏，不自动发送 */
-  onHandoff: (prompt: string) => void
+  /** 把当前草稿保存并交给 Agent：先落库、再开专属会话，只预填输入栏不自动发送 */
+  onHandoff: (input: { patch: TaskPatch; prompt: string }) => Promise<void>
 }
 
 export function TaskEditor({
@@ -84,6 +85,8 @@ export function TaskEditor({
   const [repeatNth, setRepeatNth] = useState(initialRepeat?.nth ?? 1)
   const [repeatWeekday, setRepeatWeekday] = useState(initialRepeat?.weekday ?? 1)
   const [confirming, setConfirming] = useState(false)
+  const [handingOff, setHandingOff] = useState(false)
+  const [handoffError, setHandoffError] = useState<string | null>(null)
   const [actualMinutes, setActualMinutes] = useState<number | null>(null)
   const [pivotingSubtask, setPivotingSubtask] = useState<string | null>(null)
   const subtaskPivotTimer = useRef<number | null>(null)
@@ -131,10 +134,10 @@ export function TaskEditor({
     : null
   const repeatNext = repeatValue ? nextDueDate(repeatValue, dueDate || today) : ''
 
-  const save = () => {
+  const buildPatch = (): TaskPatch | null => {
     const nextTitle = title.trim()
-    if (!nextTitle) return
-    onSave({
+    if (!nextTitle) return null
+    return {
       title: nextTitle,
       notes,
       dueDate: dueDate || (time ? today : '') || null,
@@ -144,7 +147,37 @@ export function TaskEditor({
       plannedFor: plannedFor || null,
       estimateMinutes: estimate,
       repeat: repeatValue
-    })
+    }
+  }
+
+  const save = () => {
+    const patch = buildPatch()
+    if (patch) onSave(patch)
+  }
+
+  const handoff = async () => {
+    const patch = buildPatch()
+    if (!patch || handingOff) return
+    setHandingOff(true)
+    setHandoffError(null)
+    try {
+      await onHandoff({
+        patch,
+        prompt: taskToAgentPrompt({
+          title: patch.title ?? '',
+          notes,
+          dueDate: dueDate || undefined,
+          time,
+          priority,
+          list,
+          estimateMinutes: estimate
+        })
+      })
+    } catch (error) {
+      setHandoffError(error instanceof Error ? error.message : '交接失败')
+    } finally {
+      setHandingOff(false)
+    }
   }
 
   const setDate = (value: string) => {
@@ -471,22 +504,10 @@ export function TaskEditor({
         <button
           className="w1-todohand"
           type="button"
-          disabled={!title.trim()}
-          onClick={() =>
-            onHandoff(
-              taskToAgentPrompt({
-                title,
-                notes,
-                dueDate: dueDate || undefined,
-                time,
-                priority,
-                list,
-                estimateMinutes: estimate
-              })
-            )
-          }
+          disabled={!title.trim() || handingOff}
+          onClick={() => void handoff()}
         >
-          交给 Agent
+          {handingOff ? '正在交接…' : '交给 Agent'}
         </button>
         <button className="w1-todocancel" type="button" onClick={onClose}>
           收起
@@ -501,7 +522,14 @@ export function TaskEditor({
         >
           {confirming ? '再次点击确认删除' : '删除任务'}
         </button>
+        {handoffError ? (
+          <span className="w1-todohandofferror" role="alert">
+            {handoffError}
+          </span>
+        ) : null}
       </div>
+
+      <TaskAgentTrace taskId={task.id} />
     </form>
   )
 }

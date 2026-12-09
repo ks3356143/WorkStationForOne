@@ -4,8 +4,8 @@ import {
   replaceTasks,
   useWorkstation
 } from '../store/useWorkstation'
-import { dateKey } from '../../../shared/date-key'
-import type { ReminderApi, TaskDraft, TaskPatch, TaskRecord } from '../../../shared/ipc'
+import { dateKey } from '@shared/date-key'
+import type { ReminderApi, TaskDraft, TaskPatch, TaskRecord } from '@shared/ipc'
 import type { Task } from '../types'
 import { registerDomainRefresher } from '../store/domain-refresh'
 

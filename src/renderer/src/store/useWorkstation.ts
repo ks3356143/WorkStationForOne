@@ -16,22 +16,22 @@ import type {
   NotePatch,
   TaskDraft,
   TaskPatch
-} from '../../../shared/ipc'
+} from '@shared/ipc'
 import {
   appendStreamText,
   type AgentPermissionRequest,
   type AgentQuestionRequest
-} from '../../../shared/agent-stream'
-import { clozeFrontText } from '../../../shared/cloze'
+} from '@shared/agent-stream'
+import { clozeFrontText } from '@shared/cloze'
 import { createInitialData } from '../data/mock'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { agentSessionDate, agentSessionMeta, sessionFromRecord } from '../lib/agent'
 import { dailyNoteTitle, findDailyNote } from '../lib/daily-note'
 import { toChatMessage } from '../lib/chat-message'
 import { toggleCheckin } from '../lib/habits'
 import { dueQueue, isNewCard } from '../lib/learning'
 import { normalizeNewPerDay, persistNewPerDay, readStoredNewPerDay } from '../lib/learning-limit'
-import { scheduleReview } from '../../../shared/srs'
+import { scheduleReview } from '@shared/srs'
 import { MutationCoordinator } from '../lib/optimistic-mutation'
 import { clearMcpApprovalDeadline } from '../lib/mcp-approval-deadline'
 import { getDomainRefresher, type RefreshableDomain } from './domain-refresh'
@@ -218,7 +218,7 @@ interface WorkstationActions {
   toggleTask: (taskId: string) => void
   addTask: (draft: TaskDraft) => void
   addSubtask: (parentId: string, title: string) => void
-  updateTask: (taskId: string, patch: TaskPatch) => void
+  updateTask: (taskId: string, patch: TaskPatch) => Promise<boolean>
   removeTask: (taskId: string) => void
   restoreTask: (task: Task, index: number) => Promise<boolean>
   renameTaskList: (from: string, to: string) => void
@@ -244,6 +244,7 @@ interface WorkstationActions {
   clearAgentJump: () => void
   setAgentThread: (sessionId: string, messages: ChatMessage[]) => void
   createAgentSession: (agent?: AgentId, persona?: string) => void
+  createTaskAgentSession: (taskId: string, prompt: string) => Promise<void>
   /** 主进程新建的会话（团队）补进内存，避免要刷新才能看到 */
   addAgentSessions: (records: AgentSessionRecord[]) => void
   setAgentResume: (sessionId: string, resumeId: string) => void
@@ -528,16 +529,16 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
   },
 
   updateTask: (taskId, patch) => {
-    if (mutations.isPending(taskId)) return
+    if (mutations.isPending(taskId)) return Promise.resolve(false)
     const previous = get().tasks.find((task) => task.id === taskId)
-    if (!previous) return
+    if (!previous) return Promise.resolve(false)
     const next: TaskPatch = { ...patch }
     if (next.title !== undefined) {
       const title = next.title.trim()
-      if (!title) return
+      if (!title) return Promise.resolve(false)
       next.title = title
     }
-    if (Object.keys(next).length === 0) return
+    if (Object.keys(next).length === 0) return Promise.resolve(false)
 
     set((state) => ({
       tasks: state.tasks.map((task) => {
@@ -564,8 +565,8 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
       })
     }))
     const taskPersistence = persistence
-    if (!taskPersistence) return
-    void mutations
+    if (!taskPersistence) return Promise.resolve(true)
+    return mutations
       .mutate(`tasks:${taskId}`, () => taskPersistence.update(taskId, next), {
         rollback: () =>
           set((state) => ({
@@ -573,7 +574,11 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
           })),
         refresh: () => refreshDomain('tasks')
       })
-      .catch(reportPersistenceError)
+      .then(() => true)
+      .catch((error) => {
+        reportPersistenceError(error)
+        return false
+      })
   },
 
   addSubtask: (parentId, title) => {
@@ -884,6 +889,46 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
     })
   },
 
+  createTaskAgentSession: async (taskId, prompt) => {
+    const state = get()
+    const task = state.tasks.find((item) => item.id === taskId)
+    if (!task) throw new Error('任务不存在')
+    const current =
+      state.sessions.find((item) => item.id === state.activeSessionId && !item.archived) ??
+      state.sessions.find((item) => !item.archived)
+    const agent = current?.agent ?? 'claude'
+    const id = `s-${crypto.randomUUID()}`
+    const title = `${task.title} · Agent`.slice(0, 80)
+    const persistence = agentPersistence
+    const record = persistence
+      ? await persistence.createSession({ id, agent, title, taskId })
+      : {
+          id,
+          agent,
+          title,
+          taskId,
+          status: 'idle' as const,
+          ...(current?.workspace ? { workspace: current.workspace } : {}),
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        }
+    const now = Date.now()
+    const session = sessionFromRecord(record, 0, now)
+    set((next) => ({
+      sessions: [session, ...next.sessions],
+      threads: { ...next.threads, [id]: [] },
+      threadsLoaded: { ...next.threadsLoaded, [id]: true },
+      activeSessionId: id,
+      activeView: 'agent',
+      agentDraftText: prompt,
+      agentDraftSessionId: id,
+      agentDraftRequest: next.agentDraftRequest + 1,
+      permission: null,
+      resolution: null
+    }))
+    browserStorage()?.setItem(ACTIVE_AGENT_KEY, id)
+  },
+
   addAgentSessions: (records) => {
     if (records.length === 0) return
     const now = Date.now()
@@ -1080,7 +1125,8 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
       ...(record.workspace ? { workspace: record.workspace } : {}),
       ...(record.resumeId ? { resumeId: record.resumeId } : {}),
       ...(record.pendingFork ? { pendingFork: true } : {}),
-      ...(record.forkTurnId ? { forkTurnId: record.forkTurnId } : {})
+      ...(record.forkTurnId ? { forkTurnId: record.forkTurnId } : {}),
+      ...(record.taskId ? { taskId: record.taskId } : {})
     }
     set((state) => ({
       sessions: [session, ...state.sessions.filter((item) => item.id !== record.id)],
@@ -1106,7 +1152,8 @@ export const useWorkstation = create<WorkstationState>()((set, get) => ({
       ...(record.workspace ? { workspace: record.workspace } : {}),
       ...(record.resumeId ? { resumeId: record.resumeId } : {}),
       ...(record.pendingFork ? { pendingFork: true } : {}),
-      ...(record.forkTurnId ? { forkTurnId: record.forkTurnId } : {})
+      ...(record.forkTurnId ? { forkTurnId: record.forkTurnId } : {}),
+      ...(record.taskId ? { taskId: record.taskId } : {})
     }
     set((state) => ({
       sessions: [session, ...state.sessions.filter((item) => item.id !== record.id)],

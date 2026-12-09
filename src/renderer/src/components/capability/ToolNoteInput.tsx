@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { MAX_TOOL_NOTE } from '../../../../shared/tool-surface'
+import { MAX_TOOL_NOTE } from '@shared/tool-surface'
 
 /** 首选行的用途说明：Enter / 失焦保存，Esc 撤销；空值表示清空。 */
 export function ToolNoteInput({

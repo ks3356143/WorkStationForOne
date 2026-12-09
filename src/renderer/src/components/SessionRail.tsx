@@ -1,6 +1,6 @@
 import { BeamLayer } from './effects/BeamLayer'
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react'
-import type { AgentSessionSearchHit } from '../../../shared/ipc'
+import type { AgentSessionSearchHit } from '@shared/ipc'
 import { sortPinnedFirst } from '../lib/agent'
 import { useListAnimate } from '../lib/use-list-animate'
 import { useWorkstation } from '../store/useWorkstation'

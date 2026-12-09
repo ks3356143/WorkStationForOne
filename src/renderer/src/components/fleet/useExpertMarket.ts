@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { ExpertApi, ExpertMarketEntry, ExpertSourceRecord } from '../../../../shared/ipc'
+import type { ExpertApi, ExpertMarketEntry, ExpertSourceRecord } from '@shared/ipc'
 
 const errText = (error: unknown): string => (error instanceof Error ? error.message : '操作失败')
 

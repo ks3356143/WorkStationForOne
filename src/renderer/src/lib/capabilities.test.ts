@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  ExternalMcpServerRecord,
-  ExternalMcpToolRecord,
-  SkillMarketEntry
-} from '../../../shared/ipc'
+import type { ExternalMcpServerRecord, ExternalMcpToolRecord, SkillMarketEntry } from '@shared/ipc'
 import {
   filterMarket,
   formatCount,

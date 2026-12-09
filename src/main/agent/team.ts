@@ -4,7 +4,7 @@ import type {
   AgentTeamCreateInput,
   AgentTeamNoteRecord,
   AgentTeamSummary
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import type { AgentRepository } from '../db/agent'
 
 /** 多智能体编排地基：团队 = 一组共享 team_id 的会话 + 一块黑板。 */

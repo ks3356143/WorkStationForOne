@@ -1,4 +1,4 @@
-import type { AgentMessageRecord } from '../../../shared/ipc'
+import type { AgentMessageRecord } from '@shared/ipc'
 import type { ChatMessage, ToolCall } from '../types'
 
 /** 主进程消息记录 → 聊天行；导入历史保留只读标记。 */

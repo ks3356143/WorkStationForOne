@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AgentSessionSummary } from '../../../shared/ipc'
+import type { AgentSessionSummary } from '@shared/ipc'
 import { createInitialData } from '../data/mock'
 import { useWorkstation } from '../store/useWorkstation'
 import { hydrateAgent, type AgentHydrateDeps } from './agent-persistence'

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import { dateKey } from '../../../shared/date-key'
-import type { AgentRunRecord } from '../../../shared/ipc'
+import { dateKey } from '@shared/date-key'
+import type { AgentRunRecord } from '@shared/ipc'
 import { carryOverPatch } from '../lib/carry-over'
 import {
   DAILY_REVIEW_REASON_LABEL,

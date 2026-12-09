@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MIGRATIONS, migrate, openDatabase, userVersion } from './database'
 import { TaskRepository } from './tasks'
-import type { TaskRecord } from '../../shared/ipc'
+import type { TaskRecord } from '@shared/ipc'
 
 const dirs: string[] = []
 

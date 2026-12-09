@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentRunEvent } from '../../shared/agent-stream'
+import type { AgentRunEvent } from '@shared/agent-stream'
 import type { CodexMcpRuntime } from '../capabilities/codex-mcp'
 import type { ProviderRuntime } from '../providers'
 import {
@@ -884,5 +884,25 @@ process.stdin.on('data', (chunk) => {
     const error = events.find((event) => event.kind === 'error')
     expect(error?.kind === 'error' ? error.message : '').toContain('无法续接')
     expect(events.some((event) => event.kind === 'result')).toBe(false)
+  })
+})
+
+describe('超时与取消', () => {
+  it('超时结束记 timedOut，不算用户取消', async () => {
+    const dir = home()
+    const stub = join(dir, 'hang.cjs')
+    writeFileSync(stub, 'process.stdin.resume()\nsetInterval(() => {}, 1000)\n')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const { done } = run('挂住不结束', {
+        cli: { bin: process.execPath, prefixArgs: [stub], viaNode: true }
+      })
+      vi.advanceTimersByTime(15 * 60 * 1000)
+      const exit = await done
+
+      expect(exit).toMatchObject({ cancelled: false, timedOut: true })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

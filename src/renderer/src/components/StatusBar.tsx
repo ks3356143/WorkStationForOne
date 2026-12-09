@@ -9,7 +9,7 @@ import { useNow } from '../lib/useNow'
 import { formatHM } from '../lib/date'
 import { reminderBuckets } from '../lib/reminder-center'
 import { skinLabel, themeLabel } from '../lib/theme'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 
 interface StatusBarProps {
   notify: (text: string) => void

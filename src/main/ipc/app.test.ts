@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { IPC_CHANNELS } from '../../shared/ipc'
+import { IPC_CHANNELS } from '@shared/ipc'
 
 const { handle, fromWebContents } = vi.hoisted(() => ({
   handle: vi.fn(),

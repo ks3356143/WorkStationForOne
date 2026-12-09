@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LearningCsvRow } from '../../../shared/learning-csv'
+import type { LearningCsvRow } from '@shared/learning-csv'
 import { planImport } from './learning-import'
 
 function row(line: number, subject: string, title: string): LearningCsvRow {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentFileDiff } from '../../../shared/agent-stream'
+import type { AgentFileDiff } from './agent-stream'
 import { summarizeTurnChanges } from './turn-changes'
 
 function diff(overrides: Partial<AgentFileDiff> = {}): AgentFileDiff {

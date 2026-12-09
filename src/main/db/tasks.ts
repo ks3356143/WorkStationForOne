@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { runInTransaction } from './transaction'
 import type { AuditLog } from './audit'
-import { dateKey } from '../../shared/date-key'
-import { nextDueDate, type RepeatRule } from '../../shared/repeat'
+import { dateKey } from '@shared/date-key'
+import { nextDueDate, type RepeatRule } from '@shared/repeat'
 import type {
   TaskDraft,
   TaskPatch,
   TaskPriority,
   TaskRecord,
   TaskScheduleChange
-} from '../../shared/ipc'
+} from '@shared/ipc'
 
 interface TaskRow {
   id: string

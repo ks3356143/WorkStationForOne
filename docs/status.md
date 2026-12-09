@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.96.0**。设计依据：[可靠性、安全与性能设计](superpowers/specs/2026-11-29-reliability-security-performance-design.md)。三轨改造已完成；无数据库字段、IPC 通道或 preload 分组新增。
+> 当前版本：**v0.97.1**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理），无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -12,6 +12,9 @@
 - 恢复回滚若未完整还原 `pre` 主库，保留 `applying` 并阻止开库；损坏或无法解析的 `restore.json` 同样阻止开库并保留现场。需保留 `restore.json`、数据库、WAL 与 `pre` 文件人工处理。
 - `npm run release:check` 按 typecheck → check → test → smoke → verify → perf → package → package:smoke 严格执行；阶段与 CDP 调用有超时，Windows 进程树统一清理，DevTools/探针端口动态分配。verify 意外错误、缺失构建资产与非零退出均失败；perf 校验有效帧、p95/avg 帧预算、seed、长任务、渲染错误、交互延迟、400 节点布局 <50ms 与就绪 ≤250ms；便携包默认真实启动。
 - 2026-11-29 全面审计后验证：223 文件 / 1773 项单测通过；1180×720 与 1440×900 冒烟各 677/677；runtime-verify 250/250；perf 图谱布局 14ms、就绪 58ms、长任务 0、滚动 jank 0、任务勾选 19ms；便携 EXE 真启动通过；`release:check` 全链路退出 0。verify 控制台错误、perf 零帧与 fatal 负例均按预期非零退出。生产与开发依赖审计均为 0 漏洞。
+- 已修复（0.97.1，审查批次 M）：MCP 写入后的 `notifyChanged` 移出写事务；工具级失败按 `action:'fail'` 审计；幂等缓存限 500 条（FIFO）；`tasks_complete` 只在真有下一实例时返回 `next`；Claude 的 `writeMcpConfig` 失败中止回合并发 `error`；Codex exec 在「退出码 0 但无 `turn.completed`」时报错而不是伪造成功；检查点 `resolveInside` 解析最近存在的祖先 realpath；三个启动器与 IPC 映射区分「超时」与「用户取消」（超时显示「本轮已超时」）。
+- 已重构（0.97.1，审查批次 A）：新增 `@shared/*` 别名（`tsconfig.node.json` / `tsconfig.web.json` 的 `paths`、electron-vite 的 main / preload / renderer 与 `vitest.config.mts` 各配一处），350 处深相对引用改写为 `@shared/…`，删除 0 引用的 `@renderer/*` 死配置与两处死样式（`.w1-nlpreviewbtn`、`.w1-spring-accordion`）；`quoteIdentifier()` 统一到 `db/sql.ts`；`assertSourceName` 移到 `src/shared/plugin-source-name.ts`；IPC 入参校验统一走 `validate.ts`（新增 `assertPathString`，`agentLocalModelSet` 补 `assertRecord` 形状校验）。
+- 2026-12-09 验证：typecheck 与 `npm run check` 无错误；227 文件 / 1811 项单测通过；冒烟 682/682、零控制台报错；runtime-verify 250/250；三端构建产物中无残留 `@shared` 外部引用。
 
 ## 数据 · 外壳 · 持久化
 
@@ -39,6 +42,7 @@
 - 已实现：提醒静音（0.39.0，DB v34）。提醒中心每行「今天不再提醒」按 `task_id + 本地日期` 写入 `reminder_mutes`，主进程轮询与状态栏计数共用同一集合；同一天改时间仍不提醒，换天自动恢复。底部显示「今天已静音 N 项 · 恢复全部」，提示条可撤销；硬删除任务级联清理，启动与跨天清理过期记录。静音只影响通知与提醒中心，不改任务本身。
 - 已实现：收件箱整理（0.71.0）。任务视图收集箱标题栏显示「开始整理」，打开逐条整理面板：当前任务可设清单、截止日期与优先级，或标记完成、两段确认删除、留到以后；保存才写回任务，面板显示进度与完成汇总。队列只处理未完成、无清单的顶层任务；不新增 IPC 或数据库表。顺带修复 ComboBox（`ComboSelect`）Esc 关闭后 Popover 把焦点还给输入框导致下拉重新打开的问题（`Popover.restoreFocus`）。新增 14 项冒烟、2 项截图。
 - 已实现：任务 / 笔记交给 Agent（0.63.0）。任务详情把标题 / 清单 / 优先级 / 截止 / 时间 / 时长 / 备注拼成提示词；笔记详情提供总结 / 续写两种模式，先保存当前草稿再切视图。两者只预填 Composer、不自动发送；无会话时新建 Claude 会话，工作区未选时输入保持禁用。提示词纯函数在 `lib/agent-handoff.ts`（20000 字上限），Composer 消费后清空 store 草稿，切视图回来不会重复填。
+- 已实现：任务 × Agent 交接闭环（0.97.0，DB v57）。任务详情「交给 Agent」先保存当前草稿（`updateTask()` 返回 `false` 时中止交接并显示行内错误），再为每次交接新建专属关联会话（`agent_sessions.task_id`）；沿用当前未归档会话的 Agent（没有时用 Claude），继承最近非空工作区，提示词只预填、不自动发送。一个任务可有多个关联会话，一个会话最多关联一个任务；任务软删除保留关联，彻底删除由 `ON DELETE SET NULL` 解除。Agent 回合成功只显示「新结果」，任务始终由用户手动完成。
 
 ## 今日看板
 
@@ -104,6 +108,7 @@
 - 已实现：孤儿图片回收（0.73.0）。移除未发送的图片 chip 走新增窄 IPC `agent:discard-image`，主进程确认无消息引用才删文件；启动时 `pruneOrphanImages(<dataDir>/agent/images, listImageRefs())` 兜底清理崩溃 / 切会话遗留的未引用文件，保留被引用与无关文件。新增 1 项单测。
 - 已修复 / 优化：消息模型标签（DB v46）：`init` 事件的真实模型写进本轮助手消息并落库，消息行显示 `message.model ?? 默认标签`；MCP 写入事务失败审计改记 `fail`；问题卡等待超 1 分钟提示（不自动作答）；Codex 技能启停去掉重复工具面拉取；Claude 内置目录标注内部工具 ToolSearch（常开）。新增 3 项单测、1 项迁移断言。
 - 已实现：Composer `/` 提示词模板库（0.86.0，DB v54）。`prompt_templates` 表 + `PromptTemplateRepository`（名称≤80、正文≤20000）+ `prompts` IPC 组（list/save/remove，preload 第 14 组，`WS_API_KEYS` 与 runtime-verify 同步）。设置页「提示词模板」分区管理（新建/编辑/两段确认删除）；Agent 输入框 `/` 触发选择器（纯函数 `lib/prompt-slash.ts`：matchSlash/filterTemplates/applyTemplate/firstPlaceholder，镜像 @ 提及，↑↓/Enter/Tab/Esc），插入正文后选中首个 `{变量}` 占位。新增 16 项单测（11 纯函数 + 5 仓储）、4 项冒烟。
+- 已实现：任务追踪与来源任务 chip（0.97.0，DB v57）。任务详情「Agent 追踪」由 `agent:task-trace` 从关联会话的最新助手消息与工具 diff 派生（最多 20 条、摘要 240 字），不存第二份成果；显示状态点、失败标记、文件改动统计与「打开」入口，归档会话保留并标「已归档」，删除会话只移除该行，读取失败显示可重试错误行。会话头部来源任务 chip 点击回任务详情，任务软删除显示「来源任务已删除」并禁用，彻底删除后 chip 消失。分叉继承 `task_id`。追踪刷新用渲染层 `Session.meta`（回合结束由 `withAgentMeta` 重写）作签名，运行中不逐 token 拉取。
 
 ## 智能体突破计划（0.80.0–0.85.0，DB v48–v53）
 
@@ -145,7 +150,9 @@
 - 已优化：按需加载（0.70.0）。首屏渲染 JS 从 2.99 MB 降到 1.24 MB；任务 / 笔记 / 学习 / Agent / 设置 / 舰队按视图加载，Markdown 渲染与文件 diff 预览按需加载；Markdown 块从 862 KB 降到 698 KB（`lowlight` + `highlight.js` 语言子集，移除 `rehype-highlight`）。加载期间用 `StatePlaceholder`，命令面板保持静态加载。不新增 IPC 或表。
 - 已修复 / 重构：Markdown 高亮与学习组件模块化（0.70.1）。0.70.0 的自定义 lowlight 高亮插件没有递归进入根节点，代码块实际未高亮；现抽到 `lib/markdown-highlight.ts` 并补 4 项单测（`pre > code`、语言别名、未知语言、内联 code）。学习卡片行与新建表单拆到 `LearningItemRow` / `NewCardForm`，`LearningView` 只保留卡片库编排。冒烟长会话交接用例等待 Agent 视图卸载与导航就绪，消除懒加载时序 flake。不新增 IPC 或表。
 - 已实现：炫酷样式与专注增强（0.88.0）。① 年/日进度环（`lib/time-progress.ts` 纯函数 + SVG 环，今日视图 ambient）；② 聚光描边（`SpotlightLayer` 加 `.w1-spotborder` 子层，radial-gradient 随 `--spot-x/y` + mask-composite 只露 1px 环，复用指针系统）；③ 全息箔光（专注盒 `.w1-focus-foil`，soft-light + 斜向渐变带扫过，仅强调面）；④ 专注环境音（`lib/ambient-audio.ts` Web Audio 本地合成白噪音/雨声，关→白→雨循环，退出释放）。②③ 受 motion-off/reduced-motion 控制。新增 10 项单测（7 进度 + 3 噪声）、5 项冒烟。
-- 已实现：炫酷交互第二批（0.89.0）。① 卡片 3D 微倾（pointer-effects 写 `--tilt-x/y`，今日 bento 卡片 perspective±2.5°，不用 preserve-3d）；② 聚焦淡化（`.w1-bento:hover .w1-card:not(:hover)` opacity，纯 CSS）；③ 完成彩带（canvas-confetti，专注完成仅一次，disableForReducedMotion）；④ 数字滚动（`lib/count-up.ts` + useCountUp，今日头部统计）。①② 受 motion-off 控制。新增 6 项单测、1 项冒烟。
+- 已实现：炫酷交互第二批（0.89.0）。① 卡片 3D 微倾（已于 2026-12-08 按用户要求移除，见下）；② 聚焦淡化（`.w1-bento:hover .w1-card:not(:hover)` opacity，纯 CSS）；③ 完成彩带（canvas-confetti，专注完成仅一次，disableForReducedMotion）；④ 数字滚动（`lib/count-up.ts` + useCountUp，今日头部统计）。② 受 motion-off 控制。新增 6 项单测、1 项冒烟。
+- 已移除（2026-12-08，用户明确要求）：今日 bento 卡片 3D 微倾。删除 `03-dashboard.css` 的 `.w1-bento .w1-card` perspective/rotateX/Y 两条规则与 `pointer-effects.ts` 的 `--tilt-x/y` 写入；卡片 hover 仍保留基础 `translateY(-3px)` 上浮，聚光（`--spot-x/y`）与聚焦淡化不变。冒烟断言改为「今日卡片不再 3D 微倾」。
+- 已修复（2026-12-08，用户反馈）：hover 时卡片内出现的斜方块。根因是 Shift Card 错层 `.w1-shiftlayer`（`11-motion.css`）静止 `rotate(-0.6deg)`、hover `rotate(0.7deg)`，其内框 `<i>`（inset 9px 玻璃描边）随之旋转；已去掉两处 rotate，只保留位移。复选框与祖先链的计算样式本就是 `none`，此前查卡片 3D 微倾是找错方向。新增冒烟断言「Shift 错层不旋转（内框不歪）」。
 - 已实现：新功能批（0.90.0）。① 自定义主题强调色（`lib/accent.ts` hex→RGB/HSL 色相旋转派生副色，设置页颜色选择器覆盖 --ac-rgb/--ac2-rgb，localStorage 持久化+启动应用+重置）；② CSV 文件预览（`shared/csv.ts` 通用解析，工作区 .csv 渲染吸顶表头表格）；③ 会话时间轴（舰队「时间轴」视图，`buildTimeline`/`groupTimelineByDay` 近 14 天运行按日分组倒序，join 会话标题，点击打开；0.92.0 抽成 `fleet/TimelinePanel.tsx`）。新增 17 项单测（7 CSV + 7 accent + 3 时间轴）、5 项冒烟。
 - 已实现：全局氛围特效（0.91.0，`components/effects/AmbientEffects.tsx`）。胶片颗粒（静态 SVG feTurbulence，opacity 0.05 normal 混合）、极光漂移（多团软渐变合成器慢漂 26–38s，不用 blur）、全局微粒子尘（canvas ≤120 粒子 1/4 分辨率，窗口隐藏暂停 rAF，`lib/dust.ts` seedParticles 可测）、HUD 网格（极淡透视网格径向淡出）。均 pointer-events:none、尊重 motion-off/reduced-motion。perf 复测 jank 0、视图切换 58–67ms。新增 4 项单测、2 项冒烟。
 - 已实现：舒服体验批（0.92.0）。① 呼吸引导（`lib/breathing.ts` 吸-屏-呼 4-2-4 节奏球，今日「呼吸」入口，reduced-motion 静态说明）；② 按钮弹簧回弹（全局 :active 释放 spring 过冲）；③ 完成轻音+祝贺（`lib/chime.ts` Web Audio 柔和音 + 鼓励文案，设置「完成提示音」开关持久化）；④ 平滑滚动（非虚拟容器 scroll-behavior:smooth）。新增 9 项单测（6 呼吸 + 3 提示音）、5 项冒烟。
@@ -160,6 +167,7 @@
 
 ## 验证 · 性能
 
+- 已验证：0.97.0 完整回归通过。`npm run typecheck` / `npm run check` 通过（Biome 0 错误，5 条既有 info）；`npm test` 224 文件 / 1790 项通过；`npm run smoke` 1440×900 与 1180×720 各 681 项 / 0 失败 / 0 控制台错误（含来源任务 chip 宽度与视口内、任务追踪行不横向溢出的几何断言）；`npm run verify` 250/250、意外控制台错误 0；`npm run perf` 笔记 / 任务 / Agent 三个长列表与 auto-animate `jank=0`、交互窗口长任务 0、任务勾选 17–20ms、视图切换 75–114ms、图谱 400 节点布局 14–15ms / 就绪 53–66ms。perf 长任务门禁只统计滚动到 auto-animate 的交互窗口；图谱写入与 800 笔记预热阶段的 prepareCount/prepareSamples 仅作诊断输出，不参与门槛（图表预热阶段偶发 50–59ms 长任务会记录但不会造成门禁失败）。截图不作为本轮门禁，几何断言覆盖两种尺寸的溢出检查。
 - 已验证：0.95.0 完整回归通过。`npm run typecheck` / `npm run check` 通过（Biome 0 错误，5 条既有 info）；`npm test` 200 文件 / 1652 项通过；`npm run smoke` 669 项 / 0 失败 / 0 控制台错误；`npm run verify` 250/250；`npm run perf` 滚动与 auto-animate `jank=0`、长任务 0、任务勾选 16ms、视图切换 63–67ms。
 - 已验证：0.94.0 完整回归通过。`npm run typecheck` / `npm run check` 通过（Biome 0 错误，5 条既有 info）；`npm test` 190 文件 / 1635 项通过；`npm run smoke` 657 项 / 0 失败 / 0 控制台错误；`npm run verify` 250/250；`npm run perf` 滚动与 auto-animate `jank=0`、长任务 0、任务勾选 17ms、视图切换 63–67ms。最终独立审查无 Critical / Important 阻断。
 - 未实现：审批规则只有工作区级精确匹配（无通配符、无持久拒绝），Bash / Write / Edit 等敏感工具不进入工作区规则，只能单次或本会话允许（不落库）。Codex app-server 与 MCP 已用 DeepSeek `deepseek-flash` + Responses 在桌面临时工作区验证过读取、写入与审计，`thread/fork` 真分叉（含任意回合 `lastTurnId`）也已用同一 Provider 验证；HTTP 外部 MCP 已用本机 Streamable HTTP 探针验证连接、请求头透传与 SSE 工具清单，并用真实 Claude + DeepSeek 验证外部 MCP 写入工具与原生 Write 经审批卡「允许一次」后执行；公网无鉴权 Server（DeepWiki，SSE + 真实远程工具调用）、无凭据 401（Semgrep）与带密钥的 Context7（应用内添加/信任/测试返回 `resolve-library-id` / `query-docs`，有效 Key 调用工具返回真实库结果、无效 Key 被拒）已实测；真实 Notion OAuth 已完成浏览器授权（连接测试列出 69 个工具，重启后仍为 `connected`），真实退出登录已于 2026-11-04 验证（UI、`mcp_oauth` 删除、审计与重启持久化均符合预期）；其他 Codex Provider 仍未实测（OAuth 本地 mock 覆盖发现 → DCR → PKCE → 回调 → Token → 运行时 Bearer）。2026-11-04 真实库迁移已验证：打包版把真实库从 v36 迁到 v40，任务 8 / 笔记 4 / 学习 33 / 习惯 6 / Provider 2 数量不变；`agent_checkpoints`、`agent_sessions.plan_mode`、`agent_messages.context_files` 与 `images_json` 均已建立，迁移前自动备份已生成。

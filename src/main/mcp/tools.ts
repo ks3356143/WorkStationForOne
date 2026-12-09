@@ -1,4 +1,4 @@
-import { addDaysKey, dateKey, isDateKey } from '../../shared/date-key'
+import { addDaysKey, dateKey, isDateKey } from '@shared/date-key'
 import type {
   HabitRecord,
   LearningItemRecord,
@@ -9,7 +9,7 @@ import type {
   TaskPatch,
   TaskPriority,
   TaskRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import type { AuditEntry } from '../db/audit'
 import { assertNotEmpty } from '../validate'
 import {
@@ -327,7 +327,8 @@ function tasksComplete(args: Record<string, unknown>, data: McpData): McpToolRes
     return ok({
       ok: true,
       task: task ? taskView(task) : { id },
-      next: next ? taskView(next) : null
+      // completeTask 对已完成的任务原样返回自身；只有真正新建的下一实例才算 next。
+      next: next && next.id !== id ? taskView(next) : null
     })
   } catch (error) {
     return fail(error instanceof Error ? error.message : '完成任务失败')

@@ -1,4 +1,4 @@
-import type { ExternalMcpServerRecord, SkillMarketEntry } from '../../../shared/ipc'
+import type { ExternalMcpServerRecord, SkillMarketEntry } from '@shared/ipc'
 
 /** 一行一个 KEY=VALUE；空行与 # 注释跳过。 */
 export function parseKeyValueLines(text: string): Record<string, string> {

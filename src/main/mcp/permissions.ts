@@ -1,9 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import {
-  MCP_PERMISSION_TIMEOUT_MS,
-  type McpDomain,
-  type McpPermissionRequest
-} from '../../shared/ipc'
+import { MCP_PERMISSION_TIMEOUT_MS, type McpDomain, type McpPermissionRequest } from '@shared/ipc'
 import type { AuditLog } from '../db/audit'
 
 export type McpPermissionOutcome = 'once' | 'session' | 'workspace' | 'deny' | 'timeout'

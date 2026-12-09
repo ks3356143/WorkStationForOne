@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { TASK_DRAG_TYPE, timeFromRatio } from '../lib/dnd'
 import { withViewTransition } from '../lib/view-transition'
 import { formatDateLine, formatHM, getTimeMarkerPercent, toMinutes } from '../lib/date'

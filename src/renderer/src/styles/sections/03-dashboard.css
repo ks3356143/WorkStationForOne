@@ -350,20 +350,9 @@
   gap: 16px;
 }
 
-/* 聚焦淡化：hover 某卡时其余卡淡出，视线聚焦；只动 opacity，不与卡片微倾的 transform 冲突 */
+/* 聚焦淡化：hover 某卡时其余卡淡出，视线聚焦；只动 opacity */
 .w1-bento:hover .w1-card:not(:hover) {
   opacity: 0.6;
-}
-
-/* 卡片 3D 微倾：随指针 ±2.5°，--tilt-x/y 由 pointer-effects 写入；不用 preserve-3d 避免玻璃压平 */
-.w1-bento .w1-card {
-  transform: perspective(900px) rotateX(calc(var(--tilt-x, 0) * 1deg))
-    rotateY(calc(var(--tilt-y, 0) * 1deg));
-}
-
-.w1-bento .w1-card:hover {
-  transform: translateY(-3px) perspective(900px) rotateX(calc(var(--tilt-x, 0) * 1deg))
-    rotateY(calc(var(--tilt-y, 0) * 1deg));
 }
 
 .w1-card {

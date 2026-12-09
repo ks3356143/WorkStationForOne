@@ -1,7 +1,8 @@
 import { readdirSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { MEM_STARTERS } from '../../shared/mem-starters'
+import { MEM_STARTERS } from '@shared/mem-starters'
+import { quoteIdentifier } from './sql'
 
 export interface Migration {
   version: number
@@ -11,7 +12,7 @@ export interface Migration {
 }
 
 function sqlLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`
+  return quoteIdentifier(value)
 }
 
 /**
@@ -944,6 +945,15 @@ export const MIGRATIONS: Migration[] = [
       CREATE INDEX idx_focus_task ON focus_sessions (task_id);
       CREATE INDEX idx_focus_started ON focus_sessions (started_at);
     `
+  },
+  {
+    version: 57,
+    sql: `
+      ALTER TABLE agent_sessions
+        ADD COLUMN task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL;
+      CREATE INDEX idx_agent_sessions_task
+        ON agent_sessions(task_id, updated_at DESC);
+    `
   }
 ]
 
@@ -1002,7 +1012,7 @@ function backupBeforeMigrate(db: DatabaseSync, version: number): void {
     if (!main?.file) return
     // 保留最近 3 份，避免备份无限增长。
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    db.exec(`VACUUM INTO '${main.file.replace(/'/g, "''")}.v${version}-${stamp}.bak'`)
+    db.exec(`VACUUM INTO ${quoteIdentifier(`${main.file}.v${version}-${stamp}.bak`)}`)
     pruneBackups(main.file)
   } catch (error) {
     // 备份失败不应阻断迁移，但要在日志里留痕。

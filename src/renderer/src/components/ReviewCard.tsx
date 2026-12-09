@@ -1,5 +1,5 @@
 import { SpotlightLayer } from './effects/SpotlightLayer'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { deferredNewCount, dueQueue, estimatedMinutes, subjectStacks } from '../lib/learning'
 import { useNow } from '../lib/useNow'
 import { useWorkstation } from '../store/useWorkstation'

@@ -21,7 +21,7 @@ import type {
   SkillMarketEntry,
   SkillMarketSnapshot,
   SkillRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 
 // 用 HTTPS + sparse，避免依赖用户的 SSH 配置；完整 clone 在本机网络下会超时。
 const OFFICIAL_MARKETPLACE = 'https://github.com/anthropics/claude-plugins-official'

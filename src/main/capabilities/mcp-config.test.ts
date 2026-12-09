@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ExternalMcpServerRecord } from '../../shared/ipc'
+import type { ExternalMcpServerRecord } from '@shared/ipc'
 import { exportMcpConfig, parseMcpConfig } from './mcp-config'
 
 const server = (over: Partial<ExternalMcpServerRecord>): ExternalMcpServerRecord => ({

@@ -1,4 +1,4 @@
-import type { McpToolApproval } from '../../shared/ipc'
+import type { McpToolApproval } from '@shared/ipc'
 
 export interface CodexMcpServerInput {
   key: string

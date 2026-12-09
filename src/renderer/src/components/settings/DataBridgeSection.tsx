@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { BuiltinToolRecord, McpDomain, McpMode, McpPolicyRecord } from '../../../../shared/ipc'
+import type { BuiltinToolRecord, McpDomain, McpMode, McpPolicyRecord } from '@shared/ipc'
 import { MCP_DOMAIN_LABELS, MCP_MODE_LABELS } from '../../lib/labels'
 
 interface DataBridgeSectionProps {

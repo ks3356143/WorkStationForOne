@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { averageEnergy, averageMood, moodTrend, type MoodPoint } from '../lib/mood'
 import { DURATION, EASE_OUT } from '../lib/motion'
 import { useMood } from '../lib/use-mood'

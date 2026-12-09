@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import { BUILTIN_EXPERTS } from '../../shared/experts'
-import type { ExpertRecord, ExpertSaveInput, ExpertSourceRecord } from '../../shared/ipc'
+import { BUILTIN_EXPERTS } from '@shared/experts'
+import type { ExpertRecord, ExpertSaveInput, ExpertSourceRecord } from '@shared/ipc'
 
 interface ExpertRow {
   id: string

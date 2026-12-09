@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
 import { LayoutGroup, m } from 'motion/react'
 import type { Task } from '../../types'
-import { addDaysKey } from '../../../../shared/date-key'
+import { addDaysKey } from '@shared/date-key'
 import { WEEKDAY_CN } from '../../lib/date'
 import {
   clearDropZones,

@@ -1,5 +1,5 @@
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs'
-import type { AgentMessageRecord, AgentToolRecord } from '../../shared/ipc'
+import type { AgentMessageRecord, AgentToolRecord } from '@shared/ipc'
 import { findLocalSessionFile, looksSystemic, stripSystemTags } from './discover'
 
 export const MAX_HISTORY_MESSAGES = 200

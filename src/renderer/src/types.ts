@@ -2,7 +2,7 @@ import type {
   AgentFileDiff,
   AgentPermissionRequest,
   AgentQuestionRequest
-} from '../../shared/agent-stream'
+} from '@shared/agent-stream'
 import type {
   AgentImageRef,
   LearningItemRecord,
@@ -10,7 +10,7 @@ import type {
   Skin,
   TaskRecord,
   Theme
-} from '../../shared/ipc'
+} from '@shared/ipc'
 
 export type AgentId = 'claude' | 'codex'
 export type TaskFilter = 'all' | 'todo' | 'done'
@@ -68,6 +68,8 @@ export interface Session {
   persona?: string
   /** 多智能体编排：同一团队的会话共享黑板 */
   teamId?: string
+  /** 任务到 Agent 的闭环关联 */
+  taskId?: string
 }
 
 export interface AgentStream {

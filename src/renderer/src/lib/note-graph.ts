@@ -1,4 +1,4 @@
-import type { NoteGraph, NoteGraphEdge, NoteGraphNode } from '../../../shared/ipc'
+import type { NoteGraph, NoteGraphEdge, NoteGraphNode } from '@shared/ipc'
 
 export const NOTE_GRAPH_WIDTH = 1000
 export const NOTE_GRAPH_HEIGHT = 620

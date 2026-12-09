@@ -1,6 +1,6 @@
-import { addDaysKey, dateKey, daysBetweenKeys } from '../../../shared/date-key'
-import type { LearningItemRecord, LearningRating, LearningReviewRecord } from '../../../shared/ipc'
-import { retrievability } from '../../../shared/srs'
+import { addDaysKey, dateKey, daysBetweenKeys } from '@shared/date-key'
+import type { LearningItemRecord, LearningRating, LearningReviewRecord } from '@shared/ipc'
+import { retrievability } from '@shared/srs'
 import { estimatedMinutes } from './learning'
 
 export const FORECAST_DAYS = 7

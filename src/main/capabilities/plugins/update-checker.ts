@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { PluginAgent } from '../../../shared/ipc'
+import type { PluginAgent } from '@shared/ipc'
 import type { CapabilityRepository } from '../../db/capabilities'
 import type { McpServerService } from '../mcp-servers'
 import type { PluginSourceService } from './sources-service'

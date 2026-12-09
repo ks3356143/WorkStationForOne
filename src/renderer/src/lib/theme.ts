@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom'
-import type { Skin, Theme } from '../../../shared/ipc'
+import type { Skin, Theme } from '@shared/ipc'
 import { motionDisabled } from './motion'
 
 // 与 src/renderer/public/theme-init.js 中的键保持一致：该脚本在样式表加载前同步读取。

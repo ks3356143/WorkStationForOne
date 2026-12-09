@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ApprovalRuleRecord } from '../../shared/ipc'
+import type { ApprovalRuleRecord } from '@shared/ipc'
 import type { AgentRepository } from '../db/agent'
 import type { ApprovalRuleRepository } from '../db/approval-rules'
 import type { AuditLog } from '../db/audit'

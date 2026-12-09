@@ -6,7 +6,7 @@ import type {
   ProviderSaveInput,
   ProviderTarget,
   ProviderWireApi
-} from '../../shared/ipc'
+} from '@shared/ipc'
 
 interface ProviderRow {
   id: string

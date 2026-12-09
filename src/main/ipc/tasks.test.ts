@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 
 const { registerTaskHandlers, registerTaskHandlersIPC } = await import('./tasks')
-const { IPC_CHANNELS } = await import('../../shared/ipc')
+const { IPC_CHANNELS } = await import('@shared/ipc')
 
 describe('IPC 入参校验', () => {
   it('拒绝非对象任务', () => {

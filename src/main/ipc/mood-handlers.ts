@@ -1,7 +1,7 @@
 import { ipcMain } from 'electron'
 import type { MoodRepository } from '../db/mood'
-import { isDateKey } from '../../shared/date-key'
-import { IPC_CHANNELS, type MoodSaveInput } from '../../shared/ipc'
+import { isDateKey } from '@shared/date-key'
+import { IPC_CHANNELS, type MoodSaveInput } from '@shared/ipc'
 
 const IPC = IPC_CHANNELS
 

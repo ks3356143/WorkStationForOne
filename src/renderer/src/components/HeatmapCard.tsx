@@ -1,5 +1,5 @@
 import { SpotlightLayer } from './effects/SpotlightLayer'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { completionHeatmap, heatLevel } from '../lib/heatmap'
 import { useNow } from '../lib/useNow'
 import { useWorkstation } from '../store/useWorkstation'

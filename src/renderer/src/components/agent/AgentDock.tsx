@@ -10,7 +10,7 @@ import type {
   AgentRollbackResult,
   McpPermissionDecision,
   ProviderProfileRecord
-} from '../../../../shared/ipc'
+} from '@shared/ipc'
 import { FolderIcon } from '../Glyphs'
 import { Composer } from './Composer'
 import { DockHeader } from './DockHeader'
@@ -24,11 +24,12 @@ import { CheckpointSheet } from './CheckpointSheet'
 import { friendlyMessage } from '../../lib/errors'
 import { activeProviderLabel } from '../../lib/provider-label'
 import { messageToNote, messageToTask } from '../../lib/agent-capture'
+import { markTaskAgentSeen } from '../../lib/task-agent-view'
 import { shouldShowStandaloneTyping } from '../../lib/agent-stream-ui'
-import { buildVerifyPrompt } from '../../../../shared/verify-repair'
+import { buildVerifyPrompt } from '@shared/verify-repair'
 import { toChatMessage } from '../../lib/chat-message'
 import { StatePlaceholder } from '../StatePlaceholder'
-import { canForkWithCli } from '../../../../shared/fork'
+import { canForkWithCli } from '@shared/fork'
 import {
   INITIAL_THREAD_WINDOW,
   THREAD_WINDOW_STEP,
@@ -112,6 +113,32 @@ export function AgentDock({ notify }: AgentDockProps) {
   const permissionTasks = useWorkstation((state) =>
     state.permission?.sessionId === state.activeSessionId ? state.tasks : EMPTY_TASKS
   )
+  const openTask = useWorkstation((state) => state.openTask)
+  const sourceTaskId = useWorkstation(
+    (state) => state.sessions.find((item) => item.id === state.activeSessionId)?.taskId
+  )
+  // 任务不存在（软删除 / 已从 store 移除）时 chip 显示「已删除」并禁用。
+  const sourceTaskRecord = useWorkstation((state) =>
+    sourceTaskId ? state.tasks.find((item) => item.id === sourceTaskId) : undefined
+  )
+  const sourceTask = useMemo(() => {
+    if (!sourceTaskId) return undefined
+    return sourceTaskRecord
+      ? { id: sourceTaskRecord.id, title: sourceTaskRecord.title }
+      : { id: sourceTaskId, title: '来源任务已删除', deleted: true }
+  }, [sourceTaskId, sourceTaskRecord])
+  // 从会话栏直接打开关联会话同样要清掉任务追踪的「新结果」徽标。
+  const latestAssistantId = useMemo(() => {
+    for (let cursor = thread.length - 1; cursor >= 0; cursor -= 1) {
+      const entry = thread[cursor]
+      if (entry?.role === 'assistant' && !entry.imported) return entry.id
+    }
+    return undefined
+  }, [thread])
+  useEffect(() => {
+    if (!sourceTaskId || !latestAssistantId) return
+    markTaskAgentSeen(sourceTaskId, activeId, latestAssistantId)
+  }, [sourceTaskId, activeId, latestAssistantId])
   const sendMessage = useWorkstation((state) => state.sendMessage)
   const retryMessage = useWorkstation((state) => state.retryMessage)
   const resolvePermission = useWorkstation((state) => state.resolvePermission)
@@ -726,6 +753,8 @@ export function AgentDock({ notify }: AgentDockProps) {
         counts={counts}
         status={activeSession.status}
         onSwitch={switchAgent}
+        sourceTask={sourceTask}
+        onOpenTask={openTask}
       />
 
       <div className="w1-term">

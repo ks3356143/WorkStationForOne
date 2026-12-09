@@ -56,6 +56,7 @@ export const IPC_CHANNELS = {
   agentSearchSessions: 'agent:search-sessions',
   agentExportSession: 'agent:export-session',
   agentCreateSession: 'agent:create-session',
+  agentTaskTrace: 'agent:task-trace',
   agentUpdateSession: 'agent:update-session',
   agentDeleteSession: 'agent:delete-session',
   agentForkSession: 'agent:fork-session',

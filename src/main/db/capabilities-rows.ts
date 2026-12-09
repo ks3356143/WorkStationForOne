@@ -9,7 +9,7 @@ import type {
   PluginSourceKind,
   PluginSourceRecord,
   SkillRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 
 /** 数据库行 → 领域对象。只做形状转换，不查别的表。 */
 

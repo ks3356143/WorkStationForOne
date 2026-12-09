@@ -100,6 +100,67 @@
   animation: none;
 }
 
+/* 关联会话的来源任务：玻璃细线 chip，标题单行省略 */
+.w1-agenttask {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 320px;
+  height: 26px;
+  margin-right: auto;
+  padding: 0 9px;
+  border: 1px solid rgb(var(--ac2-rgb) / 0.28);
+  background: rgb(var(--panel-2-rgb) / 0.34);
+  color: var(--fg);
+  font: 500 11.5px / 1 var(--mono);
+  text-align: left;
+  transition:
+    border-color var(--dur-ui) var(--ease-out),
+    background-color var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
+}
+
+.w1-agenttask > span {
+  flex: none;
+  color: var(--ac2-fg);
+  letter-spacing: 0.06em;
+}
+
+.w1-agenttask b {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 500 12px / 1 var(--sans);
+  color: var(--fg);
+}
+
+.w1-agenttask:hover:not(:disabled) {
+  border-color: rgb(var(--ac2-rgb) / 0.5);
+  background: rgb(var(--ac2-rgb) / 0.1);
+  color: var(--fg-strong);
+}
+
+.w1-agenttask:disabled {
+  border-color: rgb(var(--bd-rgb) / 0.4);
+  background: rgb(var(--panel-2-rgb) / 0.2);
+  color: var(--mu);
+  cursor: default;
+}
+
+.w1-agenttask:disabled b,
+.w1-agenttask:disabled > span {
+  color: var(--mu);
+}
+
+@media (max-width: 1180px) {
+  /* 窄窗口优先保住 tab 与状态，chip 收到更短 */
+  .w1-agenttask {
+    max-width: 190px;
+  }
+}
+
 .w1-term {
   flex: none;
   height: 34px;

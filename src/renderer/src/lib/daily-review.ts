@@ -1,5 +1,5 @@
-import { addDaysKey, dateKey } from '../../../shared/date-key'
-import type { AgentRunRecord } from '../../../shared/ipc'
+import { addDaysKey, dateKey } from '@shared/date-key'
+import type { AgentRunRecord } from '@shared/ipc'
 import type { Habit, LearningItem, Task } from '../types'
 import { topLevel } from './subtasks'
 import { formatCost } from './usage'

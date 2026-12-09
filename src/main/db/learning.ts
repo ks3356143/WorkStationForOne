@@ -2,15 +2,15 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { runInTransaction } from './transaction'
 import type { AuditLog } from './audit'
-import { dateKey } from '../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import type {
   LearningDraft,
   LearningItemRecord,
   LearningPatch,
   LearningRating,
   LearningReviewRecord
-} from '../../shared/ipc'
-import { scheduleReview } from '../../shared/srs'
+} from '@shared/ipc'
+import { scheduleReview } from '@shared/srs'
 
 interface LearningRow {
   id: string

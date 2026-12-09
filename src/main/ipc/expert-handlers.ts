@@ -6,7 +6,7 @@ import { ExpertService } from '../capabilities/experts'
 import { enablePluginForAgent } from '../capabilities/plugins/enable'
 import type { AuditLog } from '../db/audit'
 import type { ExpertRepository } from '../db/experts'
-import { IPC_CHANNELS } from '../../shared/ipc'
+import { IPC_CHANNELS } from '@shared/ipc'
 import {
   assertExpertActivateInput,
   assertExpertId,

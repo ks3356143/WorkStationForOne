@@ -1,4 +1,4 @@
-import type { AgentKind, ProviderProfileRecord } from '../../../shared/ipc'
+import type { AgentKind, ProviderProfileRecord } from '@shared/ipc'
 
 /** 当前目标激活的 Provider 标签；没有激活配置时返回 undefined（继承 CLI）。 */
 export function activeProviderLabel(

@@ -1,4 +1,4 @@
-import type { PluginAgent } from '../../shared/ipc'
+import type { PluginAgent } from '@shared/ipc'
 import { compareVersion } from './plugins/adapters'
 
 export interface UpdateCandidate {

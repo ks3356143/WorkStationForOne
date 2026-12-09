@@ -1,4 +1,4 @@
-import type { TaskPatch } from '../../../shared/ipc'
+import type { TaskPatch } from '@shared/ipc'
 import type { Task } from '../types'
 
 /** 顺延：计划日一律改到目标日；截止日在截止线或更早时也改到目标日。 */

@@ -1,4 +1,4 @@
-import { dateKey } from '../../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { weekKeys } from '../../lib/habits'
 import type { Habit } from '../../types'
 

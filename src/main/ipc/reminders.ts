@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
-import { isDateKey } from '../../shared/date-key'
-import { IPC_CHANNELS } from '../../shared/ipc'
+import { isDateKey } from '@shared/date-key'
+import { IPC_CHANNELS } from '@shared/ipc'
 import type { ReminderMuteRepository } from '../db/reminders'
 import type { TaskRepository } from '../db/tasks'
 import { assertTaskId } from './tasks'

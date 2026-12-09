@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import type { AgentCheckpointRecord } from '../../shared/ipc'
+import type { AgentCheckpointRecord } from '@shared/ipc'
 
 function normalizeWorkspace(value: string): string {
   const absolute = resolve(value)

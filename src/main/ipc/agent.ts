@@ -14,16 +14,17 @@ import { CheckpointAccumulator } from '../agent/checkpoint-accumulator'
 import { filePathsFromInput, restoreFiles } from '../agent/checkpoints'
 import { buildClaudeFileDiffs } from '../agent/file-diff'
 import { toCheckpointView } from '../agent/checkpoints'
-import { assertRecord } from '../validate'
+import { assertFilled, assertPathString, assertRecord } from '../validate'
 import { imageDataUrl, imagePath, readImageBase64, removeImage, saveImage } from '../agent/images'
 import { listWorkspaceEntries, readWorkspaceText } from '../agent/workspace'
 import { startCodexAppServerRun } from '../agent/codex-app-server'
 import { startCodexRun } from '../agent/codex'
 import type { AuditLog } from '../db/audit'
 import type { AgentRepository } from '../db/agent'
+import type { TaskRepository } from '../db/tasks'
 import type { NoteRepository } from '../db/notes'
-import { clampSystemPrefix, compactTurns } from '../../shared/context-budget'
-import { guardNote, scanUntrusted } from '../../shared/prompt-guard'
+import { clampSystemPrefix, compactTurns } from '@shared/context-budget'
+import { guardNote, scanUntrusted } from '@shared/prompt-guard'
 import type {
   McpEndpoint,
   McpExternalApprovalDecision,
@@ -33,13 +34,13 @@ import type {
 } from '../mcp/server'
 import type { ProviderRuntime } from '../providers'
 import type { AgentCapabilityRuntime } from '../capabilities'
-import type { ProviderTarget } from '../../shared/ipc'
-import { IPC_CHANNELS, type AgentImportResult, type AgentSessionRecord } from '../../shared/ipc'
-import { summarizeToolInput, type AgentRunEvent } from '../../shared/agent-stream'
-import { toolKind } from '../../shared/eval-metrics'
-import { canForkWithCli } from '../../shared/fork'
-import { planModeDenial, planModePrompt } from '../../shared/plan-mode'
-import { toolSurfaceDenial } from '../../shared/tool-surface'
+import type { ProviderTarget } from '@shared/ipc'
+import { IPC_CHANNELS, type AgentImportResult, type AgentSessionRecord } from '@shared/ipc'
+import { summarizeToolInput, type AgentRunEvent } from '@shared/agent-stream'
+import { toolKind } from '@shared/eval-metrics'
+import { canForkWithCli } from '@shared/fork'
+import { planModeDenial, planModePrompt } from '@shared/plan-mode'
+import { toolSurfaceDenial } from '@shared/tool-surface'
 import {
   assertAgentCreateInput,
   assertAgentId,
@@ -62,7 +63,7 @@ import { assertCheckpointRollback } from '../agent/checkpoint-policy'
 import { loadToolSurface } from '../agent/tool-surface'
 import type { LocalModelRepository } from '../db/local-model'
 import type { ExpertRepository } from '../db/experts'
-import { buildExpertCandidate } from '../../shared/evolution'
+import { buildExpertCandidate } from '@shared/evolution'
 import { isLocalEndpoint } from '../agent/local-model'
 
 const IPC = IPC_CHANNELS
@@ -104,6 +105,8 @@ export interface McpAccess {
 export interface AgentHandlerOptions {
   getWindow: () => BrowserWindow | null
   repository: AgentRepository
+  /** 主进程负责校验任务存在性；渲染层不能指定任意工作区 */
+  tasks: TaskRepository
   /** 笔记检索作为跨会话记忆来源；省略时不注入记忆块 */
   notes?: NoteRepository
   /** 本地模型配置；省略时该接口不可用 */
@@ -265,10 +268,7 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
 
   ipcMain.handle(IPC.agentWorkspaceFile, (_event, sessionId: unknown, path: unknown) => {
     const workspace = workspaceFor(sessionId)
-    if (typeof path !== 'string' || path.length > MAX_WORKSPACE) {
-      throw new TypeError('文件路径无效')
-    }
-    return readWorkspaceText(workspace, path)
+    return readWorkspaceText(workspace, assertPathString(path, '文件路径', MAX_WORKSPACE))
   })
 
   ipcMain.handle(IPC.agentOpenWorkspace, async (_event, sessionId: unknown) => {
@@ -379,7 +379,7 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
   })
   ipcMain.handle(IPC.agentLocalModelSet, (_event, value: unknown) => {
     if (!localModel) throw new Error('本地模型配置不可用')
-    const record = value as Record<string, unknown>
+    const record = assertRecord(value, '本地模型配置')
     const baseUrl = typeof record.baseUrl === 'string' ? record.baseUrl.trim() : ''
     const model = typeof record.model === 'string' ? record.model.trim() : ''
     const enabled = record.enabled === true
@@ -500,9 +500,34 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
     return { ...result, mode }
   })
 
-  ipcMain.handle(IPC.agentCreateSession, (_event, value: unknown) =>
-    repository.createSession(assertAgentCreateInput(value))
-  )
+  ipcMain.handle(IPC.agentCreateSession, (_event, value: unknown) => {
+    const input = assertAgentCreateInput(value)
+    if (input.taskId && !options.tasks.find(input.taskId)) {
+      throw new Error('任务不存在或已删除')
+    }
+    // 只有任务交接才继承工作区；普通新建会话保持空工作区并沿用既有选择门槛。
+    let inheritedWorkspace: string | undefined
+    if (input.taskId) {
+      for (const candidate of repository.recentWorkspaces()) {
+        try {
+          inheritedWorkspace = assertWorkspacePath(candidate)
+          break
+        } catch {
+          // 目录已删除或移动：继续找更早的有效工作区。
+        }
+      }
+    }
+    return repository.createSession({
+      ...input,
+      ...(inheritedWorkspace ? { workspace: inheritedWorkspace } : {})
+    })
+  })
+
+  ipcMain.handle(IPC.agentTaskTrace, (_event, value: unknown) => {
+    const taskId = assertAgentId(value, '任务 id')
+    if (!options.tasks.find(taskId)) throw new Error('任务不存在或已删除')
+    return repository.taskTrace(taskId)
+  })
 
   ipcMain.handle(IPC.agentUpdateSession, (_event, id: unknown, value: unknown) => {
     const sessionId = assertAgentId(id, '会话 id')
@@ -546,8 +571,8 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
   })
 
   ipcMain.handle(IPC.agentExportSession, async (_event, id: unknown) => {
-    if (typeof id !== 'string' || !id.trim()) throw new TypeError('会话 id 无效')
-    const session = repository.findSession(id.trim())
+    const sessionId = assertFilled(id, '会话 id', 120)
+    const session = repository.findSession(sessionId)
     if (!session) throw new Error('会话不存在')
     const messages = repository.listMessagesForSession(session.id)
     const markdown = buildSessionMarkdown(session, messages)
@@ -822,11 +847,13 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
       const onExit = ({
         code,
         stderr,
-        cancelled
+        cancelled,
+        timedOut
       }: {
         code: number | null
         stderr: string
         cancelled: boolean
+        timedOut: boolean
       }) => {
         runs.delete(runId)
         checkpointRuns.delete(runId)
@@ -863,14 +890,14 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
           questionRuns.delete(requestId)
         }
         repository.finishRun(runId, {
-          ok: !cancelled && (runResult?.ok ?? code === 0),
+          ok: !cancelled && !timedOut && (runResult?.ok ?? code === 0),
           cancelled,
           ...(runResult?.costUsd !== undefined ? { costUsd: runResult.costUsd } : {}),
           ...(runResult?.durationMs !== undefined ? { durationMs: runResult.durationMs } : {}),
           ...(runResult?.turns !== undefined ? { turns: runResult.turns } : {})
         })
         // 回合成功后刷新滚动摘要：长线程压缩成首条意图 + 最近若干条，下一轮续摘要而非断片。
-        if (!cancelled && (runResult?.ok ?? code === 0)) {
+        if (!cancelled && !timedOut && (runResult?.ok ?? code === 0)) {
           try {
             const turns = repository
               .listMessagesForSession(input.sessionId)
@@ -897,6 +924,10 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
         }
         if (cancelled) {
           emit({ kind: 'error', message: '已取消' })
+          return
+        }
+        if (timedOut) {
+          emit({ kind: 'error', message: '本轮已超时' })
           return
         }
         if (code !== 0) {

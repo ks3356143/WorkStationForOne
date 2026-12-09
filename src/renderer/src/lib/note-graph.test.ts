@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { NoteGraph, NoteGraphEdge } from '../../../shared/ipc'
+import type { NoteGraph, NoteGraphEdge } from '@shared/ipc'
 import {
   clampGraphZoom,
   graphKeyAction,

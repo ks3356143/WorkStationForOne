@@ -5,11 +5,11 @@ import type {
   SkillRecord,
   ToolSurfaceBundle,
   UpdateCandidateRecord
-} from '../../../../shared/ipc'
+} from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
 import { fallbackCopy } from '../../lib/clipboard'
 import { replaceById } from '../../lib/collections'
-import { buildToolPriorityPrompt } from '../../../../shared/tool-surface'
+import { buildToolPriorityPrompt } from '@shared/tool-surface'
 import { PluginsTab } from './PluginsTab'
 import { SkillsTab } from './SkillsTab'
 import { McpTab } from './McpTab'

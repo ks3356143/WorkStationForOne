@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { PromptTemplateRecord } from '../../../../shared/ipc'
+import type { PromptTemplateRecord } from '@shared/ipc'
 import { useListAnimate } from '../../lib/use-list-animate'
 
 /** 设置页「提示词模板」管理：Composer 输入 / 可插入这些模板，{变量} 为占位。 */

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { FocusRecord } from '../../../shared/ipc'
+import type { FocusRecord } from '@shared/ipc'
 
 /** 读取近 7 天专注记录供统计；专注落库由 FocusOverlay 完成，这里只读。 */
 export function useFocus() {

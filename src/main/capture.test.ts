@@ -56,7 +56,7 @@ vi.mock('electron', () => {
 
 const { ipcMain } = await import('electron')
 const { openCaptureWindow, registerCaptureHandlers } = await import('./capture')
-const { IPC_CHANNELS } = await import('../shared/ipc')
+const { IPC_CHANNELS } = await import('@shared/ipc')
 
 function captureCreateHandler() {
   const repository = { create: vi.fn((draft) => draft) }

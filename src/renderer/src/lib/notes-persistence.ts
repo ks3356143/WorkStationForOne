@@ -1,5 +1,5 @@
 import { bindNotePersistence, replaceNotes, useWorkstation } from '../store/useWorkstation'
-import type { NotePatch, NoteRecord } from '../../../shared/ipc'
+import type { NotePatch, NoteRecord } from '@shared/ipc'
 import type { Note } from '../types'
 import { registerDomainRefresher } from '../store/domain-refresh'
 

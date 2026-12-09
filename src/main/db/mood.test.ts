@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { migrate, openDatabase } from './database'
-import { dateKey, addDaysKey } from '../../shared/date-key'
+import { dateKey, addDaysKey } from '@shared/date-key'
 import { MoodRepository } from './mood'
 
 const dirs: string[] = []

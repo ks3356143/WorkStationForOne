@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import { addDaysKey, dateKey } from '../../../shared/date-key'
-import type { AgentRunRecord, LearningReviewRecord } from '../../../shared/ipc'
+import { addDaysKey, dateKey } from '@shared/date-key'
+import type { AgentRunRecord, LearningReviewRecord } from '@shared/ipc'
 import { carryOverPatch } from '../lib/carry-over'
 import {
   WEEKLY_RATING_LABEL,

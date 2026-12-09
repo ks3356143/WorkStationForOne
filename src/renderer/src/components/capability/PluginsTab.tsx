@@ -6,7 +6,7 @@ import type {
   SkillInspection,
   SkillMarketSnapshot,
   SkillRecord
-} from '../../../../shared/ipc'
+} from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
 import { useListAnimate } from '../../lib/use-list-animate'
 import { replaceById } from '../../lib/collections'

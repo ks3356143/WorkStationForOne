@@ -9,7 +9,7 @@ import type {
   PluginAgent,
   PluginSourceKind,
   PluginSourceRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import {
   MCP_OAUTH_COLUMNS,
   MCP_SERVER_COLUMNS,

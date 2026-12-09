@@ -1,5 +1,5 @@
-import type { FocusRecord } from '../../../shared/ipc'
-import { addDaysKey, dateKey } from '../../../shared/date-key'
+import type { FocusRecord } from '@shared/ipc'
+import { addDaysKey, dateKey } from '@shared/date-key'
 
 export interface FocusDayBar {
   day: string

@@ -2,7 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentRunEvent } from '../../shared/agent-stream'
+import type { AgentRunEvent } from '@shared/agent-stream'
 import type { CodexMcpRuntime } from '../capabilities/codex-mcp'
 import type { ProviderRuntime } from '../providers'
 import { resolveCodexCli, type AgentCli } from './cli'
@@ -189,7 +189,13 @@ export interface CodexRunOptions {
   /** 托管运行时目录前缀；注入子进程 PATH */
   runtimePathPrefix?: string
   onEvent: (event: AgentRunEvent) => void
-  onExit: (info: { code: number | null; stderr: string; cancelled: boolean }) => void
+  onExit: (info: {
+    code: number | null
+    stderr: string
+    cancelled: boolean
+    /** 超时被杀；与用户主动取消分开上报 */
+    timedOut: boolean
+  }) => void
   /** 省略时按环境解析；显式传 null 表示「没有可用的 CLI」 */
   cli?: AgentCli | null
 }
@@ -296,6 +302,7 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
   const cli = options.cli === undefined ? resolveCodexCli() : options.cli
   const sessionId = randomUUID()
   let cancelled = false
+  let timedOut = false
   let settled = false
   let sawResult = false
   let sawError = false
@@ -303,13 +310,17 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
 
   if (!cli) {
     options.onEvent({ kind: 'error', message: '未找到 Codex CLI，请先安装并登录 codex' })
-    queueMicrotask(() => options.onExit({ code: null, stderr: '', cancelled: false }))
+    queueMicrotask(() =>
+      options.onExit({ code: null, stderr: '', cancelled: false, timedOut: false })
+    )
     return { sessionId, cancel: () => {}, respondPermission: () => false }
   }
 
   if (options.provider && !options.home) {
     options.onEvent({ kind: 'error', message: 'Codex Provider 缺少隔离目录' })
-    queueMicrotask(() => options.onExit({ code: null, stderr: '', cancelled: false }))
+    queueMicrotask(() =>
+      options.onExit({ code: null, stderr: '', cancelled: false, timedOut: false })
+    )
     return { sessionId, cancel: () => {}, respondPermission: () => false }
   }
   if (options.provider && options.home) {
@@ -367,15 +378,16 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
     settled = true
     clearTimeout(timer)
     flush('', true)
-    if (!cancelled && !sawResult && !sawError && code === 0) {
-      sawResult = true
-      options.onEvent({ kind: 'result', ok: true })
+    if (!cancelled && !timedOut && !sawResult && !sawError && code === 0) {
+      sawError = true
+      // 没有 turn.completed 就不能当成功：与 app-server 路径保持一致。
+      options.onEvent({ kind: 'error', message: 'Codex 进程结束，但没有返回完成事件' })
     }
-    options.onExit({ code, stderr, cancelled })
+    options.onExit({ code, stderr, cancelled, timedOut })
   }
 
   const timer = setTimeout(() => {
-    cancelled = true
+    timedOut = true
     child.kill()
   }, RUN_TIMEOUT_MS)
 

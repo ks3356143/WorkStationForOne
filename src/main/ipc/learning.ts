@@ -1,9 +1,9 @@
 import { writeFile } from 'node:fs/promises'
 import { dialog, ipcMain } from 'electron'
-import { clozeFrontText, validateCloze } from '../../shared/cloze'
+import { clozeFrontText, validateCloze } from '@shared/cloze'
 import { assertNotEmpty, assertRecord, assertText } from '../validate'
-import { dateKey, isDateKey } from '../../shared/date-key'
-import { LEARNING_LIMITS, serializeLearningCsv } from '../../shared/learning-csv'
+import { dateKey, isDateKey } from '@shared/date-key'
+import { LEARNING_LIMITS, serializeLearningCsv } from '@shared/learning-csv'
 import type { LearningRepository } from '../db/learning'
 import {
   IPC_CHANNELS,
@@ -13,7 +13,7 @@ import {
   type LearningKind,
   type LearningPatch,
   type LearningRating
-} from '../../shared/ipc'
+} from '@shared/ipc'
 
 const IPC = IPC_CHANNELS
 
@@ -253,9 +253,7 @@ export function registerLearningHandlers(repository: LearningRepository): void {
   })
 
   ipcMain.handle(IPC.learningExport, async (_event, subject: unknown) => {
-    if (subject !== undefined && typeof subject !== 'string') throw new TypeError('科目无效')
-    const target = typeof subject === 'string' ? subject.trim() : ''
-    if (target.length > MAX_SUBJECT) throw new TypeError('科目过长')
+    const target = subject === undefined ? '' : assertText(subject, '科目', MAX_SUBJECT).trim()
 
     const cards = repository
       .list()

@@ -8,7 +8,7 @@
 
 - 冒烟 JSON 的 `summary` 区分 `passed`、`failed`、`skipped`；`skipped` 不计入通过或失败。周一没有过去日期时，两条补打卡检查记为 skipped；`WS_SMOKE_FORCE_MONDAY=1 npm run smoke` 可确定性验证该分支（`skipped: 2`，退出码仍为 0）。
 - `npm run verify` 使用动态 DevTools 与 Node Inspector 端口，任何意外控制台错误、未捕获异常、构建资产缺失或断言失败都会非零退出；报告写入 `.screenshots/runtime-report.json`，目录不存在时自动创建。主题圆形揭示包含全屏快照开销，切换门禁为 60ms（三帧预算）。
-- `npm run perf` 要求 seed 为 800 笔记 / 500 任务 / 150 消息，滚动与 auto-animate 至少 10 帧、`jank=0` 且 avg/p95 ≤20ms、长任务为 0、视图切换 ≤120ms、勾选 ≤50ms、400 节点环状图谱布局 <50ms / 就绪 ≤250ms 且无新增长任务、无渲染错误；失败仍输出 `PERF_RESULT`。
+- `npm run perf` 要求 seed 为 800 笔记 / 500 任务 / 150 消息，滚动与 auto-animate 至少 10 帧、`jank=0` 且 avg/p95 ≤20ms、**交互窗口**长任务为 0（从滚动测试开始到 auto-animate 结束；数据灌入与 400 节点图谱预热只记 `prepareCount`/`prepareSamples`，不计入门禁）、视图切换 ≤120ms、勾选 ≤50ms、400 节点环状图谱布局 <50ms / 就绪 ≤250ms 且无新增长任务、无渲染错误；失败仍输出 `PERF_RESULT`。
 - `WS_SMOKE_UI_SIZE=1180x720 npm run smoke` 在最小窗口尺寸验证月视图独立滚动与末周可见；普通列表共享转场、计划跨列焦点、motion-off 设置面板与笔记详情 Tab 循环也有固定断言。
 - `npm run package` 默认真实启动隔离数据根下的便携 EXE；`npm run package:smoke` 可独立复验已有产物。两者都不调用模型或访问网络。
 - `npm run release:check` 严格按 typecheck → check → test → smoke → verify → perf → package → package:smoke 执行，任一阶段非零即停止；每阶段默认 15 分钟看门狗，超时杀掉 Windows 进程树并返回非零。冒烟 Provider/MCP 探针使用临时端口，CDP 调用也有独立超时。

@@ -1,4 +1,4 @@
-import type { LearningCsvRow } from '../../../shared/learning-csv'
+import type { LearningCsvRow } from '@shared/learning-csv'
 
 /** 导入去重键：科目 + 正面，精确匹配。 */
 export function importKey(subject: string, title: string): string {

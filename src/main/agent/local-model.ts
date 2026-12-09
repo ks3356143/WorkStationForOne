@@ -1,7 +1,7 @@
 // 离线本地模型：只把会话内容发给回环地址上的 OpenAI 兼容端点做摘要。
 // 抽样式摘要是同步兜底，这里失败一律返回 null，绝不阻塞或破坏回合。
 
-import type { LocalModelConfig } from '../../shared/ipc'
+import type { LocalModelConfig } from '@shared/ipc'
 
 export type { LocalModelConfig }
 

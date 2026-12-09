@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { McpBridge } from '../mcp/server'
 import {
   buildClaudeArgs,
@@ -11,9 +11,21 @@ import {
   withProviderEnv,
   type RunHandle
 } from './claude'
-import type { AgentRunEvent } from '../../shared/agent-stream'
+import type { AgentRunEvent } from '@shared/agent-stream'
+import type { AgentCli } from './cli'
 
 const STUB = join(process.cwd(), 'scripts/stub-agent.cjs')
+
+/** 写一个只做一件事的临时 CLI 脚本，用完即删。 */
+function tempCli(name: string, body: string): { cli: AgentCli; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'wsfo-claude-'))
+  const file = join(dir, name)
+  writeFileSync(file, body)
+  return {
+    cli: { bin: process.execPath, prefixArgs: [file], viaNode: true },
+    cleanup: () => rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 function run(
   prompt: string,
@@ -28,7 +40,7 @@ function run(
 ) {
   return new Promise<{
     events: AgentRunEvent[]
-    exit: { code: number | null; cancelled: boolean }
+    exit: { code: number | null; cancelled: boolean; timedOut: boolean }
   }>((done) => {
     const events: AgentRunEvent[] = []
     startClaudeRun({
@@ -39,7 +51,11 @@ function run(
       ...(autoApprove ? { autoApprove } : {}),
       ...(images ? { images } : {}),
       onEvent: (event) => events.push(event),
-      onExit: (info) => done({ events, exit: { code: info.code, cancelled: info.cancelled } })
+      onExit: (info) =>
+        done({
+          events,
+          exit: { code: info.code, cancelled: info.cancelled, timedOut: info.timedOut }
+        })
     })
   })
 }
@@ -523,5 +539,57 @@ describe('startClaudeRun · stub 链路', () => {
     expect(events[0]).toMatchObject({ kind: 'error' })
     expect(String((events[0] as { message: string }).message)).toContain('未找到 Claude CLI')
     expect(exit.code).toBeNull()
+  })
+})
+
+describe('MCP 临时配置写入失败', () => {
+  it('不静默降级：报错并结束本轮，不启动 CLI', async () => {
+    const saved = { tmp: process.env.TMP, temp: process.env.TEMP }
+    // 让 mkdtempSync 失败：临时目录不存在
+    process.env.TMP = 'Z:/wsfo-missing-root'
+    process.env.TEMP = 'Z:/wsfo-missing-root'
+    try {
+      const events: AgentRunEvent[] = []
+      let exited = false
+      const handle = startClaudeRun({
+        prompt: '需要数据桥',
+        cwd: process.cwd(),
+        cli: { bin: process.execPath, prefixArgs: [STUB], viaNode: true },
+        mcp: { url: 'http://127.0.0.1:1/mcp', token: 't' },
+        onEvent: (event) => events.push(event),
+        onExit: () => {
+          exited = true
+        }
+      })
+
+      expect(exited).toBe(false)
+      handle.cancel()
+      await Promise.resolve()
+
+      expect(exited).toBe(true)
+      expect(events).toEqual([{ kind: 'error', message: '写入 MCP 临时配置失败，已中止本轮' }])
+    } finally {
+      if (saved.tmp === undefined) delete process.env.TMP
+      else process.env.TMP = saved.tmp
+      if (saved.temp === undefined) delete process.env.TEMP
+      else process.env.TEMP = saved.temp
+    }
+  })
+})
+
+describe('超时与取消', () => {
+  it('超时结束记 timedOut，不算用户取消', async () => {
+    const hanging = tempCli('hang.cjs', 'process.stdin.resume()\nsetInterval(() => {}, 1000)\n')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const running = run('挂住不结束', undefined, hanging.cli)
+      vi.advanceTimersByTime(15 * 60 * 1000)
+      const { exit } = await running
+
+      expect(exit).toMatchObject({ cancelled: false, timedOut: true })
+    } finally {
+      vi.useRealTimers()
+      hanging.cleanup()
+    }
   })
 })

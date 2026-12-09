@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import type { EnvironmentCheckRecord } from '../../shared/ipc'
+import type { EnvironmentCheckRecord } from '@shared/ipc'
 import { resolveCommand } from '../agent/cli'
 
 const TIMEOUT = 4000

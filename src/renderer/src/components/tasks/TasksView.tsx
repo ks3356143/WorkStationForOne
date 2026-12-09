@@ -1,7 +1,7 @@
 import { type DragEvent as ReactDragEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
-import { addDaysKey, dateKey } from '../../../../shared/date-key'
-import type { TaskDraft, TaskPatch } from '../../../../shared/ipc'
+import { addDaysKey, dateKey } from '@shared/date-key'
+import type { TaskDraft, TaskPatch } from '@shared/ipc'
 import type { TaskScope, TaskViewMode } from '../../types'
 import {
   filterTasksByScope,
@@ -94,7 +94,7 @@ export function TasksView({ notify }: TasksViewProps) {
   const scope = useWorkstation((state) => state.taskScope)
   const setScope = useWorkstation((state) => state.setTaskScope)
   const composeTask = useWorkstation((state) => state.composeTask)
-  const composeAgent = useWorkstation((state) => state.composeAgent)
+  const createTaskAgentSession = useWorkstation((state) => state.createTaskAgentSession)
   const taskComposerRequest = useWorkstation((state) => state.taskComposerRequest)
   const taskJumpId = useWorkstation((state) => state.taskJumpId)
   const clearTaskJump = useWorkstation((state) => state.clearTaskJump)
@@ -926,8 +926,15 @@ export function TasksView({ notify }: TasksViewProps) {
                               }
                               expandListTask(task.id, source)
                             }}
-                            onHandoff={(prompt) => {
-                              composeAgent(prompt)
+                            onHandoff={async ({ patch, prompt }) => {
+                              const saved = await updateTask(task.id, patch)
+                              if (!saved) throw new Error('任务保存失败，未创建 Agent 会话')
+                              try {
+                                await createTaskAgentSession(task.id, prompt)
+                              } catch (error) {
+                                const reason = error instanceof Error ? error.message : '未知错误'
+                                throw new Error(`会话创建失败，任务已保存，可重试：${reason}`)
+                              }
                               boardReturnTokenRef.current += 1
                               if (returnNameTimerRef.current) {
                                 window.clearTimeout(returnNameTimerRef.current)

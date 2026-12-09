@@ -1,12 +1,15 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { ipcMain } from 'electron'
 import { migrate, openDatabase } from '../db/database'
 import { AgentRepository } from '../db/agent'
-import type { AgentRunEvent } from '../../shared/agent-stream'
-import { IPC_CHANNELS } from '../../shared/ipc'
+import type { AgentRunEvent } from '@shared/agent-stream'
+import { IPC_CHANNELS, type AgentSessionRecord } from '@shared/ipc'
+import { TaskRepository } from '../db/tasks'
+import { LocalModelRepository } from '../db/local-model'
+import type { AgentCli } from '../agent/cli'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 
@@ -21,6 +24,25 @@ describe('智能体会话参数', () => {
         title: '  新会话  '
       })
     ).toEqual({ id: 's-1', agent: 'claude', title: '新会话' })
+  })
+
+  it('关联会话创建接受 taskId 并拒绝非法值', () => {
+    expect(
+      registerAgentHandlersIPC.assertAgentCreateInput({
+        id: 's-task',
+        agent: 'claude',
+        title: '任务推进',
+        taskId: 't1'
+      })
+    ).toEqual({ id: 's-task', agent: 'claude', title: '任务推进', taskId: 't1' })
+    expect(() =>
+      registerAgentHandlersIPC.assertAgentCreateInput({
+        id: 's-task',
+        agent: 'claude',
+        title: '任务推进',
+        taskId: ''
+      })
+    ).toThrow(TypeError)
   })
 
   it('拒绝非法 agent、空标题与超长 id', () => {
@@ -390,12 +412,13 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function agentHarness() {
+function agentHarness(options: { cli?: AgentCli; localModel?: boolean } = {}) {
   vi.mocked(ipcMain.handle).mockClear()
   const dir = mkdtempSync(join(tmpdir(), 'wsfo-agent-start-gate-'))
   const db = openDatabase(join(dir, 'workstation.db'))
   migrate(db)
   const repository = new AgentRepository(db)
+  const tasks = new TaskRepository(db)
   repository.createSession({ id: 's1', agent: 'claude', title: '启动竞态' })
   repository.updateSession('s1', { workspace: dir })
   repository.saveMessage({
@@ -423,23 +446,35 @@ function agentHarness() {
     toolPolicy: () => ({ allowed: [], denied: [] })
   }
   const texts: string[] = []
+  const events: AgentRunEvent[] = []
   let finish!: () => void
   const done = new Promise<void>((resolve) => {
     finish = resolve
+  })
+  let settle!: () => void
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve
   })
   const window = {
     isDestroyed: () => false,
     webContents: {
       send: (channel: string, payload: { runId: string; event: AgentRunEvent }) => {
         if (channel !== IPC_CHANNELS.agentEvent) return
+        events.push(payload.event)
         if (payload.event.kind === 'text') texts.push(payload.event.text)
-        if (payload.event.kind === 'done') finish()
+        if (payload.event.kind === 'done') {
+          finish()
+          settle()
+        }
+        if (payload.event.kind === 'error') settle()
       }
     }
   }
   registerAgentHandlers({
     getWindow: () => window as never,
     repository,
+    tasks,
+    localModel: options.localModel ? new LocalModelRepository(db) : undefined,
     capabilities: capabilities as never,
     approvalRules: {
       check: () => null,
@@ -447,7 +482,7 @@ function agentHarness() {
       isWorkspaceEligible: () => false
     } as never,
     imagesDir: join(dir, 'images'),
-    cli: {
+    cli: options.cli ?? {
       bin: process.execPath,
       prefixArgs: [join(process.cwd(), 'scripts/stub-agent.cjs')],
       viaNode: true
@@ -463,11 +498,19 @@ function agentHarness() {
   return {
     db,
     repository,
+    tasks,
     capabilities,
     texts,
+    events,
     done,
+    settled,
     release: () => mcpServers.resolve([]),
     fail: (error: unknown) => mcpServers.reject(error),
+    create: handler(IPC_CHANNELS.agentCreateSession),
+    // Electron invoke 会把同步 handler 异常呈现为 Promise rejection。
+    invoke: async (channel: string, ...args: unknown[]) => handler(channel)({} as never, ...args),
+    trace: async (event: unknown, taskId: unknown) =>
+      handler(IPC_CHANNELS.agentTaskTrace)(event, taskId),
     update: handler(IPC_CHANNELS.agentUpdateSession),
     remove: handler(IPC_CHANNELS.agentDeleteSession),
     fork: handler(IPC_CHANNELS.agentForkSession),
@@ -483,6 +526,95 @@ async function waitForCapabilityLoad(harness: ReturnType<typeof agentHarness>): 
   await vi.waitFor(() => expect(harness.capabilities.mcpServers).toHaveBeenCalled())
 }
 
+describe('任务关联会话 IPC', () => {
+  it('创建任务关联会话时继承最近工作区，追踪拒绝已删除任务', async () => {
+    const h = agentHarness()
+    try {
+      const task = h.tasks.create({ title: 'IPC 闭环', time: '—' })
+      h.repository.createSession({
+        id: 'recent',
+        agent: 'claude',
+        title: '最近',
+        workspace: 'C:\\recent'
+      })
+      const created = (await h.create({} as never, {
+        id: 'linked',
+        agent: 'claude',
+        title: '任务推进',
+        taskId: task.id
+      })) as AgentSessionRecord
+      expect(created).toMatchObject({
+        taskId: task.id,
+        workspace: h.repository.findSession('s1')?.workspace
+      })
+      expect(await h.trace({} as never, task.id)).toEqual([
+        expect.objectContaining({ session: expect.objectContaining({ id: 'linked' }) })
+      ])
+      h.tasks.remove(task.id)
+      expect(h.repository.findSession('linked')?.taskId).toBe(task.id)
+      await expect(h.trace({} as never, task.id)).rejects.toThrow('任务不存在或已删除')
+    } finally {
+      h.close()
+    }
+  })
+
+  it('普通新建会话不再继承最近工作区', async () => {
+    const h = agentHarness()
+    try {
+      const created = (await h.create({} as never, {
+        id: 'plain',
+        agent: 'claude',
+        title: '普通新会话'
+      })) as AgentSessionRecord
+      expect(created.workspace).toBeUndefined()
+    } finally {
+      h.close()
+    }
+  })
+
+  it('关联会话跳过已失效的最近工作区，全部失效时留空', async () => {
+    const h = agentHarness()
+    try {
+      const validWorkspace = h.repository.findSession('s1')?.workspace
+      expect(validWorkspace).toBeTruthy()
+      h.repository.createSession({
+        id: 'dead',
+        agent: 'claude',
+        title: '失效目录',
+        workspace: 'C:\\this-directory-does-not-exist-wsfo'
+      })
+      const task = h.tasks.create({ title: '回退工作区', time: '—' })
+      const linked = (await h.create({} as never, {
+        id: 'linked-fallback',
+        agent: 'claude',
+        title: '任务推进',
+        taskId: task.id
+      })) as AgentSessionRecord
+      expect(linked.workspace).toBe(validWorkspace)
+
+      h.repository.updateSession('s1', {
+        workspace: 'C:\\also-missing-wsfo'
+      })
+      const linkedWorkspace = validWorkspace
+      h.repository.updateSession('linked-fallback', {
+        workspace: 'C:\\also-missing-wsfo'
+      })
+      h.repository.updateSession('dead', {
+        workspace: 'C:\\this-directory-does-not-exist-wsfo-2'
+      })
+      const empty = (await h.create({} as never, {
+        id: 'linked-empty',
+        agent: 'claude',
+        title: '全部失效',
+        taskId: task.id
+      })) as AgentSessionRecord
+      expect(linkedWorkspace).toBeTruthy()
+      expect(empty.workspace).toBeUndefined()
+    } finally {
+      h.close()
+    }
+  })
+})
 describe('Agent 启动竞态防护', () => {
   it.each([
     [
@@ -577,6 +709,72 @@ describe('Agent 启动竞态防护', () => {
       expect(outcome.started).toBe(false)
       if (!outcome.started) expect(String(outcome.error)).toMatch(/会话不存在/)
       expect(h.texts).toEqual([])
+    } finally {
+      h.close()
+    }
+  })
+})
+
+describe('回合超时', () => {
+  it('超时报「本轮已超时」，不记成用户取消', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wsfo-agent-timeout-'))
+    const stub = join(dir, 'hang.cjs')
+    writeFileSync(stub, 'process.stdin.resume()\nsetInterval(() => {}, 1000)\n')
+    const h = agentHarness({ cli: { bin: process.execPath, prefixArgs: [stub], viaNode: true } })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      h.release()
+      await h.send({} as never, { sessionId: 's1', agent: 'claude', prompt: '挂住不结束' })
+      vi.advanceTimersByTime(15 * 60 * 1000)
+      await h.settled
+
+      expect(h.events).toContainEqual({ kind: 'error', message: '本轮已超时' })
+      expect(h.events).not.toContainEqual({ kind: 'error', message: '已取消' })
+      expect(h.repository.listRuns(0)[0]).toMatchObject({ ok: false, cancelled: false })
+    } finally {
+      vi.useRealTimers()
+      h.close()
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    }
+  })
+})
+
+describe('入参形状校验', () => {
+  it('本地模型配置拒绝非对象入参，不把它当配置保存', async () => {
+    const h = agentHarness({ localModel: true })
+    try {
+      await expect(
+        h.invoke(IPC_CHANNELS.agentLocalModelSet, 'http://127.0.0.1:1234')
+      ).rejects.toThrow(TypeError)
+      await expect(h.invoke(IPC_CHANNELS.agentLocalModelSet, true)).rejects.toThrow(TypeError)
+      expect(new LocalModelRepository(h.db).get()).toEqual({
+        baseUrl: '',
+        model: '',
+        enabled: false
+      })
+    } finally {
+      h.close()
+    }
+  })
+
+  it('工作区文件读取拒绝空路径', async () => {
+    const h = agentHarness()
+    try {
+      await expect(h.invoke(IPC_CHANNELS.agentWorkspaceFile, 's1', '')).rejects.toThrow(TypeError)
+      await expect(h.invoke(IPC_CHANNELS.agentWorkspaceFile, 's1', '   ')).rejects.toThrow(
+        TypeError
+      )
+    } finally {
+      h.close()
+    }
+  })
+
+  it('导出会话拒绝超长 id', async () => {
+    const h = agentHarness()
+    try {
+      await expect(h.invoke(IPC_CHANNELS.agentExportSession, 'x'.repeat(121))).rejects.toThrow(
+        TypeError
+      )
     } finally {
       h.close()
     }

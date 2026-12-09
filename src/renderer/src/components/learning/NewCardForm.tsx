@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { clozeFrontText, validateCloze } from '../../../../shared/cloze'
-import type { LearningDraft } from '../../../../shared/ipc'
+import { clozeFrontText, validateCloze } from '@shared/cloze'
+import type { LearningDraft } from '@shared/ipc'
 import { ComboSelect } from '../fields/ComboSelect'
 
 interface NewCardFormProps {

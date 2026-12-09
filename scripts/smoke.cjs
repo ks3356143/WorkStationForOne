@@ -7839,6 +7839,10 @@ async function run() {
           document.querySelector('.w1-navitem.on .w1-navtext b')?.textContent?.trim() === 'Agent',
         5000
       )
+      const taskHandoffError = document.querySelector('.w1-todohandofferror')?.textContent?.trim() ?? ''
+      const taskHandoffButtonCount = all('.w1-todohand').length
+      const taskHandoffButtonText = document.querySelector('.w1-todohand')?.textContent?.trim() ?? ''
+      const taskHandoffButtonDisabled = document.querySelector('.w1-todohand')?.disabled === true
       // 选工作区会让 Composer 重挂载；提示词要能重新填回来
       const workspaceGate = document.querySelector('.w1-aworkspacegate .w1-pb')
       if (workspaceGate) workspaceGate.click()
@@ -7847,6 +7851,53 @@ async function run() {
         const input = document.querySelector('#composer-input')
         return Boolean(input) && (input.value ?? '').includes('标题：' + firstTaskTitle)
       }, 3000)
+      const firstTaskId = firstTaskRow?.dataset.taskId ?? ''
+      const linkedBundle = await window.ws.agent.sessions()
+      const linked = linkedBundle.sessions.find((session) =>
+        session.taskId === firstTaskId && session.title.includes(firstTaskTitle)
+      )
+      const linkedThreadBefore = linked ? await window.ws.agent.thread(linked.id) : []
+      const noAutoSend = Boolean(linked) && linkedThreadBefore.length === 0
+      const sourceChipEl = document.querySelector('.w1-agenttask')
+      const sourceChip = Boolean(sourceChipEl)
+      const sourceChipRect = sourceChipEl?.getBoundingClientRect()
+      const sourceChipFits =
+        Boolean(sourceChipRect) &&
+        sourceChipRect.width > 0 &&
+        sourceChipRect.left >= -0.5 &&
+        sourceChipRect.right <= window.innerWidth + 0.5
+
+      if (linked) {
+        await window.ws.agent.saveMessage({
+          id: 'smoke-task-agent-' + Date.now(),
+          sessionId: linked.id,
+          role: 'assistant',
+          text: '任务推进完成，已更新 a.ts。',
+          timeLabel: '刚刚',
+          createdAt: Date.now(),
+          tools: [{
+            name: 'Write', meta: 'a.ts', status: 'ok',
+            diffs: [{ path: 'a.ts', oldText: 'A' + String.fromCharCode(10), newText: 'B' + String.fromCharCode(10), kind: 'update' }]
+          }]
+        })
+      }
+      const trace = firstTaskId ? await window.ws.agent.taskTrace(firstTaskId) : []
+      const traceReady = trace.some((item) => item.session.id === linked?.id && item.changes?.additions === 1)
+      document.querySelector('.w1-agenttask')?.click()
+      const returnedToTask = await waitFor(() => all('.w1-todorowwrap').length > 0, 4000)
+      const traceRow = await waitFor(() => Boolean(document.querySelector('.w1-taskagentrow')), 4000)
+      const traceStateText = document.querySelector('.w1-taskagentstate')?.textContent?.trim() ?? ''
+      const traceStateReady = traceStateText.includes('空闲') && traceStateText.length > 2
+      const traceRowsFit = all('.w1-taskagentrow').every((row) => {
+        const rect = row.getBoundingClientRect()
+        return (
+          rect.width > 0 &&
+          rect.left >= -0.5 &&
+          rect.right <= window.innerWidth + 0.5 &&
+          row.scrollWidth <= row.clientWidth + 1
+        )
+      })
+      const taskStillOpen = (await window.ws.tasks.list()).find((task) => task.id === firstTaskId)?.done === false
       const notesNav = all('.w1-navitem').find(
         (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '笔记'
       )
@@ -7929,8 +7980,34 @@ async function run() {
           {
             name: '任务可交给 Agent（只预填）',
             ok: taskHandoff && agentViewAfterTask && taskHandoffKept,
-            detail: firstTaskTitle + ' | ' + agentViewAfterTask + ' | 保留 ' + taskHandoffKept
+            detail:
+              firstTaskTitle +
+              ' | ' +
+              agentViewAfterTask +
+              ' | 保留 ' +
+              taskHandoffKept +
+              ' | err=' +
+              (taskHandoffError || 'none') +
+              ' | buttons=' +
+              taskHandoffButtonCount +
+              ' | text=' +
+              (taskHandoffButtonText || 'none') +
+              ' | disabled=' +
+              taskHandoffButtonDisabled
           },
+          { name: '任务交接创建专属关联会话且不自动发送', ok: Boolean(linked) && noAutoSend, detail: linked?.id ?? 'missing' },
+          { name: 'Agent 页显示来源任务入口', ok: sourceChip && sourceChipFits, detail: String(sourceChip) + ' | fits=' + String(sourceChipFits) + ' | w=' + String(Math.round(sourceChipRect?.width ?? 0)) },
+          {
+            name: '任务追踪显示回复与文件改动',
+            ok: traceReady && traceRow && traceStateReady && traceRowsFit,
+            detail:
+              JSON.stringify(trace[0]?.changes ?? null) +
+              ' | state=' +
+              (traceStateText || 'none') +
+              ' | fits=' +
+              String(traceRowsFit)
+          },
+          { name: '来源任务可返回且任务仍待手动完成', ok: returnedToTask && taskStillOpen, detail: String(returnedToTask) + ' / ' + String(taskStillOpen) },
           {
             name: '笔记可交给 Agent（总结）',
             ok: noteHandoff,
@@ -8429,7 +8506,11 @@ async function run() {
       if (tiltCard) tiltCard.style.animation = 'none'
       await sleep(80)
       const cardTransform = tiltCard ? getComputedStyle(tiltCard).transform : ''
-      check('今日卡片 3D 微倾底座', cardTransform.includes('matrix3d'), cardTransform.slice(0, 30))
+      check('今日卡片不再 3D 微倾', !cardTransform.includes('matrix3d'), cardTransform.slice(0, 30))
+      const shiftLayer = one('.w1-card .w1-shiftlayer')
+      const shiftTransform = shiftLayer ? getComputedStyle(shiftLayer).transform : 'none'
+      const shiftSkewed = shiftTransform.startsWith('matrix(') && !shiftTransform.startsWith('matrix(1, 0, 0, 1,')
+      check('Shift 错层不旋转（内框不歪）', !!shiftLayer && !shiftSkewed, shiftTransform.slice(0, 30))
       const fxLayers = !!one('.w1-fx') && !!one('.w1-aurora') && !!one('.w1-grid') && !!one('.w1-grain')
       check('全局氛围特效层渲染', fxLayers, fxLayers ? 'ok' : 'missing')
       const grainOk = !!one('.w1-grain') && getComputedStyle(one('.w1-grain')).pointerEvents === 'none'

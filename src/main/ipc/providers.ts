@@ -5,9 +5,10 @@ import type {
   ProviderTarget,
   ProviderTestInput,
   ProviderWireApi
-} from '../../shared/ipc'
-import { IPC_CHANNELS } from '../../shared/ipc'
-import { selectFallback } from '../../shared/provider-routing'
+} from '@shared/ipc'
+import { IPC_CHANNELS } from '@shared/ipc'
+import { selectFallback } from '@shared/provider-routing'
+import { assertFilled, assertRecord } from '../validate'
 import type { ProviderService } from '../providers'
 
 const IPC = IPC_CHANNELS
@@ -17,22 +18,14 @@ const MAX_URL = 500
 const MAX_MODEL = 120
 const MAX_KEY = 500
 
-function text(value: unknown, label: string, max: number): string {
-  if (typeof value !== 'string') throw new TypeError(`${label}无效`)
-  const trimmed = value.trim()
-  if (!trimmed) throw new TypeError(`${label}不能为空`)
-  if (trimmed.length > max) throw new TypeError(`${label}过长`)
-  return trimmed
-}
-
 function assertSaveInput(value: unknown): ProviderSaveInput {
-  if (typeof value !== 'object' || value === null) throw new TypeError('Provider 参数必须是对象')
-  const connection = assertConnectionFields(value as Record<string, unknown>)
+  const record = assertRecord(value, 'Provider 参数')
+  const connection = assertConnectionFields(record)
   const result: ProviderSaveInput = {
     ...connection,
-    name: text((value as Record<string, unknown>).name, '名称', MAX_NAME)
+    name: assertFilled(record.name, '名称', MAX_NAME)
   }
-  const priority = (value as Record<string, unknown>).priority
+  const priority = record.priority
   if (priority !== undefined) {
     if (typeof priority !== 'number' || !Number.isFinite(priority)) {
       throw new TypeError('优先级无效')
@@ -43,17 +36,15 @@ function assertSaveInput(value: unknown): ProviderSaveInput {
 }
 
 function assertTestInput(value: unknown): ProviderTestInput {
-  if (typeof value !== 'object' || value === null) throw new TypeError('Provider 参数必须是对象')
-  return assertConnectionFields(value as Record<string, unknown>)
+  return assertConnectionFields(assertRecord(value, 'Provider 参数'))
 }
 
 function assertModelsInput(value: unknown): ProviderModelsInput {
-  if (typeof value !== 'object' || value === null) throw new TypeError('Provider 参数必须是对象')
-  return assertConnectionBase(value as Record<string, unknown>)
+  return assertConnectionBase(assertRecord(value, 'Provider 参数'))
 }
 
 function assertConnectionBase(input: Record<string, unknown>): Omit<ProviderTestInput, 'model'> {
-  const baseUrl = text(input.baseUrl, 'Base URL', MAX_URL)
+  const baseUrl = assertFilled(input.baseUrl, 'Base URL', MAX_URL)
   let parsed: URL
   try {
     parsed = new URL(baseUrl)
@@ -76,7 +67,7 @@ function assertConnectionBase(input: Record<string, unknown>): Omit<ProviderTest
     wireApi,
     baseUrl
   }
-  if (input.id !== undefined) result.id = text(input.id, 'Provider id', MAX_ID)
+  if (input.id !== undefined) result.id = assertFilled(input.id, 'Provider id', MAX_ID)
   if (input.apiKey !== undefined) {
     if (typeof input.apiKey !== 'string') throw new TypeError('API Key 无效')
     const apiKey = input.apiKey.trim()
@@ -89,7 +80,7 @@ function assertConnectionBase(input: Record<string, unknown>): Omit<ProviderTest
 function assertConnectionFields(input: Record<string, unknown>): ProviderTestInput {
   return {
     ...assertConnectionBase(input),
-    model: text(input.model, '模型', MAX_MODEL)
+    model: assertFilled(input.model, '模型', MAX_MODEL)
   }
 }
 
@@ -105,7 +96,7 @@ function assertWireApi(value: unknown): ProviderWireApi {
 
 function assertActiveId(value: unknown): string | null {
   if (value === null) return null
-  return text(value, 'Provider id', MAX_ID)
+  return assertFilled(value, 'Provider id', MAX_ID)
 }
 
 export const providerValidators = {

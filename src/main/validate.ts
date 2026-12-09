@@ -35,6 +35,15 @@ export function assertFilled(value: unknown, label: string, max: number): string
   return text
 }
 
+/** 路径字段：非字符串与空路径都算无效，超长单独报「过长」；返回去掉首尾空白后的路径。 */
+export function assertPathString(value: unknown, label: string, max: number): string {
+  if (typeof value !== 'string') throw new TypeError(`${label}无效`)
+  const path = value.trim()
+  if (!path) throw new TypeError(`${label}无效`)
+  if (path.length > max) throw new TypeError(`${label}过长`)
+  return path
+}
+
 export function assertBoolean(value: unknown, label: string): boolean {
   if (typeof value !== 'boolean') throw new TypeError(`${label}无效`)
   return value

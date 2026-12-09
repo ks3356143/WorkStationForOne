@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { habitHeatmap, habitStats } from '../lib/habit-stats'
 import { DURATION, EASE_OUT } from '../lib/motion'
 import type { Habit } from '../types'

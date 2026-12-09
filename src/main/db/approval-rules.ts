@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { ApprovalAgent } from '../../shared/approval-rules'
-import type { ApprovalRuleRecord } from '../../shared/ipc'
+import type { ApprovalAgent } from '@shared/approval-rules'
+import type { ApprovalRuleRecord } from '@shared/ipc'
 
 interface ApprovalRuleRow {
   id: string

@@ -1,4 +1,4 @@
-import { addDaysKey } from '../../../shared/date-key'
+import { addDaysKey } from '@shared/date-key'
 import type { Habit } from '../types'
 
 /** 周一起始的 7 个日期键，覆盖当前这一周。 */

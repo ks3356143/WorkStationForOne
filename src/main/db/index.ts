@@ -21,7 +21,7 @@ import { PromptTemplateRepository } from './prompt-templates'
 import { ReminderMuteRepository } from './reminders'
 import { runInTransaction } from './transaction'
 import { TaskRepository } from './tasks'
-import { dateKey } from '../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import {
   defaultAppDir,
   locationFileFor,

@@ -6,7 +6,7 @@ import {
   type McpDomain,
   type McpPermissionDecision,
   type McpPermissionRequest
-} from '../../../../shared/ipc'
+} from '@shared/ipc'
 import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { clearMcpApprovalDeadline, readMcpApprovalDeadline } from '../../lib/mcp-approval-deadline'
 import { DeadlineRing } from '../motion/DeadlineRing'

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { addDaysKey } from '../../../../shared/date-key'
-import type { TaskDraft, TaskPriority } from '../../../../shared/ipc'
+import { addDaysKey } from '@shared/date-key'
+import type { TaskDraft, TaskPriority } from '@shared/ipc'
 import type { TaskScope } from '../../types'
 import { parseTaskInput } from '../../lib/todo-parser'
 import { HighlightedInput } from '../fields/HighlightedInput'

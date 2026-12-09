@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentRunRecord } from '../../../shared/ipc'
+import type { AgentRunRecord } from '@shared/ipc'
 import { formatCost, formatDuration, summarizeUsage, usageByDay } from './usage'
 
 const run = (

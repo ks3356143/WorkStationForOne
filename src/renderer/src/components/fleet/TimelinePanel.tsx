@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentRunRecord } from '../../../../shared/ipc'
+import type { AgentRunRecord } from '@shared/ipc'
 import { buildTimeline, formatCost, formatDuration, groupTimelineByDay } from '../../lib/usage'
 
 interface TimelinePanelProps {

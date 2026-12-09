@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { energyLabel, moodEmoji, moodLabel } from '../lib/mood'
 import { useMood } from '../lib/use-mood'
 import { SpotlightLayer } from './effects/SpotlightLayer'

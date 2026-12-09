@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AgentRepository } from './agent'
 import { MIGRATIONS, migrate, openDatabase, userVersion } from './database'
+import { TaskRepository } from './tasks'
 
 const dirs: string[] = []
 
@@ -80,7 +81,7 @@ describe('迁移 v16', () => {
     migrate(db)
 
     const repo = new AgentRepository(db)
-    expect(userVersion(db)).toBe(56)
+    expect(userVersion(db)).toBe(57)
     expect(repo.listMessagesForSession('s1')[0]?.runId).toBeUndefined()
     expect(repo.listMessagesForSession('s1')[0]?.model).toBeUndefined()
     db.close()
@@ -114,6 +115,198 @@ describe('迁移 v16', () => {
     }
     expect(row.origin).toBe('app')
     expect(db.prepare('SELECT COUNT(*) AS n FROM agent_messages').get()).toMatchObject({ n: 1 })
+    db.close()
+  })
+})
+
+describe('AgentRepository · 任务关联', () => {
+  it('v56 升级到 v57 保留旧会话并允许任务关联', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wsfo-agent-task-'))
+    dirs.push(dir)
+    const db = openDatabase(join(dir, 'workstation.db'))
+    migrate(
+      db,
+      MIGRATIONS.filter((migration) => migration.version <= 56)
+    )
+    db.prepare(
+      `INSERT INTO agent_sessions (id, agent, title, status, created_at, updated_at)
+       VALUES ('old', 'claude', '旧会话', 'idle', 1, 1)`
+    ).run()
+
+    migrate(db)
+
+    const repo = new AgentRepository(db)
+    expect(userVersion(db)).toBe(57)
+    expect(repo.findSession('old')?.taskId).toBeUndefined()
+    expect(db.prepare('PRAGMA table_info(agent_sessions)').all()).toContainEqual(
+      expect.objectContaining({ name: 'task_id' })
+    )
+    db.close()
+  })
+
+  it('任务追踪限制 20 个会话并把回复摘要截到 240 字', () => {
+    const { db, repo } = seedDb()
+    const tasks = new TaskRepository(db)
+    const task = tasks.create({ title: '限量追踪', time: '—' })
+    for (let index = 0; index < 25; index += 1) {
+      const id = `limit-${index}`
+      repo.createSession({ id, agent: 'claude', title: id, taskId: task.id })
+      repo.saveMessage({
+        id: `m-${index}`,
+        sessionId: id,
+        role: 'assistant',
+        text: 'x'.repeat(300),
+        timeLabel: '刚刚',
+        createdAt: index + 1
+      })
+      repo.updateSession(id, { status: 'idle' })
+    }
+    const trace = repo.taskTrace(task.id)
+    expect(trace).toHaveLength(20)
+    expect(trace.every((item) => item.latestMessage?.text.length === 240)).toBe(true)
+    db.close()
+  })
+
+  it('任务追踪取最新助手消息并派生文件改动，彻底删任务时解除关联', () => {
+    const { db, repo } = seedDb()
+    const tasks = new TaskRepository(db)
+    const task = tasks.create({ title: '闭环任务', time: '—' })
+    repo.createSession({
+      id: 's1',
+      agent: 'claude',
+      title: '推进',
+      taskId: task.id,
+      workspace: 'C:\\work'
+    })
+    repo.saveMessage({
+      id: 'u1',
+      sessionId: 's1',
+      role: 'user',
+      text: '旧问题',
+      timeLabel: '09:00',
+      createdAt: 1
+    })
+    repo.saveMessage({
+      id: 'a1',
+      sessionId: 's1',
+      role: 'assistant',
+      text: '旧回复',
+      timeLabel: '09:01',
+      createdAt: 2
+    })
+    repo.saveMessage({
+      id: 'a2',
+      sessionId: 's1',
+      role: 'assistant',
+      text: '新回复',
+      timeLabel: '09:02',
+      createdAt: 3,
+      tools: [
+        {
+          name: 'Write',
+          meta: 'a.ts',
+          status: 'ok',
+          diffs: [
+            {
+              path: 'a.ts',
+              oldText: 'A\n',
+              newText: 'B\n',
+              kind: 'update'
+            }
+          ]
+        }
+      ]
+    })
+
+    expect(repo.recentWorkspaces()).toEqual(['C:\\work'])
+    expect(repo.taskTrace(task.id)).toEqual([
+      expect.objectContaining({
+        session: expect.objectContaining({ id: 's1', taskId: task.id }),
+        latestMessage: expect.objectContaining({ id: 'a2', text: '新回复' }),
+        changes: expect.objectContaining({ additions: 1, deletions: 1 })
+      })
+    ])
+
+    const forked = repo.forkSession({ sourceId: 's1', messageId: 'a2', id: 's2', title: '分叉' })
+    expect(forked?.session.taskId).toBe(task.id)
+    repo.updateSession('s1', { archived: true })
+    expect(repo.taskTrace(task.id)[0]?.session.archived).toBe(true)
+
+    db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id)
+    expect(repo.findSession('s1')?.taskId).toBeUndefined()
+    expect(repo.findSession('s2')?.taskId).toBeUndefined()
+    expect(tasks.find(task.id)).toBeUndefined()
+    db.close()
+  })
+
+  it('最近工作区只取非空且未归档，按更新时间倒序', () => {
+    const { db, repo } = seedDb()
+    repo.createSession({ id: 'a', agent: 'claude', title: 'A', workspace: 'C:\\a' })
+    repo.createSession({ id: 'b', agent: 'claude', title: 'B', workspace: 'C:\\b' })
+    repo.createSession({ id: 'c', agent: 'claude', title: 'C', workspace: '' })
+    repo.createSession({ id: 'd', agent: 'claude', title: 'D', workspace: 'C:\\d' })
+    db.prepare('UPDATE agent_sessions SET updated_at = ? WHERE id = ?').run(100, 'a')
+    db.prepare('UPDATE agent_sessions SET updated_at = ? WHERE id = ?').run(200, 'b')
+    db.prepare('UPDATE agent_sessions SET updated_at = ? WHERE id = ?').run(300, 'c')
+    db.prepare('UPDATE agent_sessions SET updated_at = ? WHERE id = ?').run(400, 'd')
+
+    repo.updateSession('d', { archived: true })
+
+    expect(repo.recentWorkspaces()).toEqual(['C:\\b', 'C:\\a'])
+    expect(repo.recentWorkspaces(1)).toEqual(['C:\\b'])
+    db.close()
+  })
+
+  it('任务追踪：没有助手回复时不含 latestMessage', () => {
+    const { db, repo } = seedDb()
+    const tasks = new TaskRepository(db)
+    const task = tasks.create({ title: '无回复', time: '—' })
+    repo.createSession({ id: 'quiet', agent: 'claude', title: '未开始', taskId: task.id })
+    repo.saveMessage({
+      id: 'u-quiet',
+      sessionId: 'quiet',
+      role: 'user',
+      text: '只发了问题',
+      timeLabel: '09:00',
+      createdAt: 1
+    })
+
+    const trace = repo.taskTrace(task.id)
+    expect(trace).toHaveLength(1)
+    expect(trace[0]?.latestMessage).toBeUndefined()
+    expect(trace[0]?.changes).toBeUndefined()
+    db.close()
+  })
+
+  it('任务追踪：损坏的 tools_json 不抛错且不含 changes', () => {
+    const { db, repo } = seedDb()
+    const tasks = new TaskRepository(db)
+    const task = tasks.create({ title: '坏工具卡', time: '—' })
+    repo.createSession({ id: 'broken', agent: 'claude', title: '坏 JSON', taskId: task.id })
+    // 直接写库模拟历史损坏数据：JSON.parse 会抛错，追踪必须兜住。
+    db.prepare(
+      `INSERT INTO agent_messages
+        (id, session_id, role, text, time_label, error, tools_json, created_at)
+       VALUES ('a-broken', 'broken', 'assistant', '回复', '09:00', 0, '{"oops":', 2)`
+    ).run()
+
+    const trace = repo.taskTrace(task.id)
+    expect(trace).toHaveLength(1)
+    expect(trace[0]?.latestMessage?.id).toBe('a-broken')
+    expect(trace[0]?.changes).toBeUndefined()
+    db.close()
+  })
+
+  it('任务追踪：没有工作区的关联会话仍然出现', () => {
+    const { db, repo } = seedDb()
+    const tasks = new TaskRepository(db)
+    const task = tasks.create({ title: '空白工作区', time: '—' })
+    repo.createSession({ id: 'nows', agent: 'claude', title: '没选目录', taskId: task.id })
+
+    const trace = repo.taskTrace(task.id)
+    expect(trace).toHaveLength(1)
+    expect(trace[0]?.session).toMatchObject({ id: 'nows', taskId: task.id })
+    expect(trace[0]?.session.workspace).toBeUndefined()
     db.close()
   })
 })

@@ -1,4 +1,4 @@
-import { addDaysKey, dateKey, isDateKey } from '../../../shared/date-key'
+import { addDaysKey, dateKey, isDateKey } from '@shared/date-key'
 
 export type ParsedPriority = 1 | 2 | 3
 

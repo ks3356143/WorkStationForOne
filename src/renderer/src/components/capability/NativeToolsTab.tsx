@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import type { AgentKind, EnvironmentCheckRecord, ToolSurfaceRecord } from '../../../../shared/ipc'
+import type { AgentKind, EnvironmentCheckRecord, ToolSurfaceRecord } from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
 import { useListAnimate } from '../../lib/use-list-animate'
 import { envVersion } from '../../lib/capabilities'
-import { MAX_TOOL_NOTE } from '../../../../shared/tool-surface'
+import { MAX_TOOL_NOTE } from '@shared/tool-surface'
 
 interface NativeToolsTabProps {
   agent: AgentKind

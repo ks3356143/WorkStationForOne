@@ -146,10 +146,18 @@ async function run() {
       await ws.notes.create('图谱性能节点 ' + i + '\\n[[图谱性能节点 ' + next + ']]', 'graph-perf')
     }
 
-    let ltCount = 0, ltMax = 0, ltTotal = 0, longtasksObserved = false
+    let ltCount = 0, longtasksObserved = false
+    const ltSamples = []
+    const timeline = { observerStart: Math.round(performance.now()) }
+    const mark = (name) => {
+      timeline[name] = Math.round(performance.now())
+    }
     try {
       const obs = new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) { ltCount++; ltMax = Math.max(ltMax, e.duration); ltTotal += e.duration }
+        for (const e of list.getEntries()) {
+          ltCount++
+          ltSamples.push({ start: Math.round(e.startTime), duration: Math.round(e.duration) })
+        }
       })
       obs.observe({ entryTypes: ['longtask'] })
       longtasksObserved = true
@@ -177,10 +185,14 @@ async function run() {
     all('.w1-nvgraphbtn').find((el) => el.textContent?.trim() === '列表')?.click()
     await waitFor(() => Boolean(one('.w1-nvlist')), 3000)
 
+    mark('seedNotesStart')
     for (let i = 0; i < 800; i++) await ws.notes.create('性能测试笔记 ' + i + '：这是一段用于滚动测试的正文内容，包含一些文字以撑开行高。', 'perf')
+    mark('seedNotesEnd')
     out.seed.notes = 800
     let tasks = 0
+    mark('seedTasksStart')
     for (let i = 0; i < 500; i++) { try { await ws.tasks.create({ title: '性能任务 ' + i }); tasks++ } catch { break } }
+    mark('seedTasksEnd')
     out.seed.tasks = tasks
     await ws.agent.createSession({ id: 's-perf', agent: 'claude', title: '性能会话' })
     for (let i = 0; i < 150; i++) {
@@ -189,6 +201,8 @@ async function run() {
     out.seed.messages = 150
     out.seedMs = Math.round(performance.now() - seedStartedAt)
 
+    mark('scrollStart')
+    const ltBeforeInteraction = ltSamples.length
     await navTo('笔记'); await sleep(500)
     out.scroll.notes = await scrollTest(scrollContainer())
     await navTo('任务'); await sleep(500)
@@ -238,7 +252,23 @@ async function run() {
       for (const id of ids) { try { await ws.tasks.remove(id) } catch {} await sleep(15) }
     }, 300)
 
-    out.longtasks = { observed: longtasksObserved, count: ltCount, maxMs: Math.round(ltMax), totalMs: Math.round(ltTotal) }
+    const interactionSamples = ltSamples.slice(ltBeforeInteraction)
+    const interactionTotal = interactionSamples.reduce((sum, sample) => sum + sample.duration, 0)
+    const interactionMax = interactionSamples.reduce((max, sample) => Math.max(max, sample.duration), 0)
+    out.longtasks = {
+      observed: longtasksObserved,
+      count: interactionSamples.length,
+      maxMs: Math.round(interactionMax),
+      totalMs: Math.round(interactionTotal),
+      window: 'scroll -> view switch -> toggle -> autoAnimate',
+      prepareCount: ltBeforeInteraction,
+      prepareMaxMs: Math.round(
+        ltSamples.slice(0, ltBeforeInteraction).reduce((max, sample) => Math.max(max, sample.duration), 0)
+      ),
+      samples: interactionSamples,
+      prepareSamples: ltSamples.slice(0, ltBeforeInteraction),
+      timeline
+    }
     out.renderErrors = [...new Set(renderErrors)]
     return out
   })()`)

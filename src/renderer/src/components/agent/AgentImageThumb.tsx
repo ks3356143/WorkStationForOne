@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { AgentImageRef } from '../../../../shared/ipc'
+import type { AgentImageRef } from '@shared/ipc'
 import { loadAgentImage } from '../../lib/image-cache'
 
 /** 图片本体在应用私有目录；渲染层通过窄桥按 id 读取 data URL，结果走共享缓存。 */

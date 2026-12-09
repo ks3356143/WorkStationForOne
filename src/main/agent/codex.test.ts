@@ -1,6 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
-import type { AgentRunEvent } from '../../shared/agent-stream'
+import { describe, expect, it, vi } from 'vitest'
+import type { AgentRunEvent } from '@shared/agent-stream'
 import { buildCodexArgs, parseCodexLine, startCodexRun } from './codex'
 import type { AgentCli } from './cli'
 
@@ -11,19 +13,34 @@ function line(value: unknown): string {
   return JSON.stringify(value)
 }
 
-function run(prompt: string, resumeId?: string) {
+/** 写一个只做一件事的临时 CLI 脚本，用完即删。 */
+function tempCli(name: string, body: string): { cli: AgentCli; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'wsfo-codex-'))
+  const file = join(dir, name)
+  writeFileSync(file, body)
+  return {
+    cli: { bin: process.execPath, prefixArgs: [file], viaNode: true },
+    cleanup: () => rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function run(prompt: string, resumeId?: string, cli: AgentCli = CLI) {
   return new Promise<{
     events: AgentRunEvent[]
-    exit: { code: number | null; cancelled: boolean }
+    exit: { code: number | null; cancelled: boolean; timedOut: boolean }
   }>((done) => {
     const events: AgentRunEvent[] = []
     startCodexRun({
       prompt,
       ...(resumeId ? { resumeId } : {}),
       cwd: process.cwd(),
-      cli: CLI,
+      cli,
       onEvent: (event) => events.push(event),
-      onExit: (info) => done({ events, exit: { code: info.code, cancelled: info.cancelled } })
+      onExit: (info) =>
+        done({
+          events,
+          exit: { code: info.code, cancelled: info.cancelled, timedOut: info.timedOut }
+        })
     })
   })
 }
@@ -245,6 +262,37 @@ describe('startCodexRun · stub 链路', () => {
     expect(exit.code).toBe(1)
     const errors = events.filter((event) => event.kind === 'error')
     expect(errors).toEqual([{ kind: 'error', message: '模拟 Codex 失败' }])
+  })
+})
+
+describe('进程结束但没有完成事件', () => {
+  it('退出码 0 却没有 turn.completed 时报错，不伪造成功', async () => {
+    const silent = tempCli('silent.cjs', 'process.exit(0)\n')
+    try {
+      const { events, exit } = await run('读一下入口', undefined, silent.cli)
+
+      expect(exit.code).toBe(0)
+      expect(events).toEqual([{ kind: 'error', message: 'Codex 进程结束，但没有返回完成事件' }])
+    } finally {
+      silent.cleanup()
+    }
+  })
+})
+
+describe('超时与取消', () => {
+  it('超时结束记 timedOut，不算用户取消', async () => {
+    const hanging = tempCli('hang.cjs', 'process.stdin.resume()\nsetInterval(() => {}, 1000)\n')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const running = run('挂住不结束', undefined, hanging.cli)
+      vi.advanceTimersByTime(15 * 60 * 1000)
+      const { exit } = await running
+
+      expect(exit).toMatchObject({ cancelled: false, timedOut: true })
+    } finally {
+      vi.useRealTimers()
+      hanging.cleanup()
+    }
   })
 })
 

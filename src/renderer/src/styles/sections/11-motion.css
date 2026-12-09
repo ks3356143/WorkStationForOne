@@ -802,7 +802,8 @@ html.theme-revealing::view-transition-new(root) {
   opacity: 1;
 }
 
-/* Shift Card：独立错层只做 transform / opacity，不碰卡片本身的微倾 transform。 */
+/* Shift Card：独立错层只做 transform / opacity，不碰卡片本身的 transform。
+   错层只保留位移，不旋转：rotate 会让内框 <i> 歪成可见的斜方块（2026-12-08 用户反馈）。 */
 .w1-shiftlayer {
   position: absolute;
   inset: 0;
@@ -810,7 +811,7 @@ html.theme-revealing::view-transition-new(root) {
   pointer-events: none;
   border-radius: inherit;
   opacity: 0;
-  transform: translate3d(-4px, 4px, 0) rotate(-0.6deg);
+  transform: translate3d(-4px, 4px, 0);
   transition:
     transform var(--dur-reveal) var(--ease-out),
     opacity var(--dur-reveal) var(--ease-out);
@@ -831,7 +832,7 @@ html.theme-revealing::view-transition-new(root) {
 @media (hover: hover) and (pointer: fine) {
   .w1-bento .w1-card:hover .w1-shiftlayer {
     opacity: 0.72;
-    transform: translate3d(3px, -2px, 0) rotate(0.7deg);
+    transform: translate3d(3px, -2px, 0);
   }
 }
 
@@ -1119,11 +1120,6 @@ html.theme-revealing::view-transition-new(root) {
   justify-content: center;
   gap: 6px;
   white-space: nowrap;
-}
-
-.w1-spring-accordion {
-  min-width: 0;
-  transform-origin: top;
 }
 
 .w1-animatedtabslist {

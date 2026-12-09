@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { AgentImageRef } from '../../../shared/ipc'
+import type { AgentImageRef } from '@shared/ipc'
 import { createImageCache } from './image-cache'
 
 const image = (id: string): AgentImageRef => ({ id, name: `${id}.png`, mime: 'image/png', size: 1 })

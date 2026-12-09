@@ -1,4 +1,4 @@
-import { addDaysKey, dateKey } from '../../../shared/date-key'
+import { addDaysKey, dateKey } from '@shared/date-key'
 import type { Task } from '../types'
 
 export interface HeatmapDay {

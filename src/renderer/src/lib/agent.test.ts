@@ -5,9 +5,30 @@ import {
   agentSessionDate,
   agentSessionMeta,
   demoReply,
+  sessionFromRecord,
   sortPinnedFirst,
   workspaceName
 } from './agent'
+
+describe('sessionFromRecord', () => {
+  it('原样映射任务关联 id', () => {
+    const session = sessionFromRecord(
+      {
+        id: 's-linked',
+        agent: 'claude',
+        title: '任务 · Agent',
+        status: 'idle',
+        taskId: 'task-1',
+        createdAt: 1,
+        updatedAt: 1
+      },
+      0,
+      2
+    )
+
+    expect(session.taskId).toBe('task-1')
+  })
+})
 
 describe('agentCommandPreview', () => {
   it('Claude 新会话显示真实权限模式与宿主审批', () => {

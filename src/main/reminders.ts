@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs'
 import { app, Notification } from 'electron'
-import { dateKey } from '../shared/date-key'
-import { dueReminders, reminderBody, reminderKey } from '../shared/reminders'
+import { dateKey } from '@shared/date-key'
+import { dueReminders, reminderBody, reminderKey } from '@shared/reminders'
 import type { ReminderMuteRepository } from './db/reminders'
 import type { TaskRepository } from './db/tasks'
 

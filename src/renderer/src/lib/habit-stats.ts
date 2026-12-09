@@ -1,4 +1,4 @@
-import { addDaysKey } from '../../../shared/date-key'
+import { addDaysKey } from '@shared/date-key'
 import type { Habit } from '../types'
 import { bestStreak, currentStreak } from './habits'
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { summarizeFocus } from '../lib/focus-stats'
 import { useFocus } from '../lib/use-focus'
 import { DURATION, EASE_OUT } from '../lib/motion'

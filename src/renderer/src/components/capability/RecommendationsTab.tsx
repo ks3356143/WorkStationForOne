@@ -10,14 +10,14 @@ import {
   SKILL_SOURCE_RECOMMENDATIONS,
   type McpRecommendation,
   type SkillSourceRecommendation
-} from '../../../../shared/recommendations'
+} from '@shared/recommendations'
 import type {
   CliRuntimeState,
   CliRuntimeUpdate,
   ExternalMcpServerRecord,
   PluginSourceRecord
-} from '../../../../shared/ipc'
-import { defaultSource, type CliSource } from '../../../../shared/runtime-source'
+} from '@shared/ipc'
+import { defaultSource, type CliSource } from '@shared/runtime-source'
 import { StatePlaceholder } from '../StatePlaceholder'
 
 interface RecommendationsTabProps {

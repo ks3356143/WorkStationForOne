@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { WorkspaceEntry } from '../../../shared/ipc'
+import type { WorkspaceEntry } from '@shared/ipc'
 import { filterWorkspaceFiles, matchMention, removeMention } from './mention'
 
 const entries: WorkspaceEntry[] = [

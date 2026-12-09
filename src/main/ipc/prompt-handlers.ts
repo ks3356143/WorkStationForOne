@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import type { PromptTemplateRepository } from '../db/prompt-templates'
-import { IPC_CHANNELS } from '../../shared/ipc'
+import { IPC_CHANNELS } from '@shared/ipc'
 
 const IPC = IPC_CHANNELS
 

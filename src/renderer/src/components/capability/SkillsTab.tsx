@@ -1,10 +1,5 @@
 import { Fragment, useState } from 'react'
-import type {
-  AgentKind,
-  SkillInspection,
-  SkillRecord,
-  ToolSurfaceRecord
-} from '../../../../shared/ipc'
+import type { AgentKind, SkillInspection, SkillRecord, ToolSurfaceRecord } from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
 import { useListAnimate } from '../../lib/use-list-animate'
 import { BeamLayer } from '../effects/BeamLayer'

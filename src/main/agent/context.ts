@@ -1,6 +1,6 @@
-import { MAX_CONTEXT_FILES } from '../../shared/agent-context'
-import { assembleBudgeted, type ContextBlock } from '../../shared/context-budget'
-import { guardNote, scanUntrusted } from '../../shared/prompt-guard'
+import { MAX_CONTEXT_FILES } from '@shared/agent-context'
+import { assembleBudgeted, type ContextBlock } from '@shared/context-budget'
+import { guardNote, scanUntrusted } from '@shared/prompt-guard'
 import { readWorkspaceText } from './workspace'
 
 export const MAX_CONTEXT_BYTES = 256 * 1024

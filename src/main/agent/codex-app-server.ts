@@ -1,10 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import type {
-  AgentPermissionRequest,
-  AgentQuestion,
-  AgentRunEvent
-} from '../../shared/agent-stream'
+import type { AgentPermissionRequest, AgentQuestion, AgentRunEvent } from '@shared/agent-stream'
 import type { CodexMcpRuntime } from '../capabilities/codex-mcp'
 import { isReadOnlyMcpTool } from '../mcp/tools'
 import type { McpEndpoint } from '../mcp/server'
@@ -65,6 +61,8 @@ export interface CodexAppServerExit {
   code: number | null
   stderr: string
   cancelled: boolean
+  /** 超时被杀；与用户主动取消分开上报 */
+  timedOut: boolean
 }
 
 export interface CodexAppServerRunOptions {
@@ -257,6 +255,7 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
   const cli = options.cli === undefined ? resolveCodexCli() : options.cli
   const sessionId = randomUUID()
   let cancelled = false
+  let timedOut = false
   let settled = false
   let sawTerminal = false
   let stderr = ''
@@ -271,7 +270,9 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
 
   if (!cli) {
     options.onEvent({ kind: 'error', message: '未找到 Codex CLI，请先安装并登录 codex' })
-    queueMicrotask(() => options.onExit({ code: null, stderr: '', cancelled: false }))
+    queueMicrotask(() =>
+      options.onExit({ code: null, stderr: '', cancelled: false, timedOut: false })
+    )
     return {
       sessionId,
       cancel: () => {},
@@ -299,7 +300,9 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     options.onEvent({ kind: 'error', message: `写入 Codex Provider 配置失败：${message}` })
-    queueMicrotask(() => options.onExit({ code: null, stderr: '', cancelled: false }))
+    queueMicrotask(() =>
+      options.onExit({ code: null, stderr: '', cancelled: false, timedOut: false })
+    )
     return {
       sessionId,
       cancel: () => {},
@@ -355,7 +358,7 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
     flush('', true)
     pendingApprovals.clear()
     pendingQuestions.clear()
-    options.onExit({ code, stderr, cancelled })
+    options.onExit({ code, stderr, cancelled, timedOut })
   }
 
   const terminate = (code: number | null) => {
@@ -651,7 +654,7 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
   })
 
   const timer = setTimeout(() => {
-    cancelled = true
+    timedOut = true
     terminate(null)
   }, RUN_TIMEOUT_MS)
 

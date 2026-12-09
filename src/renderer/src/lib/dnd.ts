@@ -1,5 +1,5 @@
-import { addDaysKey } from '../../../shared/date-key'
-import type { TaskPatch } from '../../../shared/ipc'
+import { addDaysKey } from '@shared/date-key'
+import type { TaskPatch } from '@shared/ipc'
 import type { TaskScope } from '../types'
 
 export const TASK_DRAG_TYPE = 'application/x-wos-task'

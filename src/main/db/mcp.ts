@@ -5,7 +5,7 @@ import {
   type McpDomain,
   type McpMode,
   type McpPolicyRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import { MCP_TOOLS } from '../mcp/tools'
 import type { AuditLog } from './audit'
 

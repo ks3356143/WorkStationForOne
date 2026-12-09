@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import ReactDiffViewer, { DiffMethod } from 'react-diff-viewer-continued'
-import type { AgentFileDiff } from '../../../../shared/agent-stream'
+import type { AgentFileDiff } from '@shared/agent-stream'
 import { useWorkstation } from '../../store/useWorkstation'
 
 const LANGUAGES: Record<string, string> = {

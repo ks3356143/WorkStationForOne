@@ -5,8 +5,8 @@ import {
   isWorkspaceScopable,
   workspaceKey,
   type ApprovalAgent
-} from '../../shared/approval-rules'
-import type { ApprovalRuleRecord } from '../../shared/ipc'
+} from '@shared/approval-rules'
+import type { ApprovalRuleRecord } from '@shared/ipc'
 import type { AgentRepository } from '../db/agent'
 import type { ApprovalRuleRepository } from '../db/approval-rules'
 import type { AuditLog } from '../db/audit'

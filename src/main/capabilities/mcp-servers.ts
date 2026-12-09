@@ -8,7 +8,7 @@ import type {
   ExternalMcpUpdateInfo,
   McpImportResult,
   McpToolApproval
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import type { CapabilityRepository } from '../db/capabilities'
 import { catalogEntry, MCP_CATALOG } from './catalog'
 import { buildCodexMcpRuntime, type CodexMcpRuntime } from './codex-mcp'

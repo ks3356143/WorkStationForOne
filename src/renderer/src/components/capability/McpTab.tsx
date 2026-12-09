@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { describeMcpSource } from '../../../../shared/tool-update'
+import { describeMcpSource } from '@shared/tool-update'
 import { useListAnimate } from '../../lib/use-list-animate'
 import type {
   AgentKind,
@@ -11,7 +11,7 @@ import type {
   ExternalMcpUpdateInfo,
   McpToolApproval,
   ToolSurfaceMcpRecord
-} from '../../../../shared/ipc'
+} from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
 import { replaceById } from '../../lib/collections'
 import {

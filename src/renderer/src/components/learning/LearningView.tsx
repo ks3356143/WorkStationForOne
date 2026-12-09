@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { m } from 'motion/react'
-import { dateKey } from '../../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import {
   LEARNING_LIMITS,
   parseLearningCsv,
   type LearningCsvError,
   type LearningCsvRow
-} from '../../../../shared/learning-csv'
-import { MEM_SUBJECTS } from '../../../../shared/mem-starters'
-import type { LearningReviewRecord } from '../../../../shared/ipc'
+} from '@shared/learning-csv'
+import { MEM_SUBJECTS } from '@shared/mem-starters'
+import type { LearningReviewRecord } from '@shared/ipc'
 import {
   deferredNewCount,
   dueQueue,

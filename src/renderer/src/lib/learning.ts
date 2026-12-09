@@ -1,4 +1,4 @@
-import { addDaysKey } from '../../../shared/date-key'
+import { addDaysKey } from '@shared/date-key'
 import type { LearningItem, LearningScope } from '../types'
 
 export const REVIEW_QUEUE_LIMIT = 50

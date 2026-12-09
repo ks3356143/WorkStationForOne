@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { addDaysKey } from '../../../../shared/date-key'
+import { addDaysKey } from '@shared/date-key'
 import {
   WEEKDAYS,
   formatDateLabel,

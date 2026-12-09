@@ -1,4 +1,4 @@
-import type { ApprovalAgent } from '../../shared/approval-rules'
+import type { ApprovalAgent } from '@shared/approval-rules'
 import type { AgentCapabilityRuntime } from '../capabilities'
 
 export interface ToolSurfacePolicy {

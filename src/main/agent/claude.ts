@@ -9,9 +9,9 @@ import {
   type AgentPermissionRequest,
   type AgentQuestion,
   type AgentRunEvent
-} from '../../shared/agent-stream'
-import { providerAuthScheme } from '../../shared/provider-profile'
-import { toolSurfaceDenial } from '../../shared/tool-surface'
+} from '@shared/agent-stream'
+import { providerAuthScheme } from '@shared/provider-profile'
+import { toolSurfaceDenial } from '@shared/tool-surface'
 import type { ProviderRuntime } from '../providers'
 import { resolveAgentCli, type AgentCli } from './cli'
 import { buildClaudeFileDiffs } from './file-diff'
@@ -189,7 +189,13 @@ export interface ClaudeRunOptions {
   /** 计划模式：只读调查并给方案；写入审批与 MCP 写入一律拒绝 */
   planMode?: boolean
   onEvent: (event: AgentRunEvent) => void
-  onExit: (info: { code: number | null; stderr: string; cancelled: boolean }) => void
+  onExit: (info: {
+    code: number | null
+    stderr: string
+    cancelled: boolean
+    /** 超时被杀；与用户主动取消分开上报 */
+    timedOut: boolean
+  }) => void
   /** 省略时按环境解析；显式传 null 表示「没有可用的 CLI」 */
   cli?: AgentCli | null
 }
@@ -324,13 +330,16 @@ export function startClaudeRun(options: ClaudeRunOptions): RunHandle {
   const cli = options.cli === undefined ? resolveAgentCli() : options.cli
   const sessionId = randomUUID()
   let cancelled = false
+  let timedOut = false
   let settled = false
   let stderr = ''
 
   if (!cli) {
     options.onEvent({ kind: 'error', message: '未找到 Claude CLI，请先安装并登录 claude' })
     // 延迟到微任务：调用方要先登记 run，同步 onExit 会留下删不掉的死运行锁住会话。
-    queueMicrotask(() => options.onExit({ code: null, stderr: '', cancelled: false }))
+    queueMicrotask(() =>
+      options.onExit({ code: null, stderr: '', cancelled: false, timedOut: false })
+    )
     return {
       sessionId,
       cancel: () => {},
@@ -341,7 +350,18 @@ export function startClaudeRun(options: ClaudeRunOptions): RunHandle {
 
   const mcpConfig = writeMcpConfig(options.mcp, options.mcpServers)
   if ((options.mcp || options.mcpServers?.length) && !mcpConfig) {
-    console.error('[agent] MCP 临时配置写入失败，本轮不启用数据桥与外部 MCP')
+    // 数据桥与外部 MCP 的审批中继都靠这份临时配置；写不出来就不能静默降级跑一轮，
+    // 否则模型会在没有审批卡的情况下直接写数据。
+    options.onEvent({ kind: 'error', message: '写入 MCP 临时配置失败，已中止本轮' })
+    queueMicrotask(() =>
+      options.onExit({ code: null, stderr: '', cancelled: false, timedOut: false })
+    )
+    return {
+      sessionId,
+      cancel: () => {},
+      respondPermission: () => false,
+      respondQuestion: () => false
+    }
   }
   const args = buildClaudeArgs(
     cli,
@@ -524,11 +544,11 @@ export function startClaudeRun(options: ClaudeRunOptions): RunHandle {
     inputClosed = true
     flush('', true)
     mcpConfig?.cleanup()
-    options.onExit({ code, stderr, cancelled })
+    options.onExit({ code, stderr, cancelled, timedOut })
   }
 
   const timer = setTimeout(() => {
-    cancelled = true
+    timedOut = true
     child.kill()
   }, RUN_TIMEOUT_MS)
 

@@ -1,7 +1,7 @@
 import type { Dirent } from 'node:fs'
 import { readFileSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { WorkspaceEntry, WorkspaceFile } from '../../shared/ipc'
+import type { WorkspaceEntry, WorkspaceFile } from '@shared/ipc'
 
 const MAX_ENTRIES = 300
 const MAX_DEPTH = 4

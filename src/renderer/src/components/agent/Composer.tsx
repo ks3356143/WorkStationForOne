@@ -7,8 +7,8 @@ import {
   type KeyboardEvent
 } from 'react'
 import { AnimatePresence, m } from 'motion/react'
-import { MAX_CONTEXT_FILES } from '../../../../shared/agent-context'
-import type { AgentImageRef, PromptTemplateRecord, WorkspaceEntry } from '../../../../shared/ipc'
+import { MAX_CONTEXT_FILES } from '@shared/agent-context'
+import type { AgentImageRef, PromptTemplateRecord, WorkspaceEntry } from '@shared/ipc'
 import { AGENT_META } from '../../lib/agent'
 import { DURATION, EASE_OUT, directionContentVariants, motionDisabled } from '../../lib/motion'
 import {

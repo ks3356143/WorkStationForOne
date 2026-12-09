@@ -1,4 +1,4 @@
-import type { AgentMessageRecord, AgentSessionRecord } from '../../shared/ipc'
+import type { AgentMessageRecord, AgentSessionRecord } from '@shared/ipc'
 
 const AGENT_LABEL: Record<AgentSessionRecord['agent'], string> = {
   claude: 'Claude Code',

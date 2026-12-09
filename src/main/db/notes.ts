@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import { runInTransaction } from './transaction'
-import { noteLinkName, parseNoteLinks } from '../../shared/note-links'
+import { noteLinkName, parseNoteLinks } from '@shared/note-links'
 import type {
   NoteGraph,
   NoteLinkRef,
@@ -11,7 +11,7 @@ import type {
   NoteRecord,
   NoteSearchHit,
   NoteTags
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import type { AuditLog } from './audit'
 
 interface NoteRow {

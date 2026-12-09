@@ -1,4 +1,4 @@
-import type { ExpertSaveInput, ExpertSourceInput } from '../../shared/ipc'
+import type { ExpertSaveInput, ExpertSourceInput } from '@shared/ipc'
 import { assertId, assertRecord } from '../validate'
 
 const MAX_NAME = 80

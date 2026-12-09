@@ -5,11 +5,11 @@ import type {
   ExpertRecord,
   ExpertSourceInput,
   ExpertSourceRecord
-} from '../../shared/ipc'
-import { parseExpertMarkdown } from '../../shared/expert-format'
+} from '@shared/ipc'
+import { parseExpertMarkdown } from '@shared/expert-format'
+import { assertSourceName } from '@shared/plugin-source-name'
 import type { ExpertRepository } from '../db/experts'
 import {
-  assertSourceName,
   cloneSource,
   isLocalPath,
   refreshSource,

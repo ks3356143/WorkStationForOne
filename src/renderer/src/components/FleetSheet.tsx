@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { m } from 'motion/react'
-import type { AgentPresetRecord, AgentRunRecord, DiscoveredAgentSession } from '../../../shared/ipc'
+import type { AgentPresetRecord, AgentRunRecord, DiscoveredAgentSession } from '@shared/ipc'
 import { AGENT_META, sortPinnedFirst, workspaceName } from '../lib/agent'
 import { summarizeFleet } from '../lib/fleet'
 import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'

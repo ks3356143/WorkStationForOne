@@ -1,8 +1,8 @@
 import { isAbsolute } from 'node:path'
 import { statSync } from 'node:fs'
-import { APPROVAL_SCOPES, type ApprovalScope } from '../../shared/approval-rules'
-import { MAX_CONTEXT_FILES } from '../../shared/agent-context'
-import type { AgentFileDiff } from '../../shared/agent-stream'
+import { APPROVAL_SCOPES, type ApprovalScope } from '@shared/approval-rules'
+import { MAX_CONTEXT_FILES } from '@shared/agent-context'
+import type { AgentFileDiff } from '@shared/agent-stream'
 import type {
   AgentCreateInput,
   AgentImportInput,
@@ -14,8 +14,15 @@ import type {
   AgentSessionPatch,
   AgentTeamCreateInput,
   AgentToolRecord
-} from '../../shared/ipc'
-import { assertId, assertNotEmpty, assertRecord } from '../validate'
+} from '@shared/ipc'
+import {
+  assertBoolean,
+  assertId,
+  assertNotEmpty,
+  assertPathString,
+  assertRecord,
+  assertText
+} from '../validate'
 
 const MAX_PROMPT = 20_000
 const MAX_ID = 120
@@ -86,10 +93,7 @@ function assertContextFiles(value: unknown): string[] {
   if (!Array.isArray(value)) throw new TypeError('附件列表无效')
   const files: string[] = []
   for (const raw of value) {
-    if (typeof raw !== 'string') throw new TypeError('附件路径无效')
-    const path = raw.trim()
-    if (!path) throw new TypeError('附件路径无效')
-    if (path.length > MAX_CONTEXT_PATH) throw new TypeError('附件路径过长')
+    const path = assertPathString(raw, '附件路径', MAX_CONTEXT_PATH)
     if (!files.includes(path)) files.push(path)
   }
   if (files.length > MAX_CONTEXT_FILES) throw new TypeError('一次最多附加 8 个文件')
@@ -157,6 +161,7 @@ export function assertAgentCreateInput(value: unknown): AgentCreateInput {
     title: assertTitle(input.title)
   }
   if (input.persona !== undefined) result.persona = assertPersona(input.persona)
+  if (input.taskId !== undefined) result.taskId = assertAgentId(input.taskId, '任务 id')
   return result
 }
 
@@ -208,8 +213,7 @@ export function assertAgentSessionPatch(value: unknown): AgentSessionPatch {
   if (patch.status !== undefined) result.status = assertSessionStatus(patch.status)
   if (patch.resumeId !== undefined) result.resumeId = assertResumeId(patch.resumeId, '续接会话 id')
   if (patch.pendingFork !== undefined) {
-    if (typeof patch.pendingFork !== 'boolean') throw new TypeError('分叉续接标记无效')
-    result.pendingFork = patch.pendingFork
+    result.pendingFork = assertBoolean(patch.pendingFork, '分叉续接标记')
   }
   if (patch.forkTurnId !== undefined) {
     result.forkTurnId =
@@ -217,16 +221,13 @@ export function assertAgentSessionPatch(value: unknown): AgentSessionPatch {
   }
   if (patch.workspace !== undefined) result.workspace = assertWorkspacePath(patch.workspace)
   if (patch.pinned !== undefined) {
-    if (typeof patch.pinned !== 'boolean') throw new TypeError('置顶状态无效')
-    result.pinned = patch.pinned
+    result.pinned = assertBoolean(patch.pinned, '置顶状态')
   }
   if (patch.archived !== undefined) {
-    if (typeof patch.archived !== 'boolean') throw new TypeError('归档状态无效')
-    result.archived = patch.archived
+    result.archived = assertBoolean(patch.archived, '归档状态')
   }
   if (patch.planMode !== undefined) {
-    if (typeof patch.planMode !== 'boolean') throw new TypeError('计划模式状态无效')
-    result.planMode = patch.planMode
+    result.planMode = assertBoolean(patch.planMode, '计划模式状态')
   }
   if (patch.persona !== undefined) result.persona = assertPersona(patch.persona)
   if (patch.contextDigest !== undefined) {
@@ -279,12 +280,12 @@ export function assertQuestionResponse(value: unknown): AgentQuestionResponse {
 
 export function assertPermissionResponse(value: unknown): AgentPermissionResponse {
   const input = assertRecord(value, '审批响应')
-  if (typeof input.allow !== 'boolean') throw new TypeError('审批结果无效')
+  const allow = assertBoolean(input.allow, '审批结果')
   const result: AgentPermissionResponse = {
     requestId: assertAgentId(input.requestId, '审批请求 id'),
-    allow: input.allow
+    allow
   }
-  if (input.allow === true && input.scope !== undefined) {
+  if (allow === true && input.scope !== undefined) {
     if (
       typeof input.scope !== 'string' ||
       !(APPROVAL_SCOPES as readonly string[]).includes(input.scope)
@@ -307,21 +308,11 @@ function assertDiffs(value: unknown): AgentFileDiff[] | undefined {
   if (!Array.isArray(value)) throw new TypeError('工具改动记录必须是数组')
   if (value.length > MAX_DIFFS) throw new TypeError('工具改动记录过多')
   return value.map((entry) => {
-    if (typeof entry !== 'object' || entry === null) throw new TypeError('工具改动记录无效')
-    const raw = entry as Record<string, unknown>
-    if (typeof raw.path !== 'string' || !raw.path.trim() || raw.path.length > MAX_DIFF_PATH) {
-      throw new TypeError('工具改动路径无效')
-    }
-    if (typeof raw.oldText !== 'string' || raw.oldText.length > MAX_DIFF_TEXT) {
-      throw new TypeError('工具改动前内容无效')
-    }
-    if (typeof raw.newText !== 'string' || raw.newText.length > MAX_DIFF_TEXT) {
-      throw new TypeError('工具改动后内容无效')
-    }
+    const raw = assertRecord(entry, '工具改动记录')
     const diff: AgentFileDiff = {
-      path: raw.path,
-      oldText: raw.oldText,
-      newText: raw.newText
+      path: assertPathString(raw.path, '工具改动路径', MAX_DIFF_PATH),
+      oldText: assertText(raw.oldText, '工具改动前内容', MAX_DIFF_TEXT),
+      newText: assertText(raw.newText, '工具改动后内容', MAX_DIFF_TEXT)
     }
     if (raw.kind !== undefined) {
       if (raw.kind !== 'add' && raw.kind !== 'update' && raw.kind !== 'delete') {

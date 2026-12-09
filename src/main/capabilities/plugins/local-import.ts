@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { PluginAgent } from '../../../shared/ipc'
+import type { PluginAgent } from '@shared/ipc'
 import type { CapabilityRepository } from '../../db/capabilities'
 import { scanLocal, type LocalPlugin, type LocalScanResult } from './local-scan'
 

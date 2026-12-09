@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentRunRecord } from '../../../shared/ipc'
+import type { AgentRunRecord } from '@shared/ipc'
 import type { Habit, LearningItem, Task } from '../types'
 import { carryOverPatch } from './carry-over'
 import { DAILY_REVIEW_NOTE_LIMIT, buildDailyReview, buildDailyReviewNote } from './daily-review'

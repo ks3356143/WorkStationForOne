@@ -1,5 +1,6 @@
 import type { AgentFileDiff, AgentRunEvent } from '../agent-stream'
 import type { ApprovalAgent, ApprovalScope } from '../approval-rules'
+import type { TurnChanges } from '../turn-changes'
 
 export type AgentKind = 'claude' | 'codex'
 export type AgentSessionStatus = 'run' | 'wait' | 'idle'
@@ -38,6 +39,8 @@ export interface AgentSessionRecord {
   contextDigest?: string
   /** 多智能体编排：同一团队的会话共享一块黑板 */
   teamId?: string
+  /** 任务到 Agent 的闭环关联；旧会话与彻底删除的任务不设置 */
+  taskId?: string
   createdAt: number
   updatedAt: number
 }
@@ -91,12 +94,25 @@ export interface AgentSessionSearchHit {
   matchedIn: 'title' | 'message'
 }
 
+export interface AgentTaskTraceItem {
+  session: AgentSessionRecord
+  latestMessage?: {
+    id: string
+    text: string
+    error: boolean
+    createdAt: number
+  }
+  changes?: TurnChanges
+}
+
 export interface AgentCreateInput {
   id: string
   agent: AgentKind
   title: string
   /** 专家人设快照；省略表示普通会话 */
   persona?: string
+  /** 任务到 Agent 的闭环关联；省略表示不关联 */
+  taskId?: string
 }
 
 export interface AgentSessionPatch {
@@ -419,6 +435,8 @@ export interface AgentApi {
   /** 按会话读取消息；切换会话时按需调用 */
   thread: (sessionId: string) => Promise<AgentMessageRecord[]>
   searchSessions: (query: string) => Promise<AgentSessionSearchHit[]>
+  /** 读取任务关联的最近会话、最新助手回复摘要与文件改动 */
+  taskTrace: (taskId: string) => Promise<AgentTaskTraceItem[]>
   createSession: (input: AgentCreateInput) => Promise<AgentSessionRecord>
   updateSession: (id: string, patch: AgentSessionPatch) => Promise<void>
   /** 只删应用内会话与消息；不触碰外部 CLI 的 JSONL。运行中拒绝。 */

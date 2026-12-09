@@ -1,4 +1,4 @@
-import type { HabitRecord } from '../../../shared/ipc'
+import type { HabitRecord } from '@shared/ipc'
 import { bindHabitPersistence, useWorkstation } from '../store/useWorkstation'
 
 interface HabitBridge {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentRunRecord, LearningReviewRecord } from '../../../shared/ipc'
+import type { AgentRunRecord, LearningReviewRecord } from '@shared/ipc'
 import type { Habit, Task } from '../types'
 import { WEEKLY_REVIEW_NOTE_LIMIT, buildWeeklyReview, buildWeeklyReviewNote } from './weekly-review'
 

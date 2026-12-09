@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentKind, ExternalMcpServerRecord, SkillRecord } from '../../shared/ipc'
+import type { AgentKind, ExternalMcpServerRecord, SkillRecord } from '@shared/ipc'
 import type { CapabilityRepository } from '../db/capabilities'
 import type { ToolPrefRepository, ToolPrefRow } from '../db/tool-prefs'
 import { ToolSurfaceService } from './tool-surface'

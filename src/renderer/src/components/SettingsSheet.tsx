@@ -6,7 +6,7 @@ import type {
   AuditLogDomain,
   AuditLogRecord,
   StorageInfo
-} from '../../../shared/ipc'
+} from '@shared/ipc'
 import {
   DURATION,
   EASE_OUT,

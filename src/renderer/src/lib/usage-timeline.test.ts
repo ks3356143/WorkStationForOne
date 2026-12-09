@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentRunRecord } from '../../../shared/ipc'
+import type { AgentRunRecord } from '@shared/ipc'
 import { buildTimeline, groupTimelineByDay } from './usage'
 
 const run = (id: string, sessionId: string, startedAt: number): AgentRunRecord => ({

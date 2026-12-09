@@ -2,8 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AgentRunEvent } from '../../shared/agent-stream'
-import { IPC_CHANNELS } from '../../shared/ipc'
+import type { AgentRunEvent } from '@shared/agent-stream'
+import { IPC_CHANNELS } from '@shared/ipc'
 import {
   buildAttentionNotice,
   buildMcpAttentionNotice,

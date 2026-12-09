@@ -1,5 +1,5 @@
 import { diffLines } from 'diff'
-import type { AgentFileDiff } from '../../../shared/agent-stream'
+import type { AgentFileDiff } from './agent-stream'
 
 export type TurnFileKind = 'add' | 'update' | 'delete'
 

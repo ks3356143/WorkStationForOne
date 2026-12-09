@@ -1,7 +1,7 @@
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, globalShortcut, ipcMain, screen } from 'electron'
-import { IPC_CHANNELS } from '../shared/ipc'
+import { IPC_CHANNELS } from '@shared/ipc'
 import type { TaskRepository } from './db/tasks'
 import { registerTaskHandlersIPC } from './ipc/tasks'
 import { captureWindowBounds, type Size } from './capture-bounds'

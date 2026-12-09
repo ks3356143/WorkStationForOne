@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { MCP_DEFAULT_MODES, type McpDomain, type McpMode } from '../../shared/ipc'
+import { MCP_DEFAULT_MODES, type McpDomain, type McpMode } from '@shared/ipc'
 import type { McpPermissionInput, McpPermissionOutcome } from './permissions'
 import { MCP_TOOLS, runMcpTool, type McpData, type McpToolResult } from './tools'
 
@@ -73,12 +73,15 @@ export interface McpHooks {
 export interface McpBridgeOptions {
   /** 崩溃后的首次重启等待；之后指数退避到 30 秒 */
   restartDelayMs?: number
+  /** 幂等缓存条数上限；超出后淘汰最旧的键 */
+  idempotencyLimit?: number
 }
 
 const MAX_BODY = 256 * 1024
 const RATE_WINDOW_MS = 60 * 1000
 const RATE_LIMIT = 120
 const PROTOCOL_VERSION = '2025-06-18'
+const MAX_IDEMPOTENCY_ENTRIES = 500
 
 function clip(value: string, max = 1200): string {
   const flat = value.replace(/\s+/g, ' ').trim()
@@ -271,6 +274,18 @@ export class McpBridge {
     if (entry.count >= RATE_LIMIT) return false
     entry.count += 1
     return true
+  }
+
+  /** 记录幂等结果；缓存有上限，避免长会话把内存吃满。 */
+  private rememberIdempotent(key: string, output: McpToolResult): void {
+    this.idempotency.delete(key)
+    this.idempotency.set(key, output)
+    const limit = this.options.idempotencyLimit ?? MAX_IDEMPOTENCY_ENTRIES
+    while (this.idempotency.size > limit) {
+      const oldest = this.idempotency.keys().next().value
+      if (typeof oldest !== 'string') break
+      this.idempotency.delete(oldest)
+    }
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -528,7 +543,7 @@ export class McpBridge {
             this.data.audit.recordStrict({
               at: Date.now(),
               domain: 'mcp',
-              action: 'write',
+              action: result.isError ? 'fail' : 'write',
               targetId: sessionId,
               title: name,
               source: 'agent',
@@ -537,8 +552,14 @@ export class McpBridge {
             return result
           })
           if (!output.isError) {
-            this.idempotency.set(cacheKey, output)
-            this.hooks.notifyChanged?.([def.domain])
+            this.rememberIdempotent(cacheKey, output)
+            // 事务已提交：通知渲染层失败只能记日志，不能落到下面的「已回滚」分支，
+            // 否则模型会以为没写成功而重试，造成重复写入。
+            try {
+              this.hooks.notifyChanged?.([def.domain])
+            } catch (error) {
+              console.error('[mcp] 通知渲染层失败，写入已提交', error)
+            }
           }
           return rpcResult(id, toolResponse(output))
         } catch (error) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { LearningItemRecord, LearningReviewRecord } from '../../../shared/ipc'
+import type { LearningItemRecord, LearningReviewRecord } from '@shared/ipc'
 import { dailyReviewCounts, learningStats, ratingDistribution } from './learning-stats'
 
 function card(overrides: Partial<LearningItemRecord> = {}): LearningItemRecord {

@@ -3,9 +3,9 @@ import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveCodexCli, resolvePluginCli, type AgentCli } from '../../agent/cli'
 import type { CapabilityRepository, PluginSourceInput } from '../../db/capabilities'
-import type { PluginAgent, PluginSourceRecord } from '../../../shared/ipc'
+import type { PluginAgent, PluginSourceRecord } from '@shared/ipc'
+import { assertSourceName } from '@shared/plugin-source-name'
 import {
-  assertSourceName,
   cloneSource,
   isLocalPath,
   readMarketplace,

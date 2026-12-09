@@ -5,7 +5,7 @@ import {
   IPC_CHANNELS,
   type TaskScheduleChange,
   type WsApi
-} from '../shared/ipc'
+} from '@shared/ipc'
 
 const api: WsApi = {
   provider: {
@@ -105,6 +105,7 @@ const api: WsApi = {
     searchSessions: (query) => ipcRenderer.invoke(IPC_CHANNELS.agentSearchSessions, query),
     exportSession: (id) => ipcRenderer.invoke(IPC_CHANNELS.agentExportSession, id),
     createSession: (input) => ipcRenderer.invoke(IPC_CHANNELS.agentCreateSession, input),
+    taskTrace: (taskId) => ipcRenderer.invoke(IPC_CHANNELS.agentTaskTrace, taskId),
     updateSession: (id, patch) => ipcRenderer.invoke(IPC_CHANNELS.agentUpdateSession, id, patch),
     deleteSession: (id) => ipcRenderer.invoke(IPC_CHANNELS.agentDeleteSession, id),
     saveMessage: (message) => ipcRenderer.invoke(IPC_CHANNELS.agentSaveMessage, message),

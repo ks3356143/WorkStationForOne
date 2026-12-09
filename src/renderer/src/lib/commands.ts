@@ -1,4 +1,4 @@
-import type { Theme } from '../../../shared/ipc'
+import type { Theme } from '@shared/ipc'
 import type { Session, TaskFilter, View } from '../types'
 import { AGENT_META } from './agent'
 

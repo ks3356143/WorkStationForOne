@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { createInitialData } from '../data/mock'
 import { registerDomainRefresher } from './domain-refresh'
 import { ERROR_DETAIL_SEPARATOR } from '../lib/errors'
@@ -29,6 +29,70 @@ afterEach(() => {
 })
 
 describe('任务', () => {
+  it('updateTask 返回写入结果供交接等待', async () => {
+    const update = vi.fn().mockResolvedValue(undefined)
+    bindTaskPersistence({
+      create: vi.fn(),
+      setDone: vi.fn(),
+      applySchedule: vi.fn(),
+      update,
+      remove: vi.fn(),
+      restore: vi.fn(),
+      renameList: vi.fn()
+    })
+    await expect(useWorkstation.getState().updateTask('t1', { title: '等待保存' })).resolves.toBe(
+      true
+    )
+    expect(update).toHaveBeenCalledWith('t1', { title: '等待保存' })
+  })
+
+  it('任务交接创建专属关联会话、继承 Agent 并只预填不发送', async () => {
+    const createSession = vi.fn().mockResolvedValue({
+      id: 'linked-1',
+      agent: 'codex',
+      title: 't1 · Agent',
+      status: 'idle',
+      taskId: 't1',
+      workspace: 'C:\\work',
+      createdAt: 1,
+      updatedAt: 1
+    })
+    bindAgentPersistence({
+      createSession,
+      updateSession: vi.fn().mockResolvedValue(undefined),
+      saveMessage: vi.fn().mockResolvedValue(undefined)
+    })
+    useWorkstation.setState({
+      sessions: [
+        {
+          id: 'current-codex',
+          agent: 'codex',
+          title: '当前',
+          meta: '',
+          status: 'idle',
+          threadDate: '今天',
+          workspace: 'C:\\work'
+        }
+      ],
+      activeSessionId: 'current-codex'
+    })
+
+    await useWorkstation.getState().createTaskAgentSession('t1', '标题：t1；请推进')
+
+    const taskTitle = useWorkstation.getState().tasks.find((task) => task.id === 't1')!.title
+    expect(createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agent: 'codex',
+        taskId: 't1',
+        title: expect.stringContaining(taskTitle)
+      })
+    )
+    const state = useWorkstation.getState()
+    expect(state.sessions[0]).toMatchObject({ id: 'linked-1', taskId: 't1', workspace: 'C:\\work' })
+    expect(state.agentDraftText).toContain('标题：t1')
+    expect(state.pendingPrompts).toEqual([])
+  })
+
   it('切换完成状态并同步筛选结果', () => {
     const state = useWorkstation.getState()
     expect(selectVisibleTasks(state)).toHaveLength(8)
@@ -243,6 +307,7 @@ describe('Agent 真分叉状态', () => {
         resumeId: 'source-1',
         pendingFork: true,
         forkTurnId: 'turn-1',
+        taskId: 't1',
         createdAt: 1,
         updatedAt: 1
       },
@@ -253,7 +318,8 @@ describe('Agent 真分叉状态', () => {
       id: 's2',
       resumeId: 'source-1',
       pendingFork: true,
-      forkTurnId: 'turn-1'
+      forkTurnId: 'turn-1',
+      taskId: 't1'
     })
   })
 
@@ -546,6 +612,7 @@ describe('对话', () => {
         status: 'idle',
         resumeId: 'codex-9',
         workspace: 'E:\\proj',
+        taskId: 't1',
         createdAt: now - 1000,
         updatedAt: now
       },
@@ -570,7 +637,8 @@ describe('对话', () => {
       agent: 'codex',
       title: '外部会话',
       resumeId: 'codex-9',
-      workspace: 'E:\\proj'
+      workspace: 'E:\\proj',
+      taskId: 't1'
     })
     expect(state.threads['s-imported']).toEqual([
       expect.objectContaining({

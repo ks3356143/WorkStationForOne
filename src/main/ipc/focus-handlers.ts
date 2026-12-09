@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import type { FocusRepository } from '../db/focus'
-import { IPC_CHANNELS, type FocusLogInput } from '../../shared/ipc'
+import { IPC_CHANNELS, type FocusLogInput } from '@shared/ipc'
 
 const IPC = IPC_CHANNELS
 

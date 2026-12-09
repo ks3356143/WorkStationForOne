@@ -3,12 +3,7 @@ import {
   replaceLearningItems,
   useWorkstation
 } from '../store/useWorkstation'
-import type {
-  LearningDraft,
-  LearningItemRecord,
-  LearningPatch,
-  LearningRating
-} from '../../../shared/ipc'
+import type { LearningDraft, LearningItemRecord, LearningPatch, LearningRating } from '@shared/ipc'
 import { registerDomainRefresher } from '../store/domain-refresh'
 
 export interface HydrateLearningDeps {

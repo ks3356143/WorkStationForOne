@@ -1,8 +1,8 @@
 import { ipcMain } from 'electron'
 import { assertNotEmpty, assertRecord, assertText } from '../validate'
 import type { NoteRepository } from '../db/notes'
-import type { NotePatch, NoteRecord } from '../../shared/ipc'
-import { IPC_CHANNELS } from '../../shared/ipc'
+import type { NotePatch, NoteRecord } from '@shared/ipc'
+import { IPC_CHANNELS } from '@shared/ipc'
 
 const MAX_NOTE_TEXT = 4000
 const MAX_NOTE_TAG = 40

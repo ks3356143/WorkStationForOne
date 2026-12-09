@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentImageInput, AgentImageRef } from '../../shared/ipc'
+import type { AgentImageInput, AgentImageRef } from '@shared/ipc'
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const MIME_EXT: Record<string, string> = {
   'image/png': 'png',

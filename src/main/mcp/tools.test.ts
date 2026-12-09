@@ -5,7 +5,7 @@ import type {
   NoteRecord,
   NoteSearchHit,
   TaskRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
 import { runMcpTool, type McpData } from './tools'
 
 const TODAY = '2026-10-29'
@@ -294,6 +294,35 @@ describe('MCP 写入工具', () => {
       }).isError
     ).toBeUndefined()
     expect(taskList[0].done).toBe(true)
+  })
+
+  it('已完成的任务不再把自身当成下一实例', () => {
+    const { source, taskList } = writeData()
+    taskList.push(task({ id: 'done-1', title: '已完成', done: true }))
+    // 与 db/tasks.ts 的 completeTask 一致：已完成时原样返回当前任务。
+    source.tasks.completeTask = (id) => taskList.find((item) => item.id === id) ?? null
+
+    const result = runMcpTool('tasks_complete', { id: 'done-1' }, source, {
+      sessionId: 's-1',
+      today: TODAY,
+      write: true
+    })
+    expect(result.isError).toBeUndefined()
+    expect(payload(result).next).toBeNull()
+  })
+
+  it('重复任务生成的新实例仍作为 next 返回', () => {
+    const { source, taskList } = writeData()
+    taskList.push(task({ id: 'repeat-1', title: '每天写日志', repeat: 'daily' }))
+    source.tasks.completeTask = () => task({ id: 'repeat-2', title: '每天写日志' })
+
+    const result = runMcpTool('tasks_complete', { id: 'repeat-1' }, source, {
+      sessionId: 's-1',
+      today: TODAY,
+      write: true
+    })
+    expect(result.isError).toBeUndefined()
+    expect(payload(result).next).toMatchObject({ id: 'repeat-2' })
   })
 
   it('创建笔记、打卡与评分', () => {

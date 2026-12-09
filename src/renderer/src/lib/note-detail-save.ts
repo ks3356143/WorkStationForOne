@@ -1,4 +1,4 @@
-import type { NotePatch } from '../../../shared/ipc'
+import type { NotePatch } from '@shared/ipc'
 
 export async function saveNoteDetail(
   noteId: string,

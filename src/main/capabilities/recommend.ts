@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import { RECOMMENDED_CLI_TOOLS } from '../../shared/recommendations'
+import { RECOMMENDED_CLI_TOOLS } from '@shared/recommendations'
 
 const EXECUTABLE_EXTS = ['.exe', '.cmd', '.bat', '.com']
 

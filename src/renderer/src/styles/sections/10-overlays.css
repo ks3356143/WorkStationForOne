@@ -863,25 +863,6 @@ button.w1-nlchip:hover {
   gap: 6px;
 }
 
-.w1-nlpreviewbtn {
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--bd);
-  background: transparent;
-  color: var(--mu);
-  font: 12px / 1 var(--sans);
-  cursor: pointer;
-  transition:
-    color var(--dur-ui),
-    border-color var(--dur-ui);
-}
-
-.w1-nlpreviewbtn:hover,
-.w1-nlpreviewbtn[aria-pressed="true"] {
-  border-color: var(--ac);
-  color: var(--fg);
-}
-
 .w1-npreview {
   width: 100%;
   min-height: 220px;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { LocalModelConfig } from '../../../../shared/ipc'
+import type { LocalModelConfig } from '@shared/ipc'
 import { PanelLoadError } from '../PanelLoadError'
 
 /** 本机模型（离线摘要）：回环地址 + 模型名，启用后用于会话滚动摘要。 */

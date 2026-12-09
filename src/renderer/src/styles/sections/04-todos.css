@@ -990,6 +990,217 @@
   background: rgb(var(--dg-rgb) / 0.1);
 }
 
+/* 任务 × Agent 追踪：任务详情底部的关联会话列表 */
+.w1-todohandofferror {
+  margin-left: auto;
+  max-width: 46%;
+  align-self: center;
+  color: var(--dg);
+  font: 11.5px / 1.4 var(--mono);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.w1-taskagent {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px dashed rgb(var(--ac-rgb) / 0.18);
+}
+
+.w1-taskagenthead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.w1-taskagentlabel {
+  font: 500 11.5px / 1 var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--su);
+}
+
+.w1-taskagentempty {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid rgb(var(--bd-rgb) / 0.34);
+  background: rgb(var(--panel-2-rgb) / 0.28);
+  color: var(--su);
+  font: 11px / 1.6 var(--mono);
+  transition:
+    border-color var(--dur-ui) var(--ease-out),
+    background-color var(--dur-ui) var(--ease-out);
+}
+
+.w1-taskagentempty b {
+  font: 500 12.5px / 1.4 var(--sans);
+  color: var(--mu);
+}
+
+.w1-taskagentempty button {
+  align-self: flex-start;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid rgb(var(--ac-rgb) / 0.3);
+  background: rgb(var(--panel-2-rgb) / 0.4);
+  color: var(--ac-fg);
+  font: 500 11.5px / 1 var(--mono);
+  transition:
+    border-color var(--dur-ui) var(--ease-out),
+    background-color var(--dur-ui) var(--ease-out);
+}
+
+.w1-taskagentempty button:hover {
+  border-color: rgb(var(--ac-rgb) / 0.52);
+  background: rgb(var(--vio-rgb) / 0.14);
+}
+
+.w1-taskagentlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.w1-taskagentrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid rgb(var(--bd-rgb) / 0.32);
+  background: rgb(var(--panel-2-rgb) / 0.26);
+  transition:
+    border-color var(--dur-ui) var(--ease-out),
+    background-color var(--dur-ui) var(--ease-out);
+}
+
+.w1-taskagentrow:hover {
+  border-color: rgb(var(--ac-rgb) / 0.32);
+  background: rgb(var(--panel-2-rgb) / 0.38);
+}
+
+.w1-taskagentstatus {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  background: var(--su);
+  box-shadow: 0 0 6px rgb(var(--bd-rgb) / 0.6);
+}
+
+.w1-taskagentstatus.run {
+  background: var(--ac2);
+  box-shadow: 0 0 8px rgb(var(--ac2-rgb) / 0.8);
+  animation: ledPulse 1.7s ease-in-out infinite;
+}
+
+.w1-taskagentstatus.wait {
+  background: var(--wn);
+  box-shadow: 0 0 8px rgb(var(--wn-rgb) / 0.75);
+}
+
+.w1-taskagentbody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.w1-taskagentbody b {
+  font: 500 12.5px / 1.35 var(--sans);
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w1-taskagentstate {
+  color: var(--su);
+  font: 10.5px / 1.4 var(--mono);
+  letter-spacing: 0.06em;
+}
+
+.w1-taskagentbody p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--mu);
+  font: 12px / 1.5 var(--sans);
+  overflow-wrap: anywhere;
+}
+
+.w1-taskagentbody p.error {
+  color: var(--dg);
+}
+
+.w1-taskagentbody small {
+  color: var(--su);
+  font: 10.5px / 1.4 var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.w1-taskagentrow em {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 5px;
+  border: 1px solid rgb(var(--ac2-rgb) / 0.4);
+  background: rgb(var(--ac2-rgb) / 0.1);
+  color: var(--ac2-fg);
+  font: 600 10px / 1.4 var(--mono);
+  font-style: normal;
+  letter-spacing: 0.06em;
+}
+
+.w1-taskagentarchived {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  color: var(--su);
+  font: 10.5px / 1.6 var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.w1-taskagentopen {
+  flex: none;
+  align-self: flex-start;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgb(var(--ac-rgb) / 0.3);
+  background: rgb(var(--panel-2-rgb) / 0.4);
+  color: var(--ac-fg);
+  font: 500 11.5px / 1 var(--mono);
+  transition:
+    border-color var(--dur-ui) var(--ease-out),
+    background-color var(--dur-ui) var(--ease-out),
+    color var(--dur-ui) var(--ease-out);
+}
+
+.w1-taskagentopen:hover {
+  border-color: rgb(var(--ac-rgb) / 0.5);
+  background: rgb(var(--vio-rgb) / 0.14);
+  color: var(--fg-strong);
+}
+
+@media (max-width: 1180px) {
+  /* 窄窗口让追踪列表自己滚，正文不缩字号 */
+  .w1-taskagentlist {
+    max-height: 200px;
+  }
+}
+
 .w1-todoempty {
   position: relative;
   display: flex;

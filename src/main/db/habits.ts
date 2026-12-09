@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
 import type { AuditLog } from './audit'
-import { isDateKey } from '../../shared/date-key'
+import { isDateKey } from '@shared/date-key'
 import { runInTransaction } from './transaction'
-import type { HabitRecord } from '../../shared/ipc'
+import type { HabitRecord } from '@shared/ipc'
 
 interface HabitRow {
   id: string

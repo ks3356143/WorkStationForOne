@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FocusRecord } from '../../../shared/ipc'
+import type { FocusRecord } from '@shared/ipc'
 import { summarizeFocus } from './focus-stats'
 
 function at(day: string): number {

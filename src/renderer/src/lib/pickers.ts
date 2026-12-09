@@ -1,4 +1,4 @@
-import { addDaysKey, isDateKey } from '../../../shared/date-key'
+import { addDaysKey, isDateKey } from '@shared/date-key'
 
 export const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'] as const
 

@@ -40,7 +40,7 @@ import { registerPromptHandlers } from './ipc/prompt-handlers'
 import { registerMoodHandlers } from './ipc/mood-handlers'
 import { registerFocusHandlers } from './ipc/focus-handlers'
 import { registerPluginHandlers } from './ipc/plugin-handlers'
-import { IPC_CHANNELS } from '../shared/ipc'
+import { IPC_CHANNELS } from '@shared/ipc'
 import { isAllowedRendererNavigation } from './navigation'
 
 const devUrl = process.env.ELECTRON_RENDERER_URL
@@ -369,6 +369,7 @@ if (!gotTheLock) {
       agentHandlers = registerAgentHandlers({
         getWindow: () => mainWindow,
         repository: database.agent,
+        tasks: database.tasks,
         notes: database.notes,
         localModel: database.localModel,
         experts: database.experts,

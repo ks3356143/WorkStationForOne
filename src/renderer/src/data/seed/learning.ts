@@ -1,5 +1,5 @@
-import { addDaysKey, dateKey } from '../../../../shared/date-key'
-import { MEM_STARTERS } from '../../../../shared/mem-starters'
+import { addDaysKey, dateKey } from '@shared/date-key'
+import { MEM_STARTERS } from '@shared/mem-starters'
 import type { LearningItem } from '../../types'
 
 interface SeedCard {

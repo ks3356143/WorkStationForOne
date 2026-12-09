@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentCheckpointView, AgentRollbackResult } from '../../../../shared/ipc'
+import type { AgentCheckpointView, AgentRollbackResult } from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
-import { summarizeTurnChanges } from '../../lib/turn-changes'
+import { summarizeTurnChanges } from '@shared/turn-changes'
 import type { ToolCall } from '../../types'
 
 interface TurnChangesProps {

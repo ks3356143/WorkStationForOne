@@ -1,4 +1,4 @@
-import type { WorkspaceEntry } from '../../../shared/ipc'
+import type { WorkspaceEntry } from '@shared/ipc'
 
 export interface MentionMatch {
   /** `@` 在输入框文本中的下标 */

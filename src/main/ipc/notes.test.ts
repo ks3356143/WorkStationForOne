@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn() } }))
 
 const { noteValidators, registerNoteHandlers } = await import('./notes')
-const { IPC_CHANNELS } = await import('../../shared/ipc')
+const { IPC_CHANNELS } = await import('@shared/ipc')
 
 describe('笔记补全参数', () => {
   it('去掉查询首尾空白并保留可选的排除 id', () => {

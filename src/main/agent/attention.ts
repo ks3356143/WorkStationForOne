@@ -1,8 +1,8 @@
 import { appendFileSync } from 'node:fs'
 import { Notification } from 'electron'
-import type { AgentRunEvent } from '../../shared/agent-stream'
-import { redactSensitiveText } from '../../shared/redact'
-import { IPC_CHANNELS, type AgentAttention } from '../../shared/ipc'
+import type { AgentRunEvent } from '@shared/agent-stream'
+import { redactSensitiveText } from '@shared/redact'
+import { IPC_CHANNELS, type AgentAttention } from '@shared/ipc'
 
 const MAX_TITLE = 64
 const MAX_BODY = 180

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { BackupEntry, RestoreStateInfo } from '../../../../shared/ipc'
+import type { BackupEntry, RestoreStateInfo } from '@shared/ipc'
 import { useListAnimate } from '../../lib/use-list-animate'
 
 interface BackupRestoreProps {

@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { parsePatch, structuredPatch } from 'diff'
-import type { AgentFileDiff } from '../../shared/agent-stream'
+import type { AgentFileDiff } from '@shared/agent-stream'
 
 const MAX_FILES = 6
 const MAX_SIDE_CHARS = 24_000

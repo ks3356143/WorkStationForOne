@@ -1,4 +1,4 @@
-import { addDaysKey } from '../../../shared/date-key'
+import { addDaysKey } from '@shared/date-key'
 import type { Task } from '../types'
 import { toMinutes } from './date'
 import { topLevel } from './subtasks'

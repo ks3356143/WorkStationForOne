@@ -12,6 +12,7 @@ const task: Task = {
 }
 
 const noop = () => {}
+const noopHandoff = () => Promise.resolve()
 
 function renderTaskItem(overrides: Partial<ComponentProps<typeof TaskItem>> = {}): string {
   return renderToStaticMarkup(
@@ -28,7 +29,7 @@ function renderTaskItem(overrides: Partial<ComponentProps<typeof TaskItem>> = {}
       onCollapse: noop,
       onAddSubtask: noop,
       onToggleSubtask: noop,
-      onHandoff: noop,
+      onHandoff: noopHandoff,
       ...overrides
     })
   )
@@ -60,7 +61,7 @@ describe('TaskItem 共享元素名称', () => {
       onCollapse: noop,
       onAddSubtask: noop,
       onToggleSubtask: noop,
-      onHandoff: noop
+      onHandoff: noopHandoff
     } satisfies ComponentProps<typeof TaskItem>
     const html = renderToStaticMarkup(
       createElement(Fragment, null, createElement(TaskItem, props), createElement(TaskItem, props))

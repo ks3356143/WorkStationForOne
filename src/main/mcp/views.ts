@@ -1,5 +1,5 @@
-import { dateKey } from '../../shared/date-key'
-import type { LearningItemRecord, NoteSearchHit, TaskRecord } from '../../shared/ipc'
+import { dateKey } from '@shared/date-key'
+import type { LearningItemRecord, NoteSearchHit, TaskRecord } from '@shared/ipc'
 import type { McpData } from './tools'
 
 export const MAX_DETAIL = 300

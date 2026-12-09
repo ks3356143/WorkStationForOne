@@ -8,7 +8,7 @@ import type {
   ProviderTestInput,
   ProviderTestResult,
   ProviderWireApi
-} from '../shared/ipc'
+} from '@shared/ipc'
 import type { ProviderRepository } from './db/providers'
 import { listProviderModels, testProviderConnection } from './provider-connection'
 

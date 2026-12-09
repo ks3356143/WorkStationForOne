@@ -1,7 +1,7 @@
 import { SpotlightLayer } from './effects/SpotlightLayer'
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence } from 'motion/react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { getTodayIndex, getWeekdayCn } from '../lib/date'
 import { currentStreak, habitsDoneToday, isCheckedOn, weekFlags, weekKeys } from '../lib/habits'
 import { useNow } from '../lib/useNow'

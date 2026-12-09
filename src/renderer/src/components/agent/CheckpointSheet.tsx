@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { m } from 'motion/react'
-import type { AgentCheckpointView } from '../../../../shared/ipc'
+import type { AgentCheckpointView } from '@shared/ipc'
 import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { friendlyMessage } from '../../lib/errors'
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
-import type { NotePatch, NoteRecord, NoteSearchHit, NoteTags } from '../../../shared/ipc'
+import type { NotePatch, NoteRecord, NoteSearchHit, NoteTags } from '@shared/ipc'
 import { useWorkstation } from '../store/useWorkstation'
 import { useListAnimate } from '../lib/use-list-animate'
 import {

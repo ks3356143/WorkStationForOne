@@ -10,7 +10,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import type { RestoreStateInfo } from '../../shared/ipc'
+import type { RestoreStateInfo } from '@shared/ipc'
 import { createSafetyBackup, isBackupFileName } from './backup'
 import { MIGRATIONS, migrate, openDatabase, userVersion } from './database'
 

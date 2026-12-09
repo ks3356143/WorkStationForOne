@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import type { AgentTeamNoteRecord, AgentTeamSummary } from '../../../../shared/ipc'
+import type { AgentTeamNoteRecord, AgentTeamSummary } from '@shared/ipc'
 import { workspaceName } from '../../lib/agent'
 import { useWorkstation } from '../../store/useWorkstation'
 import { useListAnimate } from '../../lib/use-list-animate'

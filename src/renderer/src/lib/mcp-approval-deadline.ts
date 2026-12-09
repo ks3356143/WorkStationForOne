@@ -1,4 +1,4 @@
-import { MCP_PERMISSION_TIMEOUT_MS } from '../../../shared/ipc'
+import { MCP_PERMISSION_TIMEOUT_MS } from '@shared/ipc'
 
 const approvalDeadlines = new Map<string, number>()
 const approvalTimers = new Map<string, ReturnType<typeof setTimeout>>()

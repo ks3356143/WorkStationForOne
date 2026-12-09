@@ -1,4 +1,4 @@
-import type { PluginAgent } from '../../../shared/ipc'
+import type { PluginAgent } from '@shared/ipc'
 import type { CapabilityCenter } from '../index'
 import { splitPluginId } from './components'
 import { setCodexPluginEnabled } from './codex-config'

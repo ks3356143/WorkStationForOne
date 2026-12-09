@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Command } from 'cmdk'
 import { m } from 'motion/react'
-import type { AgentSessionSearchHit, NoteSearchHit } from '../../../shared/ipc'
+import type { AgentSessionSearchHit, NoteSearchHit } from '@shared/ipc'
 import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
 import { AGENT_META } from '../lib/agent'
 import { searchTasks } from '../lib/todo'

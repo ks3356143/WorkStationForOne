@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { workspaceKey } from '../../shared/approval-rules'
+import { workspaceKey } from '@shared/approval-rules'
 import { ApprovalRuleRepository } from './approval-rules'
 import { MIGRATIONS, migrate, openDatabase, userVersion } from './database'
 

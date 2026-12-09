@@ -1,4 +1,4 @@
-import type { McpToolApproval } from '../../shared/ipc'
+import type { McpToolApproval } from '@shared/ipc'
 
 export function externalMcpPlanDecision(
   planMode: boolean,

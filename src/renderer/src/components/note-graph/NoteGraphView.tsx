@@ -1,6 +1,6 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { NoteGraph, NoteRecord } from '../../../../shared/ipc'
+import type { NoteGraph, NoteRecord } from '@shared/ipc'
 import {
   graphKeyAction,
   isolatedNodeCount,

@@ -1,6 +1,6 @@
 import { SpotlightLayer } from './effects/SpotlightLayer'
 import { useEffect, useRef, useState } from 'react'
-import { dateKey } from '../../../shared/date-key'
+import { dateKey } from '@shared/date-key'
 import { TASK_DRAG_TYPE } from '../lib/dnd'
 import { filterTasks, useWorkstation } from '../store/useWorkstation'
 import { tasksForTodayCard } from '../lib/todo'

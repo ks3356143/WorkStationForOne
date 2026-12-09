@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { AgentKind } from '../../shared/ipc'
+import type { AgentKind } from '@shared/ipc'
 
 export interface ToolPrefRow {
   agent: AgentKind

@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  assertSourceName,
-  parseMarketplace,
-  resolvePluginSource,
-  sourceSlug,
-  validateSourceUrl
-} from './sources'
+import { parseMarketplace, resolvePluginSource, sourceSlug, validateSourceUrl } from './sources'
 
 describe('validateSourceUrl', () => {
   it('接受 owner/repo、HTTPS、SSH 与本地绝对路径', () => {
@@ -21,15 +15,6 @@ describe('validateSourceUrl', () => {
     expect(validateSourceUrl('./local')).toContain('绝对路径')
     expect(validateSourceUrl('https://x/y --upload-pack=evil')).toContain('非法字符')
     expect(validateSourceUrl('owner/repo; rm -rf /')).toContain('非法字符')
-  })
-})
-
-describe('assertSourceName', () => {
-  it('限制长度与字符', () => {
-    expect(assertSourceName('community')).toBe('community')
-    expect(() => assertSourceName('')).toThrow(/不能为空/)
-    expect(() => assertSourceName('a'.repeat(61))).toThrow(/过长/)
-    expect(() => assertSourceName('bad name!')).toThrow(/字符/)
   })
 })
 

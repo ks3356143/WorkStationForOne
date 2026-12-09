@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { PluginAgent } from '../../../shared/ipc'
+import type { PluginAgent } from '@shared/ipc'
 import { splitPluginId } from './components'
 
 export interface LocalMarketplace {

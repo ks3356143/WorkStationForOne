@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MEM_STARTERS, MEM_SUBJECTS } from '../../../../shared/mem-starters'
+import { MEM_STARTERS, MEM_SUBJECTS } from '@shared/mem-starters'
 import { createSeedLearning } from './learning'
 
 describe('createSeedLearning', () => {

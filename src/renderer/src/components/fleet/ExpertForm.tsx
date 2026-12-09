@@ -4,7 +4,7 @@ import type {
   ExpertSaveInput,
   ExternalMcpServerRecord,
   SkillRecord
-} from '../../../../shared/ipc'
+} from '@shared/ipc'
 
 export interface ExpertFormProps {
   initial?: ExpertRecord

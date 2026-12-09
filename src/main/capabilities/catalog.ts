@@ -1,4 +1,4 @@
-import type { ExternalMcpCatalogEntry } from '../../shared/ipc'
+import type { ExternalMcpCatalogEntry } from '@shared/ipc'
 
 /**
  * 应用内置的 MCP 目录。只收录不需要额外凭据、可直接运行的服务；

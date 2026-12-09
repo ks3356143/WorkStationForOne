@@ -3,7 +3,7 @@ import { CALLBACK_PATH, type CallbackServer } from './loopback'
 import { codeChallenge, createCodeVerifier, createState } from './pkce'
 import type { OAuthFetch } from './types'
 import { assertSecureOAuthEndpoint } from './endpoint'
-import { redactSensitiveText } from '../../../shared/redact'
+import { redactSensitiveText } from '@shared/redact'
 
 const REQUEST_TIMEOUT = 20_000
 

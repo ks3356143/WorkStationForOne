@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { mkdirSync } from 'node:fs'
-import { dirname, isAbsolute, relative, resolve } from 'node:path'
-import type { AgentCheckpointRecord, AgentCheckpointView } from '../../shared/ipc'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
+import type { AgentCheckpointRecord, AgentCheckpointView } from '@shared/ipc'
 
 export interface FileSnapshot {
   /** 工作区相对路径，统一用 / */
@@ -39,6 +39,27 @@ export function filePathsFromInput(input: unknown): string[] {
   return [...new Set(paths)]
 }
 
+/**
+ * 目标还不存在时，解析最近的存在祖先再拼回剩余段。
+ * 否则「工作区内的符号链接目录 + 尚不存在的文件名」会被当成工作区内路径，
+ * 回退时把文件写到工作区外面。
+ */
+function realpathOfNearestAncestor(target: string): string | null {
+  let current = target
+  const rest: string[] = []
+  for (;;) {
+    const parent = dirname(current)
+    if (parent === current) return null
+    rest.unshift(basename(current))
+    current = parent
+    try {
+      return resolve(realpathSync(current), ...rest)
+    } catch {
+      // 这一层也不存在，继续向上找
+    }
+  }
+}
+
 /** 只接受工作区内路径；符号链接解析后仍必须落在工作区。 */
 function resolveInside(root: string, path: string): { abs: string; rel: string } | null {
   let realRoot = ''
@@ -55,6 +76,10 @@ function resolveInside(root: string, path: string): { abs: string; rel: string }
     } catch {
       return null
     }
+  } else {
+    const ancestor = realpathOfNearestAncestor(target)
+    if (!ancestor) return null
+    abs = ancestor
   }
   const rel = relative(realRoot, abs)
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null

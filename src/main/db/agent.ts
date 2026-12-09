@@ -13,9 +13,11 @@ import type {
   AgentRunRecord,
   AgentSessionPatch,
   AgentSessionRecord,
+  AgentTaskTraceItem,
   AgentTeamNoteRecord,
   AgentToolRecord
-} from '../../shared/ipc'
+} from '@shared/ipc'
+import { summarizeTurnChanges } from '@shared/turn-changes'
 import { runInTransaction } from './transaction'
 
 interface SessionRow {
@@ -33,9 +35,12 @@ interface SessionRow {
   persona: string
   context_digest: string
   team_id: string
+  task_id: string | null
   created_at: number
   updated_at: number
 }
+
+export type AgentSessionCreateRecord = AgentCreateInput & { workspace?: string }
 
 interface PresetRow {
   id: string
@@ -146,6 +151,7 @@ function toSession(row: SessionRow): AgentSessionRecord {
   if (row.persona) session.persona = row.persona
   if (row.context_digest) session.contextDigest = row.context_digest
   if (row.team_id) session.teamId = row.team_id
+  if (row.task_id) session.taskId = row.task_id
   return session
 }
 
@@ -235,7 +241,7 @@ export class AgentRepository {
     const rows = this.db
       .prepare(
         `SELECT s.id, s.agent, s.title, s.status, s.resume_id, s.pending_fork, s.fork_turn_id,
-           s.workspace, s.pinned, s.archived, s.plan_mode, s.persona, s.context_digest, s.team_id, s.created_at, s.updated_at,
+           s.workspace, s.pinned, s.archived, s.plan_mode, s.persona, s.context_digest, s.team_id, s.task_id, s.created_at, s.updated_at,
            (SELECT m.id FROM agent_messages m
             WHERE m.session_id = s.id AND m.text LIKE ? ESCAPE '\\'
             ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1) AS message_id,
@@ -266,7 +272,7 @@ export class AgentRepository {
     const rows = this.db
       .prepare(
         `SELECT id, agent, title, status, resume_id, pending_fork, fork_turn_id, workspace,
-           pinned, archived, plan_mode, persona, context_digest, team_id, created_at, updated_at
+           pinned, archived, plan_mode, persona, context_digest, team_id, task_id, created_at, updated_at
          FROM agent_sessions ORDER BY pinned DESC, updated_at DESC, created_at DESC`
       )
       .all() as unknown as SessionRow[]
@@ -277,7 +283,7 @@ export class AgentRepository {
     const row = this.db
       .prepare(
         `SELECT id, agent, title, status, resume_id, pending_fork, fork_turn_id, workspace,
-           pinned, archived, plan_mode, persona, context_digest, team_id, created_at, updated_at
+           pinned, archived, plan_mode, persona, context_digest, team_id, task_id, created_at, updated_at
          FROM agent_sessions WHERE id = ?`
       )
       .get(id) as SessionRow | undefined
@@ -314,14 +320,86 @@ export class AgentRepository {
     return rows.map(toMessage)
   }
 
-  createSession(input: AgentCreateInput): AgentSessionRecord {
+  /**
+   * 最近使用的工作区候选（去重、按更新时间倒序）。
+   * 只做数据库筛选，目录是否还存在由调用方（主进程）校验，仓储不碰文件系统。
+   */
+  recentWorkspaces(limit = 20): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT workspace FROM agent_sessions
+         WHERE workspace <> '' AND archived = 0
+         GROUP BY workspace
+         ORDER BY MAX(updated_at) DESC
+         LIMIT ?`
+      )
+      .all(Math.max(1, Math.trunc(limit))) as unknown as { workspace: string }[]
+    return rows.map((row) => row.workspace)
+  }
+
+  taskTrace(taskId: string): AgentTaskTraceItem[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.*, m.id AS latest_id, m.text AS latest_text,
+                m.error AS latest_error, m.tools_json AS latest_tools,
+                m.created_at AS latest_created
+         FROM agent_sessions s
+         LEFT JOIN agent_messages m ON m.id = (
+           SELECT id FROM agent_messages
+           WHERE session_id = s.id AND role = 'assistant'
+           ORDER BY created_at DESC, rowid DESC LIMIT 1
+         )
+         WHERE s.task_id = ?
+         ORDER BY s.updated_at DESC, s.created_at DESC
+         LIMIT 20`
+      )
+      .all(taskId) as unknown as Array<
+      SessionRow & {
+        latest_id: string | null
+        latest_text: string | null
+        latest_error: number | null
+        latest_tools: string | null
+        latest_created: number | null
+      }
+    >
+
+    return rows.map((row) => {
+      const tools = parseTools(row.latest_tools)
+      return {
+        session: toSession(row),
+        ...(row.latest_id
+          ? {
+              latestMessage: {
+                id: row.latest_id,
+                text: (row.latest_text ?? '').slice(0, 240),
+                error: row.latest_error === 1,
+                createdAt: row.latest_created ?? 0
+              }
+            }
+          : {}),
+        ...(tools ? { changes: summarizeTurnChanges(tools) ?? undefined } : {})
+      }
+    })
+  }
+
+  createSession(input: AgentSessionCreateRecord): AgentSessionRecord {
     const now = Date.now()
     this.db
       .prepare(
-        `INSERT INTO agent_sessions (id, agent, title, status, persona, created_at, updated_at)
-         VALUES (?, ?, ?, 'idle', ?, ?, ?)`
+        `INSERT INTO agent_sessions
+          (id, agent, title, status, persona, workspace, task_id, created_at, updated_at)
+         VALUES (?, ?, ?, 'idle', ?, ?, ?, ?, ?)`
       )
-      .run(input.id, input.agent, input.title, input.persona ?? '', now, now)
+      .run(
+        input.id,
+        input.agent,
+        input.title,
+        input.persona ?? '',
+        input.workspace ?? '',
+        input.taskId ?? null,
+        now,
+        now
+      )
     return (
       this.findSession(input.id) ?? {
         id: input.id,
@@ -417,8 +495,9 @@ export class AgentRepository {
     runInTransaction(this.db, () => {
       this.db
         .prepare(
-          `INSERT INTO agent_sessions (id, agent, title, status, workspace, persona, created_at, updated_at)
-           VALUES (?, ?, ?, 'idle', ?, ?, ?, ?)`
+          `INSERT INTO agent_sessions
+            (id, agent, title, status, workspace, persona, task_id, created_at, updated_at)
+           VALUES (?, ?, ?, 'idle', ?, ?, ?, ?, ?)`
         )
         .run(
           input.id,
@@ -426,6 +505,7 @@ export class AgentRepository {
           input.title,
           source.workspace ?? '',
           source.persona ?? '',
+          source.taskId ?? null,
           now,
           now
         )

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
-import type { PromptTemplateInput, PromptTemplateRecord } from '../../shared/ipc'
+import type { PromptTemplateInput, PromptTemplateRecord } from '@shared/ipc'
 
 interface PromptTemplateRow {
   id: string

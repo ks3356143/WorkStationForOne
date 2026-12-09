@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { dateKey } from '../../../shared/date-key'
-import type { TaskRecord } from '../../../shared/ipc'
+import { dateKey } from '@shared/date-key'
+import type { TaskRecord } from '@shared/ipc'
 import { createInitialData } from '../data/mock'
 import { bindReminderPersistence, useWorkstation } from '../store/useWorkstation'
 import { hydrateReminderMutes, hydrateTasks, refreshTasks, type HydrateDeps } from './persistence'

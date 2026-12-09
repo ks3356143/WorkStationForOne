@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AgentMessageRecord, AgentSessionRecord } from '../../shared/ipc'
+import type { AgentMessageRecord, AgentSessionRecord } from '@shared/ipc'
 import { buildSessionMarkdown } from './export'
 
 const session: AgentSessionRecord = {

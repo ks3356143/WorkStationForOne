@@ -4,9 +4,9 @@ import type {
   ExpertActivateResult,
   ExpertRecord,
   ExpertSaveInput
-} from '../../shared/ipc'
-import { BUILTIN_EXPERTS, resolveExpertTools } from '../../shared/experts'
-import { parseExpertMarkdown, serializeExpertMarkdown } from '../../shared/expert-format'
+} from '@shared/ipc'
+import { BUILTIN_EXPERTS, resolveExpertTools } from '@shared/experts'
+import { parseExpertMarkdown, serializeExpertMarkdown } from '@shared/expert-format'
 import type { ExpertRepository } from '../db/experts'
 
 export interface ExpertServiceDeps {
