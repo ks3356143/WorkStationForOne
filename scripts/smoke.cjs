@@ -1922,19 +1922,18 @@ async function run() {
           await closeSettings()
           one('.w1-settings')?.click()
           await waitFor(() => !!one('.w1-settings-sheet'))
-          // 本机模型卡在「基础」页；上一段可能把设置停在「能力中心」，这里先切回来再断言。
-          const basicTab = all('.w1-settablabel').find((el) => el.textContent?.trim() === '基础')?.closest('button')
-          if (basicTab && basicTab.getAttribute('aria-selected') !== 'true') {
-            basicTab.click()
-            await waitFor(
-              () =>
-                all('.w1-settablabel')
-                  .find((el) => el.textContent?.trim() === '基础')
-                  ?.closest('button')
-                  ?.getAttribute('aria-selected') === 'true',
-              2000
-            )
-          }
+          // App 的全局 Esc 是 if/else 链：舰队或提醒面板还开着时，Esc 关的是它们而不是设置，
+          // 面板就一直挂载着。切一次页签强制重挂载，否则本机模型卡不会重新读取，摘掉 handler 也看不到错误态。
+          const tabButton = (label) =>
+            all('.w1-settablabel').find((el) => el.textContent?.trim() === label)?.closest('button')
+          tabButton('能力中心')?.click()
+          await waitFor(() => tabButton('能力中心')?.getAttribute('aria-selected') === 'true', 2000)
+          // 等旧页真正退场再切回来：popLayout 下切回还在退场的同一个 key 会复用实例，
+          // 状态不重置，卡片就不会重新读取（表现为摘掉 handler 后仍然读取成功）。
+          await waitFor(() => all('.w1-setpane').length === 1, 2000)
+          tabButton('基础')?.click()
+          await waitFor(() => tabButton('基础')?.getAttribute('aria-selected') === 'true', 2000)
+          await waitFor(() => Boolean(currentLocalModel()), 3000)
           await sleep(300)
         }
         ${code}
@@ -2020,22 +2019,34 @@ async function run() {
     ipcMain.removeHandler('agent:local-model-get')
     r = await runPage(`
       await openSettings()
-      const err = await waitFor(() => !!currentLocalModel()?.querySelector('.w1-loaderr'))
-      const localModel = currentLocalModel()
+      // 直接在所有卡片里找错误态：残留的旧面板 / 退场面板会让 currentLocalModel() 选到已经读成功的旧实例。
+      const errCard = () => all('.w1-localmodel').find((card) => !!card.querySelector('.w1-loaderr')) ?? null
+      const err = await waitFor(() => Boolean(errCard()))
+      const localModel = errCard()
       check(
         '本机模型读取失败显示错误与重试',
         err && !!localModel?.querySelector('.w1-loaderr .w1-capmini') && localModel?.querySelector('input')?.disabled === true,
-        localModel?.querySelector('.w1-loaderr')?.textContent?.slice(0, 60) ?? 'missing'
+        (localModel?.querySelector('.w1-loaderr')?.textContent ?? 'missing') +
+          ' | card=' + Boolean(localModel) +
+          ' | cards=' + all('.w1-localmodel').length +
+          ' | sheets=' + all('.w1-settings-sheet').length +
+          ' | panes=' + all('.w1-setpane').length +
+          ' | paneIdx=' + all('.w1-setpane').findIndex((pane) => pane.contains(localModel)) +
+          ' | tab=' + (all('.w1-settablabel').find((el) => el.closest('button')?.getAttribute('aria-selected') === 'true')?.textContent?.trim() ?? 'none') +
+          ' | sheet=' + Boolean(one('.w1-settings-sheet')) +
+          ' | disabled=' + String(localModel?.querySelector('input')?.disabled)
       )
     `)
     results.checks.push(...r.checks)
     ipcMain.handle('agent:local-model-get', () => ({ enabled: false, baseUrl: '', model: '' }))
     r = await runPage(`
-      const localModel = currentLocalModel()
-      const hadErr = !!localModel?.querySelector('.w1-loaderr')
-      localModel?.querySelector('.w1-loaderr .w1-capmini')?.click()
+      const errCard = all('.w1-localmodel').find((card) => !!card.querySelector('.w1-loaderr')) ?? null
+      const hadErr = Boolean(errCard)
+      errCard?.querySelector('.w1-loaderr .w1-capmini')?.click()
       const ok = await waitFor(
-        () => currentLocalModel()?.querySelector('input')?.disabled === false
+        () =>
+          !all('.w1-localmodel').some((card) => !!card.querySelector('.w1-loaderr')) &&
+          all('.w1-localmodel').some((card) => card.querySelector('input')?.disabled === false)
       )
       const latestModel = currentLocalModel()
       check('本机模型重试后恢复', hadErr && ok, latestModel?.textContent?.slice(0, 60) ?? 'missing')
