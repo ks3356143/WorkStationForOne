@@ -23,7 +23,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
 
     const quickInput = one('.w1-todoinput')
     setValue(quickInput, '明天 15:00 提交周报 !高 #工作')
-    await sleep(250)
+    await waitFor(() => all('.w1-hlk').length === 4, 2000)
     check(
       '快速添加解析预览',
       ['明天', '15:00', '高', '#工作'].every((part) =>
@@ -55,7 +55,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       quickInput.value
     )
     quickInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(500)
+    await waitFor(() => quickInput.value === '', 2000)
     check('快速添加后清空输入', quickInput.value === '')
     check(
       '快速添加提示去向',
@@ -115,7 +115,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       taskRow('提交周报 v2')?.textContent ?? ''
     )
 
-    await sleep(350)
+    await waitFor(() => document.activeElement?.classList.contains('w1-todobody'), 2000)
     const returnedTitle = taskRow('提交周报 v2')?.querySelector('.w1-todotitletext')
     check(
       '普通列表收起后释放共享名并恢复行焦点',
@@ -143,14 +143,14 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
     await taskScopeTo('全部任务')
     const taskSearch = one('.w1-todosearch input')
     setValue(taskSearch, 'auth')
-    await sleep(300)
+    await waitFor(() => all('.w1-todorowwrap').length === 1, 2000)
     check(
       '任务搜索命中标题',
       all('.w1-todorowwrap').length === 1 && taskRow('重构 auth 模块') !== undefined,
       String(all('.w1-todorowwrap').length)
     )
     one('.w1-todosearch button')?.click()
-    await sleep(300)
+    await waitFor(() => all('.w1-todorowwrap').length === 6, 2000)
     check('清空任务搜索恢复', all('.w1-todorowwrap').length === 6, String(all('.w1-todorowwrap').length))
 
     // 清单重命名：行内输入、Enter 提交、Esc 取消、重名被拦
@@ -159,7 +159,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
     )
     check('清单行有重命名入口', Boolean(listEdit), String(all('.w1-todolistedit').length))
     listEdit?.click()
-    await sleep(250)
+    await waitFor(() => !!one('.w1-todorenaming'), 2000)
     const renameInput = one('.w1-todorenaming')
     check('点击后出现行内输入框', Boolean(renameInput), one('.w1-todorail')?.textContent ?? '')
     setValue(renameInput, '工作流')
@@ -167,7 +167,10 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
     renameInput?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
-    await sleep(450)
+    await waitFor(
+      () => all('.w1-todolistrow .w1-todolabel').some((el) => el.textContent === '工作流'),
+      3000
+    )
     const listLabels = () => all('.w1-todolistrow .w1-todolabel').map((el) => el.textContent)
     check(
       '重命名后清单栏更新',
@@ -189,7 +192,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
     if (dupInput) setValue(dupInput, '学习')
     await sleep(60)
     dupInput?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(250)
+    await waitFor(() => (one('.w1-todolisthint')?.textContent ?? '').includes('已存在同名清单'), 2000)
     check(
       '重名被拦下并给出提示',
       one('.w1-todolisthint')?.textContent?.includes('已存在同名清单') && Boolean(one('.w1-todorenaming')),
@@ -198,7 +201,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
     one('.w1-todorenaming')?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })
     )
-    await sleep(250)
+    await waitFor(() => !one('.w1-todorenaming'), 2000)
     check(
       'Esc 取消重命名且清单未变',
       !one('.w1-todorenaming') && listLabels().includes('工作流'),
@@ -208,7 +211,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
     // 只做三件事：从全部未完成里挑三条，完成一条自动补位
     const threeBtn = byText('.w1-planbtn', '只做三件事')
     threeBtn?.click()
-    await sleep(350)
+    await waitFor(() => all('.w1-todorowwrap').length === 3 && !!one('.w1-threebar'), 3000)
     check(
       '开启后只显示三条',
       all('.w1-todorowwrap').length === 3 && !!one('.w1-threebar'),
