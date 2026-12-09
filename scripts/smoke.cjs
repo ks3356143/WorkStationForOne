@@ -1932,19 +1932,18 @@ async function run() {
           }
         }
         const openSettings = async () => {
-          // 反复「关→开」直到出现一张还没读完的卡片（输入框禁用）：已加载的旧实例不会重新读取，
-          // 摘掉或抛错 handler 都看不到错误态（探针已确认 handler 生效）。
+          // 反复「关→开」直到真的出现错误态卡片：旧实例不会重新读取（探针已确认 handler 生效）。
           for (let attempt = 0; attempt < 3; attempt++) {
             await closeSettings()
             // 冒烟窗口是透明非激活的，Chromium 可能暂停 rAF：这里只能用定时等待。
             await sleep(80)
             one('.w1-settings')?.click()
             await waitFor(() => !!one('.w1-settings-sheet'))
-            const fresh = await waitFor(
-              () => all('.w1-localmodel').some((card) => card.querySelector('input')?.disabled === true),
+            const errored = await waitFor(
+              () => all('.w1-localmodel').some((card) => !!card.querySelector('.w1-loaderr')),
               1500
             )
-            if (fresh) return
+            if (errored) return
           }
           await waitFor(() => Boolean(currentLocalModel()), 3000)
           await sleep(300)

@@ -16,11 +16,11 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
       const row = all('.w1-todorowwrap').find((item) => item.textContent?.includes('提醒测试'))
       if (!row) return
       row.querySelector('.w1-todobody')?.click()
-      await sleep(300)
+      await waitFor(() => !!one('.w1-todoedit'), 2500)
       byText('.w1-todoedit .w1-tododelete', '删除任务')?.click()
-      await sleep(150)
+      await waitFor(() => Boolean(byText('.w1-todoedit .w1-tododelete', '再次点击确认删除')), 2000)
       byText('.w1-todoedit .w1-tododelete', '再次点击确认删除')?.click()
-      await sleep(400)
+      await waitFor(() => !one('.w1-todoedit'), 2500)
     }
     let reminderSameMinute = false
     for (let attempt = 0; attempt < 3 && !reminderSameMinute; attempt += 1) {
@@ -71,13 +71,13 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
         new Set(planItems.map((row) => row.dataset.taskId)).size === planItems.length
     )
     byText('.w1-planfoot button', '完成')?.click()
-    await sleep(300)
+    await waitFor(() => !one('.w1-plan'), 2000)
     check('计划面板可关闭', !one('.w1-plan'))
 
     const scheduleButton = byText('button', '排程预览')
     check('任务区有排程预览入口', Boolean(scheduleButton))
     scheduleButton?.click()
-    await sleep(400)
+    await waitFor(() => !!one('.w1-sched') && !!one('.w1-schedlist'), 3000)
     check('排程预览面板打开', !!one('.w1-sched') && !!one('.w1-schedlist'))
     check(
       '排程预览有结果或空态',
@@ -85,7 +85,7 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
       all('.w1-schedblock').length + '/' + all('.w1-schedrow').length
     )
     byText('.w1-schedfoot button', '取消')?.click()
-    await sleep(300)
+    await waitFor(() => !one('.w1-sched'), 2000)
     check('排程预览可关闭', !one('.w1-sched'))
 
     check('View Transitions API 可用', typeof document.startViewTransition === 'function')
@@ -104,26 +104,29 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
       return originalVt(callback)
     }
     one('.w1-todorowwrap .w1-todobody')?.click()
-    await sleep(400)
+    await waitFor(() => !!one('.w1-todoedit'), 2500)
     one('.w1-todosave')?.click()
-    await sleep(500)
+    await waitFor(() => !one('.w1-todoedit'), 3000)
     document.startViewTransition = originalVt
     check('保存走 View Transition', window.__vt >= 1, String(window.__vt))
     setValue(taskSearch, 'auth')
-    await sleep(250)
+    await waitFor(() => all('.w1-todorowwrap').length === 1, 2000)
     taskSearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(300)
+    await waitFor(() => taskSearch.value === '' && all('.w1-todorowwrap').length === 6, 2000)
     check(
       '任务搜索 Esc 清空',
       taskSearch.value === '' && all('.w1-todorowwrap').length === 6,
       taskSearch.value + ' · ' + all('.w1-todorowwrap').length
     )
     setValue(taskSearch, 'auth')
-    await sleep(250)
+    await waitFor(() => all('.w1-todorowwrap').length === 1, 2000)
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, shiftKey: true, bubbles: true })
     )
-    await sleep(400)
+    await waitFor(
+      () => taskSearch.value === '' && document.activeElement === one('.w1-todoinput'),
+      2500
+    )
     check(
       '搜索中新建任务会清空搜索并聚焦',
       taskSearch.value === '' && document.activeElement === one('.w1-todoinput'),
