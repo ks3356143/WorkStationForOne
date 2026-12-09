@@ -788,6 +788,12 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       3000
     )
     check('MCP 工作区规则允许后写入完成', ruleWriteDone, one('.w1-thread')?.textContent?.slice(-100) ?? '')
+    // 规则落库是异步的（落库失败也不阻塞这次允许）：等它真的进了审批规则表再发下一条，
+    // 否则下一条写入会照常弹卡，后面的「无卡」与落库断言一起失败。
+    await waitFor(async () => {
+      const rules = await window.ws.agent.approvalRules()
+      return Array.isArray(rules) && rules.length > 0
+    }, 3000)
 
     const autoWriteInput = one('#composer-input')
     setValue(autoWriteInput, 'MCP 自动写入')
