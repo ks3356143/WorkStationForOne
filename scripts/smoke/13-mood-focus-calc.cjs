@@ -99,7 +99,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     check('任务实际工时按任务汇总', smokeTaskMinutes === 30, String(smokeTaskMinutes))
 
     byText('.w1-btn', '快速笔记')?.click()
-    await sleep(350)
+    await waitFor(() => Boolean(one('.w1-modal')), 2000)
     check('快速笔记弹窗', !!one('.w1-modal'))
     const textarea = one('.w1-noteinput')
     setValue(textarea, '来自自动化冒烟测试的笔记')
@@ -111,7 +111,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
 
     window.__WS_FOCUS_FAST__ = 30
     byText('.w1-btn', '开始专注')?.click()
-    await sleep(400)
+    await waitFor(() => Boolean(one('.w1-focus')), 2500)
     check('专注模式打开', !!one('.w1-focus'))
     byText('.w1-focus-acts .w1-pb', '收起')?.click()
     const focusMinimized = await waitFor(() => {
@@ -123,11 +123,12 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
       )
     }, 2000)
     check('专注收起后隐藏且 inert 但计时器仍挂载', focusMinimized, one('.w1-focus')?.outerHTML?.slice(0, 120) ?? 'missing')
-    await sleep(1200)
-    await waitFor(
-      () => Boolean(one('.w1-statusisland[data-kind="focus"]')),
-      2000
-    )
+    await waitFor(() => {
+      const tickIsland = one('.w1-statusisland[data-kind="focus"]')
+      const tickLabel =
+        tickIsland?.querySelector('.w1-statusislandcount')?.getAttribute('aria-label') ?? ''
+      return /^\\d{2}:\\d{2}$/.test(tickLabel) && tickLabel !== '00:30'
+    }, 4000)
     const focusIsland = one('.w1-statusisland[data-kind="focus"]')
     const focusCountdown = focusIsland?.querySelector('.w1-statusislandcount')?.getAttribute('aria-label') ?? ''
     check(
@@ -147,7 +148,10 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     window.__WS_FOCUS_FAST__ = undefined
 
     byText('.w1-tlblk', '深度工作')?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-focus')?.textContent ?? '').includes('深度工作 · 10:30'),
+      2500
+    )
     check(
       '时间块可开始专注',
       one('.w1-focus')?.textContent?.includes('深度工作 · 10:30'),
@@ -158,7 +162,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     check('时间块专注可关闭', !one('.w1-focus'))
 
     one('.w1-motion')?.click()
-    await sleep(150)
+    await waitFor(() => Boolean(one('.w1')?.classList.contains('motion-off')), 2000)
     check('动效可暂停', one('.w1')?.classList.contains('motion-off'))
     const settingsNav = one('.w1-settings')
     settingsNav?.click()
@@ -191,7 +195,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
     await waitFor(() => !one('.w1-settings-sheet'), 2000)
     one('.w1-motion')?.click()
-    await sleep(150)
+    await waitFor(() => !one('.w1')?.classList.contains('motion-off'), 2000)
     check('动效可恢复', !one('.w1')?.classList.contains('motion-off'))
     one('.w1-motion')?.focus()
 
@@ -205,7 +209,13 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
 
     const paletteInput = one('.w1-paletteinput')
     setValue(paletteInput, '多会话')
-    await sleep(300)
+    await waitFor(
+      () =>
+        (one('.w1-paletteitem[data-selected="true"]')?.textContent ?? '').includes(
+          '测一下多会话回复'
+        ),
+      2000
+    )
     const selectedSession = one('.w1-paletteitem[data-selected="true"]')?.textContent ?? ''
     check(
       '搜索命中会话时优先会话',
@@ -236,7 +246,10 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     await openPalette()
     const filterInput = one('.w1-paletteinput')
     setValue(filterInput, '待办')
-    await sleep(300)
+    await waitFor(
+      () => (one('.w1-paletteitem[data-selected="true"]')?.textContent ?? '').includes('待办'),
+      2000
+    )
     const selectedFilter = one('.w1-paletteitem[data-selected="true"]')?.textContent ?? ''
     check(
       '搜索命中操作时优先操作',
@@ -244,14 +257,19 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
       selectedFilter
     )
     filterInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(700)
+    await waitFor(
+      () =>
+        all('.w1-task').length > 0 &&
+        all('.w1-task').every((el) => !el.classList.contains('done')),
+      2500
+    )
     check(
       '命令面板可执行筛选',
       all('.w1-task').length > 0 && all('.w1-task').every((el) => !el.classList.contains('done')),
       String(all('.w1-task').length)
     )
     byText('.w1-filter', '全部')?.click()
-    await sleep(250)
+    await waitFor(() => all('.w1-task').some((el) => el.classList.contains('done')), 2500)
     check(
       '筛选恢复全部',
       all('.w1-task').some((el) => el.classList.contains('done')),
@@ -262,7 +280,11 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     await openPalette()
     const viewInput = one('.w1-paletteinput')
     setValue(viewInput, '打开全部笔记')
-    await sleep(300)
+    await waitFor(
+      () =>
+        (one('.w1-paletteitem[data-selected="true"]')?.textContent ?? '').includes('打开全部笔记'),
+      2000
+    )
     viewInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
     await waitFor(
       () => !one('.w1-palette') && activeNav() === '笔记' && !!one('.w1-notesview'),
@@ -280,7 +302,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     await openPalette()
     const calcInput = one('.w1-paletteinput')
     setValue(calcInput, '12*8+3')
-    await sleep(200)
+    await waitFor(() => (one('.w1-palettecalc')?.textContent ?? '').includes('99'), 2000)
     const calcRow = one('.w1-palettecalc')
     check(
       '命令面板算式即时出结果',
@@ -302,7 +324,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     await openPalette()
     const unitInput = one('.w1-paletteinput')
     setValue(unitInput, '10 km to mile')
-    await sleep(200)
+    await waitFor(() => (one('.w1-palettecalc')?.textContent ?? '').includes('6.21'), 2000)
     const unitRow = one('.w1-palettecalc')
     check(
       '命令面板支持单位换算',
@@ -322,19 +344,22 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
       }))
     }
     setValue(noteSearch, '线代')
-    await sleep(400)
+    await waitFor(() => (one('.w1-nvlist')?.textContent ?? '').includes('线代'), 2500)
     check('笔记页可搜索', one('.w1-nvlist')?.textContent?.includes('线代'), one('.w1-nvlist')?.textContent?.slice(0, 60) ?? '')
     noteSearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(400)
+    await waitFor(
+      () => noteSearch.value === '' && activeNav() === '笔记' && all('.w1-nvrow').length >= 4,
+      2500
+    )
     check(
       'Esc 清空搜索但不离开笔记页',
       noteSearch.value === '' && activeNav() === '笔记' && all('.w1-nvrow').length >= 4,
       noteSearch.value + '|' + activeNav()
     )
     setValue(noteSearch, '线代')
-    await sleep(400)
+    await waitFor(() => Boolean(one('.w1-nvclear')), 2000)
     one('.w1-nvclear')?.click()
-    await sleep(400)
+    await waitFor(() => all('.w1-nvrow').length >= 4, 2500)
     check('清空搜索恢复列表', all('.w1-nvrow').length >= 4, String(all('.w1-nvrow').length))
     const tagBarReady = await waitFor(() => all('.w1-nvfilter').length >= 2, 2500)
     check('笔记标签筛选条可见', tagBarReady, String(all('.w1-nvfilter').length))
@@ -380,7 +405,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     )
     check('笔记可取消置顶', noteUnpinned, '')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(400)
+    await waitFor(() => activeNav() === '笔记' && Boolean(one('.w1-notesview')), 2000)
     check('Esc 不关闭笔记工作区', activeNav() === '笔记' && !!one('.w1-notesview'), activeNav())
 
     await window.ws.notes.create('冒烟图谱目标', '冒烟标签')
@@ -406,7 +431,12 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
       taggedGraphNode?.getAttribute('class') ?? 'missing'
     )
     one('[aria-label="放大图谱"]')?.click()
-    await sleep(120)
+    await waitFor(
+      () =>
+        (one('.w1-gzoom')?.textContent ?? '') === '120%' &&
+        (one('.w1-gview')?.getAttribute('transform') ?? '').includes('scale(1.2)'),
+      2000
+    )
     check(
       '笔记图谱可放大',
       (one('.w1-gzoom')?.textContent ?? '') === '120%' &&
@@ -422,7 +452,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
         cancelable: true
       })
     )
-    await sleep(120)
+    await waitFor(() => (one('.w1-gzoom')?.textContent ?? '') === '144%', 2000)
     check(
       '笔记图谱滚轮缩放',
       (one('.w1-gzoom')?.textContent ?? '') === '144%',
@@ -529,7 +559,10 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
       String(nodePanXBefore) + ' -> ' + String(parsePanX(nodePanAfter))
     )
     one('.w1-gzoom')?.click()
-    await sleep(120)
+    await waitFor(
+      () => (one('.w1-gview')?.getAttribute('transform') ?? '') === 'translate(0 0) scale(1)',
+      2000
+    )
     check(
       '笔记图谱可复位视图',
       (one('.w1-gview')?.getAttribute('transform') ?? '') === 'translate(0 0) scale(1)',
@@ -537,7 +570,13 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
     )
     const fullGraphNodes = all('.w1-gnode').length
     one('.w1-gtoggle')?.click()
-    await sleep(200)
+    await waitFor(
+      () =>
+        all('.w1-gnode').length > 0 &&
+        all('.w1-gnode').length < fullGraphNodes &&
+        one('.w1-gtoggle')?.getAttribute('aria-pressed') === 'true',
+      2500
+    )
     const filteredGraphNodes = all('.w1-gnode').length
     check(
       '笔记图谱可只看相连',
@@ -547,7 +586,7 @@ module.exports = `    // 今日心情打卡（0.93.0）：选心情/精力 + 备
       String(fullGraphNodes) + '→' + String(filteredGraphNodes)
     )
     one('.w1-gtoggle')?.click()
-    await sleep(200)
+    await waitFor(() => all('.w1-gnode').length === fullGraphNodes, 2500)
     check(
       '笔记图谱可恢复孤立节点',
       all('.w1-gnode').length === fullGraphNodes,

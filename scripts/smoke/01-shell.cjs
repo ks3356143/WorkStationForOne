@@ -68,6 +68,8 @@ module.exports = `(async () => {
       return false
     }
     const openPalette = async () => {
+      // 上一个面板退场期间 DOM 里还留着它的输入框：先等它真正卸载，否则 one() 会拿到旧实例并对着它输入。
+      await waitFor(() => !one('.w1-palette'), 2000)
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true }))
       await waitFor(() => Boolean(one('.w1-paletteinput')), 3000)
     }
