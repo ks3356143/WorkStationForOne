@@ -344,10 +344,14 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
 
     const muteRow = all('.w1-reminderrow')[0]
     const muteTitle = muteRow?.querySelector('.w1-reminderrowmain b')?.textContent ?? ''
-    const muteCountBefore = all('.w1-reminderrow').length
+    const muteVisibleBefore = Number((one('.w1-remindercount')?.textContent ?? '').split(' ')[0])
     muteRow?.querySelector('.w1-remindermute')?.click()
+    // 断言走状态派生的头部计数与静音条：行退场动画在透明窗口里可能不结束，按行数等会偶发超时。
     const reminderMuted = await waitFor(
-      () => all('.w1-reminderrow').length === muteCountBefore - 1,
+      () =>
+        Number((one('.w1-remindercount')?.textContent ?? '').split(' ')[0]) ===
+          muteVisibleBefore - 1 &&
+        (one('.w1-remindermutedbar')?.textContent ?? '').includes('今天已静音'),
       2500
     )
     check('提醒中心可今天不再提醒', reminderMuted, muteTitle)
