@@ -156,7 +156,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     document.querySelector('[aria-label="新建 Claude 会话"]')?.click()
-    await sleep(500)
+    await waitFor(() => Boolean(one('.w1-aworkspacegate .w1-pb')), 3000)
     one('.w1-aworkspacegate .w1-pb')?.click()
     await waitFor(
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
@@ -166,7 +166,12 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     setValue(slowInput, '并发慢会话一号')
     await sleep(80)
     slowInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(200)
+    await waitFor(
+      () =>
+        Boolean(one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming')) &&
+        one('.w1-adelete')?.disabled === true,
+      2500
+    )
     check('慢会话开始运行', !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
     check(
       '运行中的会话禁用删除',
@@ -175,7 +180,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     document.querySelector('[aria-label="新建 Claude 会话"]')?.click()
-    await sleep(500)
+    await waitFor(() => Boolean(one('.w1-aworkspacegate .w1-pb')), 3000)
     one('.w1-aworkspacegate .w1-pb')?.click()
     await waitFor(
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
@@ -228,7 +233,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     document.querySelector('[aria-label="新建 Claude 会话"]')?.click()
-    await sleep(500)
+    await waitFor(() => Boolean(one('.w1-aworkspacegate .w1-pb')), 3000)
     one('.w1-aworkspacegate .w1-pb')?.click()
     await waitFor(
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
@@ -270,7 +275,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     document.querySelector('[aria-label="新建 Claude 会话"]')?.click()
-    await sleep(500)
+    await waitFor(() => Boolean(one('.w1-aworkspacegate .w1-pb')), 3000)
     one('.w1-aworkspacegate .w1-pb')?.click()
     await waitFor(
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
@@ -309,7 +314,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     document.querySelector('[aria-label="新建 Claude 会话"]')?.click()
-    await sleep(500)
+    await waitFor(() => Boolean(one('.w1-aworkspacegate .w1-pb')), 3000)
     one('.w1-aworkspacegate .w1-pb')?.click()
     await waitFor(
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
@@ -339,7 +344,12 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     byText('.w1-sess', '并发审批甲')?.click()
-    await sleep(300)
+    await waitFor(
+      () =>
+        (one('.w1-sess.on')?.textContent ?? '').includes('并发审批甲') &&
+        (one('.w1-toolperm')?.textContent ?? '').includes('tmp/concurrent.txt'),
+      2500
+    )
     check(
       '切到会话甲仍看到自己的审批卡',
       (one('.w1-toolperm')?.textContent ?? '').includes('tmp/concurrent.txt'),
@@ -359,7 +369,12 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     byText('.w1-sess', '并发审批乙')?.click()
-    await sleep(300)
+    await waitFor(
+      () =>
+        (one('.w1-sess.on')?.textContent ?? '').includes('并发审批乙') &&
+        (one('.w1-toolperm')?.textContent ?? '').includes('tmp/concurrent.txt'),
+      2500
+    )
     check(
       '会话乙的审批卡没有被误关',
       (one('.w1-toolperm')?.textContent ?? '').includes('tmp/concurrent.txt'),
@@ -426,7 +441,14 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     const barAnim = fleetBarFill ? getComputedStyle(fleetBarFill).animationName : ''
     check('舰队用量柱生长动效', barAnim === 'w1-bar-grow', barAnim)
     byText('.w1-fleetfilters button', '运行中')?.click()
-    await sleep(250)
+    await waitFor(
+      () =>
+        byText('.w1-fleetfilters [role="tab"]', '运行中')?.getAttribute('aria-selected') ===
+          'true' &&
+        Boolean(one('.w1-fleetempty')) &&
+        all('.w1-fleetrow').length === 0,
+      2500
+    )
     const fleetRunTab = byText('.w1-fleetfilters [role="tab"]', '运行中')
     check(
       '舰队筛选计数与选中态同步',
@@ -443,7 +465,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       : ''
     check('舰队空态入场动效', fleetEmptyAnim === 'w1-empty-in', fleetEmptyAnim)
     byText('.w1-fleetfilters button', '全部')?.click()
-    await sleep(250)
+    await waitFor(() => all('.w1-fleetrow').length > 0, 2500)
 
     const archiveTarget = all('.w1-fleetrow').find((row) =>
       row.textContent?.includes('测一下多会话回复')
@@ -465,7 +487,12 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     check('会话可归档并从会话栏隐藏', archived && hiddenFromRail, archiveId ?? 'missing')
 
     byText('.w1-fleetfilters button', '已归档')?.click()
-    await sleep(250)
+    await waitFor(
+      () =>
+        Boolean(archiveId) &&
+        all('.w1-fleetrow').some((row) => row.getAttribute('data-session-id') === archiveId),
+      2500
+    )
     const archivedRow = all('.w1-fleetrow').find(
       (row) => row.getAttribute('data-session-id') === archiveId
     )
@@ -475,7 +502,12 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       return bundle.sessions.some((session) => session.id === archiveId && !session.archived)
     }, 3000)
     byText('.w1-fleetfilters button', '全部')?.click()
-    await sleep(250)
+    await waitFor(
+      () =>
+        all('.w1-sess').some((el) => el.textContent?.includes('测一下多会话回复')) &&
+        all('.w1-fleetrow').some((row) => row.getAttribute('data-session-id') === archiveId),
+      2500
+    )
     check(
       '已归档会话可取消归档',
       restored &&
@@ -485,7 +517,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
     )
 
     byText('.w1-fleetheadmeta .w1-capmini', '用量')?.click()
-    await sleep(150)
+    await waitFor(() => Boolean(one('.w1-fleetusage')), 2000)
     byText('.w1-fleetheadmeta .w1-capmini', '导入本机')?.click()
     const importListed = await waitFor(() => all('.w1-fleetimportrow').length === 2, 3000)
     check(
@@ -587,7 +619,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
           clientY: rect.top + 10
         })
       )
-      await sleep(80)
+      await waitFor(() => timeline.classList.contains('drop'), 2000)
       check('时间轴拖拽高亮', timeline.classList.contains('drop'))
       timeline.dispatchEvent(
         new DragEvent('drop', {
