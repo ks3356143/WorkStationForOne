@@ -105,6 +105,16 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
       ]
       let detailChecked = false
       for (const [promptText, title, hint, raw] of providerCases) {
+        // 连发前先等会话回到 idle：输入动画消失不代表主进程已释放运行锁，否则 agent:send 会被拒。
+        await waitFor(async () => {
+          const idleBundle = await window.ws.agent.sessions()
+          const idleTarget = idleBundle.sessions.find((item) => item.title === '测一下多会话回复')
+          return (
+            Boolean(idleTarget) &&
+            idleTarget.status === 'idle' &&
+            one('#composer-input')?.disabled === false
+          )
+        }, 6000)
         const input = one('#composer-input')
         setValue(input, promptText)
         await sleep(80)
