@@ -61,10 +61,18 @@ module.exports = `    // ---------- 学习域 ----------
 
     const learnSearch = one('.w1-learnmain .w1-todosearch input')
     setValue(learnSearch, 'analyze')
-    await sleep(350)
+    // 先让出一次事件循环：auto-animate 才会把被过滤掉的行插回 DOM 做 220ms 退场，否则等待会在它处理前就命中。
+    await sleep(0)
+    const searchHit = await waitFor(
+      () =>
+        all('.w1-litem').length === 1 &&
+        all('.w1-litem').every((el) => el.style.position !== 'absolute') &&
+        one('.w1-ltitle')?.textContent === 'analyze',
+      2500
+    )
     check(
       '卡片搜索命中正面',
-      all('.w1-litem').length === 1 && one('.w1-ltitle')?.textContent === 'analyze',
+      searchHit && all('.w1-litem').length === 1 && one('.w1-ltitle')?.textContent === 'analyze',
       String(all('.w1-litem').length)
     )
     learnSearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
@@ -98,10 +106,17 @@ module.exports = `    // ---------- 学习域 ----------
     )
 
     byText('.w1-learnrail .w1-todorow', '管综数学')?.click()
-    await sleep(350)
+    // 同上：切科目会删掉一批行，退场期间 DOM 仍是旧行数。
+    await sleep(0)
+    const subjectNarrowed = await waitFor(
+      () =>
+        all('.w1-litem').length === 3 &&
+        all('.w1-litem').every((el) => el.style.position !== 'absolute'),
+      2500
+    )
     check(
       '按科目收窄卡片',
-      all('.w1-litem').length === 3,
+      subjectNarrowed && all('.w1-litem').length === 3,
       String(all('.w1-litem').length)
     )
     byText('.w1-learnrail .w1-todorow', '全部')?.click()
