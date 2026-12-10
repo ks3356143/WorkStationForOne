@@ -2,7 +2,10 @@
 module.exports = `    // 设置面板：从左侧导航打开，读到真实数据路径与版本
     await navTo('今日')
     one('.w1-settings')?.click()
-    await sleep(600)
+    await waitFor(
+      () => Math.abs((one('.w1-settings-sheet')?.getBoundingClientRect().width ?? 0) - 820) < 1,
+      3000
+    )
     check('设置面板可打开', !!one('.w1-settings-sheet'), one('.w1-navver')?.textContent ?? '')
     check(
       '设置基础面板保持 820px 宽度',
@@ -95,9 +98,12 @@ module.exports = `    // 设置面板：从左侧导航打开，读到真实数�
       one('.w1-provinherit')?.textContent ?? 'missing'
     )
     byText('.w1-provseg button', 'Codex CLI')?.click()
-    await sleep(200)
+    await waitFor(
+      () => one('[aria-label="Provider 目标"] button.on')?.textContent?.includes('Codex') === true,
+      2500
+    )
     byText('.w1-provseg button', '自定义')?.click()
-    await sleep(200)
+    await waitFor(() => Boolean(one('[aria-label="Codex 协议"]')), 2500)
     check(
       'Provider 可切到 Codex CLI',
       one('[aria-label="Provider 目标"] button.on')?.textContent?.includes('Codex') === true &&
@@ -112,15 +118,24 @@ module.exports = `    // 设置面板：从左侧导航打开，读到真实数�
       codexProtocol?.textContent?.trim() ?? 'missing'
     )
     byText('.w1-provseg button', 'Claude Code')?.click()
-    await sleep(200)
+    await waitFor(
+      () =>
+        one('[aria-label="Provider 目标"] button.on')?.textContent?.includes('Claude') === true,
+      2500
+    )
     byText('.w1-provseg button', '自定义')?.click()
-    await sleep(200)
+    await waitFor(() => all('.w1-modepair').length === 4, 2500)
     check(
       '设置面板有数据桥分区',
       settingsText.includes('数据桥') && all('.w1-modepair').length === 4,
       String(all('.w1-modepair').length)
     )
-    await sleep(300)
+    await waitFor(
+      () =>
+        all('.w1-auditrow').length > 0 &&
+        (one('.w1-auditlist')?.textContent ?? '').includes('MCP'),
+      2500
+    )
     check(
       '设置面板有活动记录',
       all('.w1-auditrow').length > 0 &&
@@ -128,13 +143,18 @@ module.exports = `    // 设置面板：从左侧导航打开，读到真实数�
       one('.w1-auditlist')?.textContent?.slice(0, 100) ?? ''
     )
     byText('.w1-provseg button', '自定义')?.click()
-    await sleep(200)
+    await waitFor(() => Boolean(one('input[aria-label="Provider 名称"]')), 2500)
     setValue(one('input[aria-label="Provider 名称"]'), 'Smoke Provider')
     setValue(one('input[aria-label="Provider Base URL"]'), 'http://127.0.0.1:23333')
     setValue(one('input[aria-label="Provider 模型"]'), 'smoke-model')
     setValue(one('input[aria-label="Provider API Key"]'), 'sk-smoke-secret')
     byText('.w1-provsave', '保存并启用')?.click()
-    await sleep(700)
+    await waitFor(
+      () =>
+        (one('.w1-provstatus')?.textContent ?? '').includes('已加密保存') &&
+        (one('.w1-provstate')?.textContent ?? '').includes('已启用'),
+      3000
+    )
     check(
       'Provider 加密保存并启用',
       (one('.w1-provstatus')?.textContent ?? '').includes('已加密保存'),
@@ -149,7 +169,12 @@ module.exports = `    // 设置面板：从左侧导航打开，读到真实数�
         (one('.w1-provstate')?.textContent ?? '')
     )
     byText('.w1-provseg button', '继承 Claude Code')?.click()
-    await sleep(400)
+    await waitFor(
+      () =>
+        one('[aria-label="Provider 模式"] button.on')?.textContent?.includes('继承 Claude Code') ===
+        true,
+      2500
+    )
     check(
       'Provider 可切回继承 CLI',
       one('[aria-label="Provider 模式"] button.on')?.textContent?.includes(

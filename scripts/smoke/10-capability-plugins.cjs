@@ -22,7 +22,10 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
       'count=' + installed.length + ' ' + installed.map((item) => item.agent + ':' + item.id).join(', ')
     )
     byText('.w1-capseg button', 'Codex')?.click()
-    await sleep(200)
+    await waitFor(
+      () => byText('.w1-capseg button', 'Codex')?.getAttribute('aria-pressed') === 'true',
+      2500
+    )
     check(
       '已安装区可切到 Codex 分段',
       (one('.w1-cap')?.textContent ?? '').includes('Codex'),
@@ -47,7 +50,7 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
     check('市场插件可一键安装到私有目录', (one('.w1-capcard')?.textContent ?? '').includes('已安装'))
 
     byText('.w1-capseg button', '已安装')?.click()
-    await sleep(300)
+    await waitFor(() => Boolean(byText('.w1-caprow', 'demo-skill')), 3000)
     const skillRow = byText('.w1-caprow', 'demo-skill')
     check('已安装列表显示私有插件', Boolean(skillRow), skillRow?.textContent ?? 'missing')
     // 启用开关只有一个入口：技能页
@@ -65,7 +68,7 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
       JSON.stringify(skillState.map((item) => [item.name, item.enabled]))
     )
     byText('.w1-capnav button', '插件')?.click()
-    await sleep(300)
+    await waitFor(() => Boolean(byText('.w1-caphead .w1-capmini', '本地导入')), 2500)
 
     byText('.w1-caphead .w1-capmini', '本地导入')?.click()
     const localSkillReady = await waitFor(
@@ -114,7 +117,12 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
     )
 
     byText('.w1-capnav button', 'MCP')?.click()
-    await sleep(300)
+    await waitFor(
+      () =>
+        (one('.w1-cap')?.textContent ?? '').includes('Codex app-server') &&
+        (one('.w1-cap')?.textContent ?? '').includes('密钥只进子进程环境'),
+      2500
+    )
     check(
       '外部 MCP 说明包含 Codex Provider 会话',
       (one('.w1-cap')?.textContent ?? '').includes('Codex app-server') &&
@@ -164,7 +172,7 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
       exportText.slice(0, 100)
     )
     byText('.w1-capform .w1-capmini', '取消')?.click()
-    await sleep(200)
+    await waitFor(() => !one('.w1-capjson'), 2000)
 
     byText('.w1-caphead .w1-capmini', '导入')?.click()
     await waitFor(() => !!one('.w1-capjson'), 2000)
@@ -191,7 +199,14 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
         ...(byText('.w1-caprow', 'Imported')?.querySelectorAll('.w1-capmini') ?? [])
       ].find((button) => button.textContent === '移除' || button.textContent === '确认移除')
       remove?.click()
-      await sleep(150)
+      await waitFor(
+        () =>
+          !byText('.w1-caprow', 'Imported') ||
+          [...(byText('.w1-caprow', 'Imported')?.querySelectorAll('.w1-capmini') ?? [])].some(
+            (button) => button.textContent === '确认移除'
+          ),
+        2000
+      )
     }
     await waitFor(() => !byText('.w1-caprow', 'Imported'), 3000)
 
@@ -208,10 +223,10 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
     await waitFor(() => !!one('.w1-capform'), 2000)
     setValue(one('input[aria-label="MCP 名称"]'), 'OAuth UI')
     setValue(one('select[aria-label="MCP 传输方式"]'), 'http')
-    await sleep(150)
+    await waitFor(() => Boolean(one('input[aria-label="MCP URL"]')), 2000)
     setValue(one('input[aria-label="MCP URL"]'), 'https://example.com/mcp')
     setValue(one('select[aria-label="MCP 认证方式"]'), 'oauth')
-    await sleep(150)
+    await waitFor(() => !one('textarea[aria-label="MCP 请求头"]'), 2000)
     check('选择 OAuth 后隐藏请求头输入', !one('textarea[aria-label="MCP 请求头"]'))
     byText('.w1-capform .w1-capmini.pri', '添加 Server')?.click()
     await waitFor(() => Boolean(byText('.w1-caprow', 'OAuth UI')), 4000)
@@ -229,7 +244,14 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
         (button) => button.textContent === '移除' || button.textContent === '确认移除'
       )
       remove?.click()
-      await sleep(150)
+      await waitFor(
+        () =>
+          !byText('.w1-caprow', 'OAuth UI') ||
+          [...(byText('.w1-caprow', 'OAuth UI')?.querySelectorAll('.w1-capmini') ?? [])].some(
+            (button) => button.textContent === '确认移除'
+          ),
+        2000
+      )
     }
     await waitFor(() => !byText('.w1-caprow', 'OAuth UI'), 3000)
 
@@ -310,7 +332,7 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
     await waitFor(() => !!one('.w1-capform'), 2000)
     setValue(one('input[aria-label="MCP 名称"]'), 'HTTP MCP')
     setValue(one('select[aria-label="MCP 传输方式"]'), 'http')
-    await sleep(150)
+    await waitFor(() => Boolean(one('input[aria-label="MCP URL"]')), 2000)
     setValue(one('input[aria-label="MCP URL"]'), window.__WS_MCP_PROBE_URL__ + '/mcp')
     setValue(one('textarea[aria-label="MCP 请求头"]'), 'X-Smoke-Key=smoke-secret')
     byText('.w1-capform .w1-capmini.pri', '添加 Server')?.click()
@@ -384,7 +406,7 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
     await waitFor(() => !!one('.w1-capform'), 2000)
     setValue(one('input[aria-label="MCP 名称"]'), 'Codex Only')
     setValue(one('select[aria-label="MCP 归属的 Agent"]'), 'codex')
-    await sleep(120)
+    await waitFor(() => Boolean(one('input[aria-label="MCP 命令"]')), 2000)
     setValue(one('input[aria-label="MCP 命令"]'), 'node')
     setValue(one('textarea[aria-label="MCP 参数"]'), window.__WS_MCP_STUB__)
     byText('.w1-capform .w1-capmini.pri', '添加 Server')?.click()
@@ -418,7 +440,7 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
     await waitFor(() => !byText('.w1-caprow', 'Codex Only'), 3000)
 
     byText('.w1-capnav button', '插件')?.click()
-    await sleep(250)
+    await waitFor(() => Boolean(byText('.w1-caphead .w1-capmini', '本地导入')), 2500)
     // 插件源与更新检查：走主进程真实服务，不联网
     const pluginSourcesBefore = await window.ws.capability.pluginSources()
     check(
@@ -458,7 +480,7 @@ module.exports = `    // 按钮在源面板的 header 里；文本含 JSX 换行
     )
 
     byText('.w1-capnav button', '插件')?.click()
-    await sleep(200)
+    await waitFor(() => Boolean(byText('.w1-caphead .w1-capmini', '本地导入')), 2500)
     const banner = await waitFor(() => Boolean(one('.w1-capupdate')), 3000)
     const applyButton = byText('.w1-capupdate .w1-capmini', '全部更新')
     check(
