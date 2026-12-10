@@ -38,7 +38,7 @@ module.exports = `    // ---------- 学习域 ----------
     )
 
     byText('.w1-lfilebtn', '统计')?.click()
-    await sleep(350)
+    await waitFor(() => Boolean(one('.w1-lstats')) && all('.w1-lstatday').length === 7, 2500)
     check(
       '学习统计弹层显示 7 天预测',
       !!one('.w1-lstats') && all('.w1-lstatday').length === 7,
@@ -56,7 +56,7 @@ module.exports = `    // ---------- 学习域 ----------
       one('.w1-lstatgrid')?.textContent ?? ''
     )
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(300)
+    await waitFor(() => !one('.w1-lstats'), 2000)
     check('Esc 关闭学习统计', !one('.w1-lstats'))
 
     const learnSearch = one('.w1-learnmain .w1-todosearch input')
@@ -76,8 +76,15 @@ module.exports = `    // ---------- 学习域 ----------
       String(all('.w1-litem').length)
     )
     learnSearch.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(300)
-    check('卡片搜索 Esc 清空', learnSearch.value === '' && all('.w1-litem').length >= 20, learnSearch.value)
+    const learnSearchCleared = await waitFor(
+      () => learnSearch.value === '' && all('.w1-litem').length >= 20,
+      2500
+    )
+    check(
+      '卡片搜索 Esc 清空',
+      learnSearchCleared && learnSearch.value === '' && all('.w1-litem').length >= 20,
+      learnSearch.value
+    )
 
     // CSV 导入：用 File + DataTransfer 驱动隐藏 input，覆盖预览与提交
     const importInput = one('#learn-import-file')
@@ -91,14 +98,24 @@ module.exports = `    // ---------- 学习域 ----------
     transfer.items.add(file)
     importInput.files = transfer.files
     importInput.dispatchEvent(new Event('change', { bubbles: true }))
-    await sleep(500)
+    await waitFor(
+      () =>
+        Boolean(one('.w1-limport')) &&
+        (one('.w1-limportstats')?.textContent ?? '').includes('1'),
+      2500
+    )
     check(
       'CSV 导入弹出预览',
       !!one('.w1-limport') && (one('.w1-limportstats')?.textContent ?? '').includes('1'),
       one('.w1-limportstats')?.textContent ?? ''
     )
     byText('.w1-limport .w1-pb.pri', '导入 1 张')?.click()
-    await sleep(700)
+    await waitFor(
+      () =>
+        !one('.w1-limport') &&
+        all('.w1-litem').some((el) => el.textContent?.includes('冒烟导入卡')),
+      2500
+    )
     check(
       'CSV 导入写入卡片',
       !one('.w1-limport') && all('.w1-litem').some((el) => el.textContent?.includes('冒烟导入卡')),
@@ -120,16 +137,20 @@ module.exports = `    // ---------- 学习域 ----------
       String(all('.w1-litem').length)
     )
     byText('.w1-learnrail .w1-todorow', '全部')?.click()
-    await sleep(350)
+    await waitFor(() => all('.w1-litem').length >= 20, 2500)
 
     byText('.w1-learnrail button', '新建')?.click()
-    await sleep(300)
+    await waitFor(() => Boolean(one('.w1-lnew')), 2000)
     check('新建卡片表单内联展开', !!one('.w1-lnew'))
     setValue(one('#learn-new-subject'), '管综逻辑')
     setValue(one('#learn-new-title'), '幂等键')
     setValue(one('#learn-new-notes'), '用于支付类接口去重')
     byText('.w1-lnew button', '保存卡片')?.click()
-    await sleep(600)
+    await waitFor(
+      () =>
+        all('.w1-litem').some((el) => el.textContent?.includes('幂等键')) && !one('.w1-lnew'),
+      2500
+    )
     check(
       '新建卡片出现在列表',
       all('.w1-litem').some((el) => el.textContent?.includes('幂等键')) && !one('.w1-lnew'),
@@ -138,21 +159,27 @@ module.exports = `    // ---------- 学习域 ----------
 
     // 挖空卡：切到挖空卡型，用 {{c1::}} 标记建一张
     byText('.w1-learnrail button', '新建')?.click()
-    await sleep(300)
+    await waitFor(() => Boolean(one('#learn-new-title')), 2000)
     byText('.w1-lkindtabs button', '挖空')?.click()
-    await sleep(250)
+    await waitFor(() => Boolean(one('#learn-new-cloze')), 2000)
     const clozeField = one('#learn-new-cloze')
     check('挖空卡型切出原文输入框', Boolean(clozeField))
     setValue(one('#learn-new-subject'), '管综逻辑')
     setValue(clozeField, '冒烟：{{c1::TCP}} 是面向连接的')
-    await sleep(250)
+    await waitFor(
+      () => (one('.w1-lclozehint')?.textContent ?? '').includes('[1] 是面向连接的'),
+      2000
+    )
     check(
       '挖空正面预览隐藏答案',
       (one('.w1-lclozehint')?.textContent ?? '').includes('[1] 是面向连接的'),
       one('.w1-lclozehint')?.textContent ?? ''
     )
     byText('.w1-lnew button', '保存卡片')?.click()
-    await sleep(600)
+    await waitFor(
+      () => all('.w1-litem').some((el) => el.textContent?.includes('[1] 是面向连接的')),
+      2500
+    )
     const clozeRow = all('.w1-litem').find((el) => el.textContent?.includes('[1] 是面向连接的'))
     check(
       '挖空卡进入卡片库并带标记',
@@ -221,7 +248,7 @@ module.exports = `    // ---------- 学习域 ----------
     const reviewBtn = one('.w1-lrevbtn')
     check('卡片库有开始复习入口', Boolean(reviewBtn))
     reviewBtn?.click()
-    await sleep(600)
+    await waitFor(() => Boolean(one('.w1-lreview')) && Boolean(one('.w1-lcard')), 2500)
     check('进入复习态', !!one('.w1-lreview') && !!one('.w1-lcard'))
     check(
       '复习卡默认显示正面',
@@ -262,20 +289,39 @@ module.exports = `    // ---------- 学习域 ----------
     )
 
     const queueSizeBefore = all('.w1-lrate').length
+    const revPositionBefore = one('.w1-lrevcount b')?.textContent ?? ''
     byText('.w1-lrate', '良好')?.click()
-    await sleep(700)
+    const ratedNext = await waitFor(
+      () =>
+        (one('.w1-lrevcount b')?.textContent ?? '') !== revPositionBefore &&
+        !one('.w1-lcard')?.classList.contains('flipped'),
+      2500
+    )
     const advanced = one('.w1-lrevcount')?.textContent ?? ''
-    check('评分后进入下一张', queueSizeBefore === 4 && advanced.length > 0, advanced)
+    check('评分后进入下一张', queueSizeBefore === 4 && ratedNext && advanced.length > 0, advanced)
     const limitTodayKey = (() => {
       const d = new Date()
       const pad = (n) => String(n).padStart(2, '0')
       return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
     })()
+    const introducedLanded = await waitFor(
+      async () => (await window.ws.learning.newIntroduced(limitTodayKey)) === 1,
+      2500
+    )
     const introducedToday = await window.ws.learning.newIntroduced(limitTodayKey)
-    check('今日首次复习计数落库', introducedToday === 1, String(introducedToday))
+    check(
+      '今日首次复习计数落库',
+      introducedLanded && introducedToday === 1,
+      String(introducedToday)
+    )
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(500)
+    await waitFor(
+      () =>
+        !one('.w1-lreview') &&
+        Number(one('.w1-learnmain .w1-todosub b')?.textContent ?? -1) === dueBefore - 1,
+      2500
+    )
     check(
       'Esc 退出复习回到卡片库',
       !one('.w1-lreview') && !!one('.w1-learn') && activeNav() === '学习',
@@ -286,7 +332,13 @@ module.exports = `    // ---------- 学习域 ----------
     check('评分后到期数减少', dueAfter === dueBefore - 1, dueBefore + ' -> ' + dueAfter)
 
     byText('.w1-lfilebtn', '统计')?.click()
-    await sleep(500)
+    await waitFor(
+      () =>
+        Boolean(one('.w1-lstats')) &&
+        all('.w1-lreviewday').length === 14 &&
+        (one('.w1-lreviewchart')?.textContent ?? '').includes('1'),
+      2500
+    )
     check(
       '统计显示 14 天复习历史',
       all('.w1-lreviewday').length === 14 &&
@@ -300,7 +352,7 @@ module.exports = `    // ---------- 学习域 ----------
       one('.w1-lstats')?.textContent?.slice(0, 80) ?? ''
     )
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(300)
+    await waitFor(() => !one('.w1-lstats'), 2000)
 
     const deleteCardRow = all('.w1-litem').find((el) => el.textContent?.includes('幂等键'))
     deleteCardRow?.querySelector('.w1-lbody')?.click()
@@ -347,10 +399,10 @@ module.exports = `    // ---------- 学习域 ----------
       (one('.w1-review .w1-big')?.textContent ?? '') + ' vs ' + dueAfter
     )
     one('.w1-review .w1-rbtn')?.click()
-    await sleep(600)
+    await waitFor(() => Boolean(one('.w1-lreview')) && activeNav() === '学习', 2500)
     check('今日卡可开始复习', !!one('.w1-lreview') && activeNav() === '学习', activeNav())
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-    await sleep(450)
+    await waitFor(() => !one('.w1-lreview'), 2500)
     await navTo('今日')
 
     one('.w1-motion')?.focus()
@@ -397,14 +449,20 @@ module.exports = `    // ---------- 学习域 ----------
     await openPalette()
     const backupInput = one('.w1-paletteinput')
     setValue(backupInput, '立即备份数据')
-    await sleep(300)
+    await waitFor(
+      () => (one('.w1-paletteitem[data-selected="true"]')?.textContent ?? '').includes('立即备份'),
+      2000
+    )
     backupInput.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
-    await sleep(1200)
+    const backupToast = await waitFor(
+      () => (one('.w1-toast')?.textContent ?? '').includes('已备份'),
+      3000
+    )
     check(
       '命令面板可立即备份',
-      one('.w1-toast')?.textContent?.includes('已备份') === true,
+      backupToast && one('.w1-toast')?.textContent?.includes('已备份') === true,
       one('.w1-toast')?.textContent ?? 'no toast'
     )
 
@@ -419,6 +477,9 @@ module.exports = `    // ---------- 学习域 ----------
       paletteFocusReturned,
       document.activeElement?.className?.toString?.() ?? ''
     )
-    await sleep(1000)
-    check('命令面板发送后收到回复', !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming') ? '等待动画未结束' : '')
+    const replyDone = await waitFor(
+      () => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
+      5000
+    )
+    check('命令面板发送后收到回复', replyDone, one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming') ? '等待动画未结束' : '')
 `
