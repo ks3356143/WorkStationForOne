@@ -134,7 +134,10 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
     )
 
     taskRow('周报收尾')?.querySelector('.w1-todobody')?.click()
-    await sleep(250)
+    await waitFor(
+      () => Boolean(one('.w1-todoedit input[id^="todo-title-"]')),
+      2500
+    )
     one('.w1-todoedit input[id^="todo-title-"]')?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })
     )
@@ -164,7 +167,7 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
         .querySelector('.w1-tododrag')
         ?.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dt }))
       target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }))
-      await sleep(90)
+      await waitFor(() => target.classList.contains('drop'), 2000)
       const highlighted = target.classList.contains('drop')
       target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }))
       await sleep(wait)
@@ -172,7 +175,10 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
     }
 
     railItem('今天')?.click()
-    await sleep(450)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('今天'),
+      2500
+    )
     const todayBefore = all('.w1-todorowwrap').length
     const dragRow = all('.w1-todorowwrap')[0]
     const dragTitle = dragRow?.querySelector('.w1-todotitletext')?.textContent?.trim() ?? ''
@@ -185,12 +191,23 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
       dragTitle + ' · ' + all('.w1-todorowwrap').length + '/' + todayBefore
     )
     railItem('即将到来')?.click()
-    await sleep(450)
+    await waitFor(
+      () =>
+        (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('即将到来') &&
+        Boolean(taskRow(dragTitle)),
+      2500
+    )
     check('任务出现在即将到来清单', Boolean(taskRow(dragTitle)))
 
     await dragTo(taskRow(dragTitle), railItem('今天'))
     railItem('今天')?.click()
-    await sleep(500)
+    await waitFor(
+      () =>
+        (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('今天') &&
+        Boolean(taskRow(dragTitle)) &&
+        all('.w1-todorowwrap').length === todayBefore,
+      2500
+    )
     check(
       '拖回今天后恢复',
       Boolean(taskRow(dragTitle)) && all('.w1-todorowwrap').length === todayBefore,
@@ -246,12 +263,18 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
 
     await navTo('今日')
     one('.w1-ctlink')?.click()
-    await sleep(500)
+    await waitFor(
+      () => activeNav() === '任务' && Boolean(one('.w1-todos')),
+      2500
+    )
     check('今日卡可进入任务工作区', activeNav() === '任务' && !!one('.w1-todos'), activeNav())
     window.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, shiftKey: true, bubbles: true })
     )
-    await sleep(350)
+    await waitFor(
+      () => document.activeElement === one('.w1-todoinput') && activeNav() === '任务',
+      2500
+    )
     check(
       'Ctrl+Shift+N 聚焦任务输入',
       document.activeElement === one('.w1-todoinput') && activeNav() === '任务',
@@ -263,9 +286,16 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
     await openPalette()
     const taskCommandInput = one('.w1-paletteinput')
     setValue(taskCommandInput, '新建任务')
-    await sleep(300)
+    await waitFor(
+      () =>
+        (one('.w1-paletteitem[data-selected="true"]')?.textContent ?? '').includes('新建任务'),
+      2000
+    )
     taskCommandInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(600)
+    await waitFor(
+      () => activeNav() === '任务' && document.activeElement === one('.w1-todoinput'),
+      2500
+    )
     check(
       '命令面板新建任务聚焦输入',
       activeNav() === '任务' && document.activeElement === one('.w1-todoinput'),
@@ -629,7 +659,10 @@ module.exports = `    // 到点提醒：建一条时间为「当前时刻」的�
       rangeBefore + ' → ' + rangeAfter
     )
     byText('.w1-wkbtn', '今天')?.click()
-    await sleep(200)
+    await waitFor(() => Boolean(byText('.w1-planbtn', '列表')), 2000)
     byText('.w1-planbtn', '列表')?.click()
-    await sleep(200)
+    await waitFor(
+      () => (one('.w1-planbtn.on')?.textContent ?? '').includes('列表'),
+      2000
+    )
 `

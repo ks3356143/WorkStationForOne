@@ -240,7 +240,10 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       firstTitle + ' -> ' + afterTitles.join(' / ')
     )
     byText('.w1-threebar button', '退出')?.click()
-    await sleep(300)
+    await waitFor(
+      () => !one('.w1-threebar') && all('.w1-todorowwrap').length >= 3,
+      2500
+    )
     check(
       '退出后恢复完整列表',
       !one('.w1-threebar') && all('.w1-todorowwrap').length >= 3,
@@ -287,8 +290,8 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
     await waitFor(() => taskRow('每周复盘') !== undefined, 3000)
-    // 列表刚经过 View Transition 时行节点可能被替换，等一帧再点，避免点空。
-    await sleep(120)
+    // 列表刚经过 View Transition 时行节点可能被替换：等行节点就绪再点，避免点空。
+    await waitFor(() => Boolean(taskRow('每周复盘')?.querySelector('.w1-todobody')), 2000)
     taskRow('每周复盘')?.querySelector('.w1-todobody')?.click()
     if (!(await waitFor(() => !!one('.w1-todoedit'), 2000))) {
       taskRow('每周复盘')?.querySelector('.w1-todobody')?.click()
@@ -344,17 +347,26 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       await waitFor(() => !one('.w1-todoedit'), 3000)
     }
     byText('.w1-todorow', '已完成')?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('已完成'),
+      2500
+    )
     await removeRow(
       all('.w1-todorowwrap').find((item) => item.textContent?.includes('每周复盘'))
     )
     byText('.w1-todorow', '即将到来')?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('即将到来'),
+      2500
+    )
     await removeRow(
       all('.w1-todorowwrap').find((item) => item.textContent?.includes('每周复盘'))
     )
     byText('.w1-todorow', '今天')?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('今天'),
+      2500
+    )
 
     // 每 N 天：默认 3 天，保存后在行上显示「↻ 每 3 天」，完成后下一次落在 +3 天
     const expectedEvery = new Date(Date.now() + 3 * 86_400_000).toLocaleDateString('sv-SE')
@@ -365,7 +377,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
     await waitFor(() => taskRow('每三天复盘') !== undefined, 3000)
-    await sleep(120)
+    await waitFor(() => Boolean(taskRow('每三天复盘')?.querySelector('.w1-todobody')), 2000)
     taskRow('每三天复盘')?.querySelector('.w1-todobody')?.click()
     if (!(await waitFor(() => !!one('.w1-todoedit'), 2000))) {
       taskRow('每三天复盘')?.querySelector('.w1-todobody')?.click()
@@ -411,13 +423,22 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       (nextEvery?.dueDate ?? '-') + ' vs ' + expectedEvery
     )
     byText('.w1-todorow', '已完成')?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('已完成'),
+      2500
+    )
     await removeRow(all('.w1-todorowwrap').find((item) => item.textContent?.includes('每三天复盘')))
     byText('.w1-todorow', '即将到来')?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('即将到来'),
+      2500
+    )
     await removeRow(all('.w1-todorowwrap').find((item) => item.textContent?.includes('每三天复盘')))
     byText('.w1-todorow', '今天')?.click()
-    await sleep(400)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('今天'),
+      2500
+    )
 
     // 每月第 N 个周几：参数行可选第 2 个 + 周二，保存为 monthly-nth:2:2
     const monthlyInput = one('.w1-todoinput')
@@ -427,7 +448,7 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
     await waitFor(() => taskRow('每月复盘二') !== undefined, 3000)
-    await sleep(120)
+    await waitFor(() => Boolean(taskRow('每月复盘二')?.querySelector('.w1-todobody')), 2000)
     taskRow('每月复盘二')?.querySelector('.w1-todobody')?.click()
     if (!(await waitFor(() => !!one('.w1-todoedit'), 2000))) {
       taskRow('每月复盘二')?.querySelector('.w1-todobody')?.click()
@@ -469,5 +490,8 @@ module.exports = `    // 底部深色内阴影会把 10px 下内边距压成一�
       monthlyActual + '|' + monthlyBadge
     )
     byText('.w1-todorow', '今天')?.click()
-    await sleep(300)
+    await waitFor(
+      () => (one('.w1-todorow.on .w1-todolabel')?.textContent ?? '').includes('今天'),
+      2500
+    )
     await removeRow(all('.w1-todorowwrap').find((item) => item.textContent?.includes('每月复盘二')))`

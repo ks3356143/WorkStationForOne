@@ -57,7 +57,7 @@ module.exports = `    // v0.64.0 交互与样式特效：真实 DOM 上验证聚
           .find((node) => node.querySelector('.w1-navtext b')?.textContent?.trim() === label)
           ?.click()
       goToView('今日')
-      await sleep(400)
+      await waitFor(() => Boolean(one('[data-spotlight]')), 2500)
       const spotHost = one('[data-spotlight]')
       const spotLayer = spotHost?.querySelector('.w1-spot')
       const spotBox = spotHost?.getBoundingClientRect()
@@ -92,7 +92,7 @@ module.exports = `    // v0.64.0 交互与样式特效：真实 DOM 上验证聚
       )
 
       navTo('任务')
-      await sleep(400)
+      await waitFor(() => Boolean(one('.w1-todoinput')), 2500)
       const quickInput = one('.w1-todoinput')
       if (quickInput) {
         setValue(quickInput, '波纹冒烟')
@@ -450,7 +450,11 @@ module.exports = `    // v0.64.0 交互与样式特效：真实 DOM 上验证聚
       one('.w1-triageprogress')?.textContent ?? ''
     )
     one('.w1-triageactions .w1-tododelete')?.click()
-    await sleep(100)
+    await waitFor(
+      () =>
+        (one('.w1-triageactions .w1-tododelete')?.textContent ?? '').includes('再次点击确认删除'),
+      2000
+    )
     check(
       '整理删除需要二次确认',
       (one('.w1-triageactions .w1-tododelete')?.textContent ?? '').includes('再次点击确认删除'),
