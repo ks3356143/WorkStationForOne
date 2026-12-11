@@ -11,7 +11,15 @@ module.exports = `    // 工具面：原生关闭项变成 app-server 进程参�
       () => (one('.w1-thread')?.textContent ?? '').includes('工具面：') && !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       6000
     )
-    await sleep(200)
+    await waitFor(() => {
+      const text = all('.w1-amsg').at(-1)?.textContent ?? ''
+      return (
+        text.includes('features.computer_use=false') &&
+        text.includes('优先级 有') &&
+        text.includes('首选 有') &&
+        text.includes('说明 有')
+      )
+    }, 3000)
     const codexSurfaceText = all('.w1-amsg').at(-1)?.textContent ?? ''
     check(
       'Codex 工具面关闭项进入进程参数与优先级提示',
@@ -41,9 +49,17 @@ module.exports = `    // 工具面：原生关闭项变成 app-server 进程参�
     one('.w1-settings')?.click()
     await waitFor(() => !!one('.w1-settings-sheet'), 2000)
     byText('.w1-provseg button', 'Codex CLI')?.click()
-    await sleep(200)
+    await waitFor(
+      () => one('[aria-label="Provider 目标"] button.on')?.textContent?.includes('Codex') === true,
+      2500
+    )
     byText('.w1-provseg button', '继承 Codex CLI')?.click()
-    await sleep(400)
+    await waitFor(
+      () =>
+        one('[aria-label="Provider 模式"] button.on')?.textContent?.includes('继承 Codex CLI') ===
+        true,
+      2500
+    )
     check(
       'Codex Provider 可切回继承 CLI',
       one('[aria-label="Provider 模式"] button.on')?.textContent?.includes(
@@ -55,11 +71,11 @@ module.exports = `    // 工具面：原生关闭项变成 app-server 进程参�
     const themeBtnBefore = document.documentElement.dataset.theme
     const themeBtns = all('.w1-setbtn')
     themeBtns[0]?.click()
-    await sleep(500)
+    await waitFor(() => document.documentElement.dataset.theme !== themeBtnBefore, 2500)
     const themeBtnAfter = document.documentElement.dataset.theme
     check('设置里可切换主题', themeBtnBefore !== themeBtnAfter, themeBtnBefore + ' -> ' + themeBtnAfter)
     all('.w1-setbtn')[0]?.click()
-    await sleep(500)
+    await waitFor(() => document.documentElement.dataset.theme === themeBtnBefore, 2500)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
     await waitFor(() => !one('.w1-settings-sheet'), 2000)
     check('Esc 关闭设置面板', !one('.w1-settings-sheet'))
@@ -68,7 +84,10 @@ module.exports = `    // 工具面：原生关闭项变成 app-server 进程参�
     const habitCard = all('.w1-card').find((card) => card.textContent?.includes('习惯打卡'))
     const habitBefore = habitCard?.querySelector('.w1-ct span')?.textContent ?? ''
     one('.w1-hdot.today:not(.on)')?.click()
-    await sleep(250)
+    await waitFor(() => {
+      const after = habitCard?.querySelector('.w1-ct span')?.textContent ?? ''
+      return Number.parseInt(after, 10) === Number.parseInt(habitBefore, 10) + 1
+    }, 2500)
     const habitAfter = habitCard?.querySelector('.w1-ct span')?.textContent ?? ''
     const habitCount = (text) => Number.parseInt(text, 10)
     check(

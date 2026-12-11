@@ -1,14 +1,23 @@
 // 冒烟渲染层脚本片段（3408–3610 行）。整体按顺序拼接后一次注入，改动时不要在这里引入反引号或 ${}。
 module.exports = `    // Codex app-server：工作区审批走同一条 preload → 主进程 → 渲染链路
     byText('.w1-provseg button', 'Codex CLI')?.click()
-    await sleep(200)
+    await waitFor(
+      () => one('[aria-label="Provider 目标"] button.on')?.textContent?.includes('Codex') === true,
+      2500
+    )
     byText('.w1-provseg button', '自定义')?.click()
-    await sleep(200)
+    await waitFor(() => Boolean(one('input[aria-label="Provider 名称"]')), 2500)
     setValue(one('input[aria-label="Provider 名称"]'), 'Smoke Codex Provider')
     setValue(one('input[aria-label="Provider Base URL"]'), window.__WS_PROVIDER_PROBE_URL__)
     setValue(one('input[aria-label="Provider 模型"]'), 'smoke-codex-model')
     setValue(one('input[aria-label="Provider API Key"]'), 'sk-smoke-codex-secret')
-    await sleep(120)
+    await waitFor(
+      () => {
+        const meta = one('.w1-provmeta')?.textContent ?? ''
+        return meta.includes('Bearer') && meta.includes('/responses')
+      },
+      2500
+    )
     const providerMeta = one('.w1-provmeta')?.textContent ?? ''
     check(
       'Provider 卡显示鉴权与端点',
@@ -56,7 +65,10 @@ module.exports = `    // Codex app-server：工作区审批走同一条 preload 
       one('input[aria-label="Provider 模型"]')?.value ?? 'missing'
     )
     setValue(one('input[aria-label="Provider Base URL"]'), 'http://127.0.0.1:23339')
-    await sleep(120)
+    await waitFor(
+      () => (one('input[aria-label="Provider Base URL"]')?.value ?? '') === 'http://127.0.0.1:23339',
+      2000
+    )
     byText('.w1-provtest', '测试连接')?.click()
     const probeFailed = await waitFor(
       () => Boolean(one('.w1-provtestresult.fail')),
@@ -70,7 +82,10 @@ module.exports = `    // Codex app-server：工作区审批走同一条 preload 
 
     setValue(one('input[aria-label="Provider Base URL"]'), window.__WS_PROVIDER_PROBE_URL__)
     setValue(one('input[aria-label="Provider 模型"]'), 'missing-model')
-    await sleep(120)
+    await waitFor(
+      () => (one('input[aria-label="Provider 模型"]')?.value ?? '') === 'missing-model',
+      2000
+    )
     byText('.w1-provtest', '测试连接')?.click()
     const modelFail = await waitFor(
       () =>
@@ -86,7 +101,10 @@ module.exports = `    // Codex app-server：工作区审批走同一条 preload 
 
     setValue(one('input[aria-label="Provider Base URL"]'), window.__WS_PROVIDER_PROBE_URL__ + '/anthropic')
     setValue(one('input[aria-label="Provider 模型"]'), 'smoke-model-a')
-    await sleep(120)
+    await waitFor(
+      () => (one('input[aria-label="Provider 模型"]')?.value ?? '') === 'smoke-model-a',
+      2000
+    )
     byText('.w1-provtest', '测试连接')?.click()
     const protocolFail = await waitFor(
       () =>
@@ -129,7 +147,12 @@ module.exports = `    // Codex app-server：工作区审批走同一条 preload 
     )
     const recSearch = one('.w1-capsearch')
     setValue(recSearch, 'ripgrep')
-    await sleep(250)
+    await waitFor(
+      () =>
+        all('.w1-caprow.rec').length === 1 &&
+        (one('.w1-caprow.rec')?.textContent ?? '').includes('ripgrep'),
+      2500
+    )
     check(
       '推荐页可按关键词过滤',
       all('.w1-caprow.rec').length === 1 &&
@@ -137,12 +160,12 @@ module.exports = `    // Codex app-server：工作区审批走同一条 preload 
       String(all('.w1-caprow.rec').length)
     )
     setValue(recSearch, '')
-    await sleep(200)
+    await waitFor(() => all('.w1-caprow.rec').length === 26, 2500)
     byText('.w1-capsort button', '系统')?.click()
-    await sleep(250)
+    await waitFor(() => all('.w1-caprow.rec').length === 4, 2500)
     check('推荐页可按分类过滤', all('.w1-caprow.rec').length === 4, String(all('.w1-caprow.rec').length))
     byText('.w1-capsort button', '全部')?.click()
-    await sleep(200)
+    await waitFor(() => all('.w1-caprow.rec .w1-capbadge').length === 23, 2500)
     check(
       '推荐页显示安装状态徽标',
       all('.w1-caprow.rec .w1-capbadge').length === 23,
@@ -194,7 +217,13 @@ module.exports = `    // Codex app-server：工作区审批走同一条 preload 
       one('.w1-caprow.skill-rec')?.textContent?.slice(0, 60) ?? 'missing'
     )
     byText('.w1-capnav button', '插件')?.click()
-    await sleep(250)
+    await waitFor(
+      () =>
+        (one('.w1-capsrcblock')?.textContent ?? '').includes('SOURCES') &&
+        (one('.w1-capsrcblock')?.textContent ?? '').includes('从本机导入') &&
+        (one('.w1-capsrcblock')?.textContent ?? '').includes('添加源'),
+      2500
+    )
     check(
       '插件页有源管理与本机导入入口',
       (one('.w1-capsrcblock')?.textContent ?? '').includes('SOURCES') &&

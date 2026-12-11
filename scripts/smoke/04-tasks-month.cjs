@@ -7,7 +7,11 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
     if (monthScroller) {
       const monthStyle = getComputedStyle(monthScroller)
       monthScroller.scrollTop = monthScroller.scrollHeight
-      await sleep(120)
+      await waitFor(
+        () =>
+          monthScroller.scrollTop + monthScroller.clientHeight >= monthScroller.scrollHeight - 1,
+        2000
+      )
       const lastWeek = all('.w1-mday').slice(-7).map((day) => day.getBoundingClientRect())
       const monthRect = monthScroller.getBoundingClientRect()
       check(
@@ -61,7 +65,14 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
       () => one('.w1-monthview')?.getAttribute('data-month-cursor') === monthCursorBrowsedValue,
       5000
     )
-    await sleep(300)
+    await waitFor(() => {
+      const active = document.activeElement
+      return (
+        active?.classList.contains('w1-mtask') &&
+        active.getAttribute('data-task-id') === spilloverTask.id &&
+        !(active.style.viewTransitionName ?? '')
+      )
+    }, 2500)
     const monthFocusReturned = (() => {
       const active = document.activeElement
       return (
@@ -169,7 +180,7 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
       one('.w1-threebar')?.textContent ?? 'missing'
     )
     byText('.w1-threebar button', '清除')?.click()
-    await sleep(200)
+    await waitFor(() => !(one('.w1-threebar')?.textContent ?? '').includes('的任务'), 2000)
     byText('.w1-planbtn', '月')?.click()
     await waitFor(() => all('.w1-mday').length === 42, 2000)
     const monthDragChip = one('.w1-mtask')
@@ -192,10 +203,10 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
     }, 3000)
     check('月视图拖拽改期', monthDragged, monthDragId + ' → ' + monthTargetDate)
     byText('.w1-planbtn', '列表')?.click()
-    await sleep(250)
+    await waitFor(() => (one('.w1-planbtn.on')?.textContent ?? '').includes('列表'), 2000)
     byText('.w1-planbtn', '月')?.click()
     await waitFor(() => all('.w1-mday').length === 42, 2000)
-    await sleep(400)
+    await waitFor(() => all('.w1-mtask').length > 0, 2500)
     const activeMonthViewSave = all('.w1-monthview').at(-1)
     const monthSaveChip =
       [...(activeMonthViewSave?.querySelectorAll('.w1-mtask') ?? [])].find(
@@ -207,7 +218,7 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
     monthSaveChip?.dispatchEvent(
       new MouseEvent('click', { bubbles: true, cancelable: true, view: window })
     )
-    await sleep(250)
+    await waitFor(() => Boolean(document.getElementById('todo-title-' + monthSaveId)), 1000)
     if (!document.getElementById('todo-title-' + monthSaveId) && monthSaveChip) {
       monthSaveChip.focus()
       monthSaveChip.dispatchEvent(
@@ -229,7 +240,14 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
     }
     monthTitleInput?.closest('.w1-todoedit')?.requestSubmit()
     const monthReturned = await waitFor(() => all('.w1-mday').length === 42, 5000)
-    await sleep(300)
+    await waitFor(() => {
+      const active = document.activeElement
+      return (
+        active?.classList.contains('w1-mtask') &&
+        String(active.getAttribute('data-task-id')) === String(monthSaveId) &&
+        !(active.style.viewTransitionName ?? '')
+      )
+    }, 2500)
     const monthSaveFocused = (() => {
       const active = document.activeElement
       return (
@@ -268,7 +286,7 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
         (monthReturnChip ? monthReturnChip.outerHTML.slice(0, 140) : 'missing')
     )
     byText('.w1-planbtn', '列表')?.click()
-    await sleep(200)
+    await waitFor(() => (one('.w1-planbtn.on')?.textContent ?? '').includes('列表'), 2000)
 
     await navTo('Agent')
     check('导航切换到 Agent', activeNav() === 'Agent', activeNav())
