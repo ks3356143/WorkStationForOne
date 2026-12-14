@@ -11,6 +11,27 @@ import { friendlyMessage } from '../../lib/errors'
 import { useListAnimate } from '../../lib/use-list-animate'
 import { replaceById } from '../../lib/collections'
 import { filterMarket, formatCount, marketLabel, sortMarket } from '../../lib/capabilities'
+import {
+  codexPluginVersionLine,
+  markMarketInstalled,
+  skillFilePreview
+} from '../../lib/plugin-market'
+import {
+  EMPTY_IMPORT_SELECTION,
+  localImportPayload,
+  localImportSummary,
+  toggleImportSelection,
+  type ImportSelection
+} from '../../lib/plugin-import'
+import {
+  componentLabel,
+  pluginRemoveConfirmKey,
+  pluginRemoveLabel,
+  pluginSourceInput,
+  skillRemoveConfirmKey,
+  skillRemoveLabel,
+  type PluginSourceForm
+} from '../../lib/plugin-messages'
 import { StatePlaceholder } from '../StatePlaceholder'
 
 interface PluginsTabProps {
@@ -23,14 +44,6 @@ interface PluginsTabProps {
   onOpenSkills: () => void
   /** 推荐页「去市场」跳转令牌；变化时切到市场视图 */
   marketToken?: number
-}
-
-const COMPONENT_LABELS: Record<string, string> = {
-  skills: '技能',
-  commands: '命令',
-  agents: '子代理',
-  hooks: 'hooks',
-  mcp: 'MCP'
 }
 
 /**
@@ -60,15 +73,10 @@ export function PluginsTab({
   const [detailBusy, setDetailBusy] = useState(false)
   const [sources, setSources] = useState<PluginSourceRecord[]>([])
   const [sourceBusy, setSourceBusy] = useState<string | null>(null)
-  const [sourceForm, setSourceForm] = useState<{ name: string; url: string; ref: string } | null>(
-    null
-  )
+  const [sourceForm, setSourceForm] = useState<PluginSourceForm | null>(null)
   const [scan, setScan] = useState<LocalScanRecord[] | null>(null)
   const [scanBusy, setScanBusy] = useState(false)
-  const [importSel, setImportSel] = useState<{ markets: string[]; plugins: string[] }>({
-    markets: [],
-    plugins: []
-  })
+  const [importSel, setImportSel] = useState<ImportSelection>(EMPTY_IMPORT_SELECTION)
   const [installedAgent, setInstalledAgent] = useState<'all' | 'claude' | 'codex'>('all')
   const [pluginOpsBusy, setPluginOpsBusy] = useState<string | null>(null)
   const [confirmKey, setConfirmKey] = useState('')
@@ -123,16 +131,7 @@ export function PluginsTab({
     void api.skills
       .install(pluginId)
       .then((installed) => {
-        setMarket((snapshot) =>
-          snapshot
-            ? {
-                ...snapshot,
-                entries: snapshot.entries.map((entry) =>
-                  entry.pluginId === installed.id ? { ...entry, installed: true } : entry
-                )
-              }
-            : snapshot
-        )
+        setMarket((snapshot) => markMarketInstalled(snapshot, installed.id, true))
         onSkillsChanged()
         notify(`已安装 ${installed.name} · 去「技能」页启用后才会加载`)
       })
@@ -197,8 +196,8 @@ export function PluginsTab({
 
   const removeSkill = (skill: SkillRecord) => {
     if (!api || skillsBusy) return
-    if (confirmKey !== `skill:${skill.id}`) {
-      setConfirmKey(`skill:${skill.id}`)
+    if (confirmKey !== skillRemoveConfirmKey(skill.id)) {
+      setConfirmKey(skillRemoveConfirmKey(skill.id))
       return
     }
     setConfirmKey('')
@@ -210,16 +209,7 @@ export function PluginsTab({
           setDetailId('')
           setInspection(null)
         }
-        setMarket((snapshot) =>
-          snapshot
-            ? {
-                ...snapshot,
-                entries: snapshot.entries.map((entry) =>
-                  entry.pluginId === skill.id ? { ...entry, installed: false } : entry
-                )
-              }
-            : snapshot
-        )
+        setMarket((snapshot) => markMarketInstalled(snapshot, skill.id, false))
         onSkillsChanged()
         notify(`已移除 ${skill.name}`)
       })
@@ -229,8 +219,8 @@ export function PluginsTab({
 
   const removeCodexPlugin = (plugin: InstalledPluginRecord) => {
     if (!api || pluginOpsBusy) return
-    if (confirmKey !== `plug:${plugin.id}`) {
-      setConfirmKey(`plug:${plugin.id}`)
+    if (confirmKey !== pluginRemoveConfirmKey(plugin.id)) {
+      setConfirmKey(pluginRemoveConfirmKey(plugin.id))
       return
     }
     setConfirmKey('')
@@ -247,15 +237,14 @@ export function PluginsTab({
 
   const addSource = () => {
     if (!api || !sourceForm || sourceBusy) return
-    const name = sourceForm.name.trim()
-    const url = sourceForm.url.trim()
-    if (!name || !url) {
+    const input = pluginSourceInput(sourceForm)
+    if (!input) {
       notify('填写名称与地址')
       return
     }
     setSourceBusy('add')
     void api
-      .addPluginSource({ name, url, ref: sourceForm.ref.trim() })
+      .addPluginSource(input)
       .then((saved) => {
         setSources((list) => [...list, saved])
         setSourceForm(null)
@@ -298,30 +287,19 @@ export function PluginsTab({
       .scanLocalPlugins()
       .then((result) => {
         setScan(result)
-        setImportSel({ markets: [], plugins: [] })
+        setImportSel(EMPTY_IMPORT_SELECTION)
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '本机扫描失败')))
       .finally(() => setScanBusy(false))
   }
 
   const toggleImport = (kind: 'markets' | 'plugins', id: string) => {
-    setImportSel((current) => {
-      const list = current[kind]
-      return {
-        ...current,
-        [kind]: list.includes(id) ? list.filter((item) => item !== id) : [...list, id]
-      }
-    })
+    setImportSel((current) => toggleImportSelection(current, kind, id))
   }
 
   const runLocalImport = (agent: 'claude' | 'codex') => {
     if (!api || scanBusy) return
-    const markets = importSel.markets.filter((id) =>
-      scan?.find((item) => item.agent === agent)?.marketplaces.some((m) => m.name === id)
-    )
-    const plugins = importSel.plugins.filter((id) =>
-      scan?.find((item) => item.agent === agent)?.plugins.some((p) => p.id === id)
-    )
+    const { markets, plugins } = localImportPayload(scan, agent, importSel)
     if (markets.length === 0 && plugins.length === 0) {
       notify('先勾选要导入的市场或插件')
       return
@@ -330,12 +308,7 @@ export function PluginsTab({
     void api
       .importLocalPlugins({ agent, markets, plugins })
       .then((outcome) => {
-        const skipped = outcome.skipped.length
-        notify(
-          `导入 ${outcome.importedMarkets.length} 个市场、${outcome.importedPlugins.length} 个插件${
-            skipped > 0 ? ` · ${skipped} 项跳过` : ''
-          }`
-        )
+        notify(localImportSummary(outcome))
         void api.pluginSources().then(setSources)
         onSkillsChanged()
       })
@@ -609,12 +582,7 @@ export function PluginsTab({
                         {plugin.name}
                         <i className="w1-capver">{plugin.market || 'codex'}</i>
                       </b>
-                      <p>
-                        {plugin.version || '未标注版本'}
-                        {plugin.syncedSkills.length > 0
-                          ? ` · 已同步 ${plugin.syncedSkills.length} 个 skill`
-                          : ''}
-                      </p>
+                      <p>{codexPluginVersionLine(plugin)}</p>
                       <span className="w1-captags">
                         <i>{plugin.enabled ? '已启用' : '已停用'}</i>
                         {plugin.adopted ? <i>从磁盘补录</i> : null}
@@ -624,11 +592,11 @@ export function PluginsTab({
                     <span className="w1-capactions">
                       <button
                         type="button"
-                        className={`w1-capmini${confirmKey === `plug:${plugin.id}` ? ' danger' : ''}`}
+                        className={`w1-capmini${confirmKey === pluginRemoveConfirmKey(plugin.id) ? ' danger' : ''}`}
                         disabled={pluginOpsBusy === plugin.id}
                         onClick={() => removeCodexPlugin(plugin)}
                       >
-                        {confirmKey === `plug:${plugin.id}` ? '确认卸载' : '卸载'}
+                        {pluginRemoveLabel(plugin.id, confirmKey)}
                       </button>
                     </span>
                   </div>
@@ -675,7 +643,7 @@ export function PluginsTab({
                       <span className="w1-captags">
                         <i>{skill.enabled ? '已启用' : '已停用'}</i>
                         {skill.components.map((component) => (
-                          <i key={component}>{COMPONENT_LABELS[component] ?? component}</i>
+                          <i key={component}>{componentLabel(component)}</i>
                         ))}
                         {skill.hasHooks || skill.hasMcp ? (
                           <i className="warn">含执行组件 · 需信任</i>
@@ -703,11 +671,11 @@ export function PluginsTab({
                       )}
                       <button
                         type="button"
-                        className={`w1-capmini${confirmKey === `skill:${skill.id}` ? ' danger' : ''}`}
+                        className={`w1-capmini${confirmKey === skillRemoveConfirmKey(skill.id) ? ' danger' : ''}`}
                         disabled={skillsBusy === skill.id}
                         onClick={() => removeSkill(skill)}
                       >
-                        {confirmKey === `skill:${skill.id}` ? '确认移除' : '移除'}
+                        {skillRemoveLabel(skill.id, confirmKey)}
                       </button>
                     </span>
                   </div>
@@ -728,11 +696,11 @@ export function PluginsTab({
                       ) : inspection ? (
                         <>
                           <div className="w1-skillfiles">
-                            {inspection.files.slice(0, 40).map((file) => (
+                            {skillFilePreview(inspection.files).visible.map((file) => (
                               <span key={file}>{file}</span>
                             ))}
-                            {inspection.files.length > 40 ? (
-                              <span>+{inspection.files.length - 40} 个文件</span>
+                            {skillFilePreview(inspection.files).overflow > 0 ? (
+                              <span>+{skillFilePreview(inspection.files).overflow} 个文件</span>
                             ) : null}
                           </div>
                           {inspection.docs.length === 0 ? (
