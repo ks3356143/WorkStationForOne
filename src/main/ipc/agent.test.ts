@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -733,6 +733,40 @@ describe('回合超时', () => {
       expect(h.repository.listRuns(0)[0]).toMatchObject({ ok: false, cancelled: false })
     } finally {
       vi.useRealTimers()
+      h.close()
+      rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+    }
+  })
+})
+
+describe('回合中途错误', () => {
+  it('中途错误要等进程退出才推给渲染层，否则立刻发送会撞上运行锁', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wsfo-agent-late-'))
+    const stub = join(dir, 'late-exit.cjs')
+    const marker = join(dir, 'emitted.txt')
+    writeFileSync(
+      stub,
+      [
+        "const { writeFileSync } = require('node:fs')",
+        "process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', model: 'stub', session_id: 'stub-late' }) + '\\n')",
+        "process.stdout.write(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '模拟失败' }) + '\\n')",
+        "writeFileSync(process.argv[2], 'emitted')",
+        'setTimeout(() => process.exit(0), 800)'
+      ].join('\n')
+    )
+    const h = agentHarness({
+      cli: { bin: process.execPath, prefixArgs: [stub, marker], viaNode: true }
+    })
+    try {
+      h.release()
+      await h.send({} as never, { sessionId: 's1', agent: 'claude', prompt: '注定失败' })
+      await vi.waitFor(() => expect(existsSync(marker)).toBe(true), { timeout: 5000 })
+      // CLI 已把错误写出来但进程还没退出：渲染层此刻不能收到 error，否则会提前解锁输入。
+      expect(h.events.some((event) => event.kind === 'error')).toBe(false)
+
+      await h.settled
+      expect(h.events).toContainEqual({ kind: 'error', message: '模拟失败' })
+    } finally {
       h.close()
       rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
     }

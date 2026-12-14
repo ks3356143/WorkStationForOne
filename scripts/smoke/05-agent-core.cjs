@@ -1,5 +1,24 @@
 // 冒烟渲染层脚本片段（1605–2506 行）。整体按顺序拼接后一次注入，改动时不要在这里引入反引号或 ${}。
-module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent 没有会话时应直接新建一个
+module.exports = `    // 助手文本出现只代表 result 事件，CLI 未必已退出；此时 Composer 的 typing 仍为真，
+    // submit() 会静默丢弃这次回车，下一条消息就永远发不出去。发送前先等回合真正结束。
+    const waitAgentIdle = async (timeout = 8000) =>
+      waitFor(
+        () =>
+          !one('.w1-icright .w1-stop') &&
+          !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
+        timeout
+      )
+    const sendAgentPrompt = async (text) => {
+      await waitAgentIdle()
+      const input = one('#composer-input')
+      if (!input) return false
+      setValue(input, text)
+      await waitFor(() => one('#composer-input')?.value === text, 1000)
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+      return true
+    }
+
+    // 头部 Agent 标签页不能是死按钮：目标 Agent 没有会话时应直接新建一个
     const codexTab = all('.w1-dhead .w1-tab').find((tab) =>
       (tab.textContent ?? '').includes('Codex')
     )
@@ -57,10 +76,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       one('.w1-aworkspace')?.textContent?.trim() ?? 'missing'
     )
 
-    const input = one('#composer-input')
-    setValue(input, '测一下多会话回复')
-    await sleep(80)
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('测一下多会话回复')
     await waitFor(() => !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 2000)
     check('发送后出现等待动画', !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'))
     await waitFor(
@@ -196,6 +212,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       contextInput?.dispatchEvent(new Event('input', { bubbles: true }))
       await sleep(150)
     }
+    await waitAgentIdle()
     contextInput?.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
@@ -225,12 +242,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     }, 3000)
     check('附件路径已落库', contextPersisted)
 
-    const questionInput = one('#composer-input')
-    setValue(questionInput, '需要问答')
-    await sleep(80)
-    questionInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('需要问答')
     const questionShown = await waitFor(() => Boolean(one('.w1-question')), 15000)
     check(
       'Agent 提问显示独立问题卡',
@@ -284,10 +296,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       all('.w1-atext').at(-1)?.textContent ?? ''
     )
 
-    const failInput = one('#composer-input')
-    setValue(failInput, '这次注定失败')
-    await sleep(80)
-    failInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('这次注定失败')
     const failReported = await waitFor(
       () =>
         (all('.w1-amsg .w1-atext.error').at(-1)?.textContent ?? '').includes('模拟失败'),
@@ -304,6 +313,8 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
 
     const errorsBefore = all('.w1-atext.error').length
     const userMessagesBefore = all('.w1-umsg').length
+    // 重试按钮只在回合真正结束后才渲染（running 为真时整块不出现）。
+    await waitFor(() => Boolean(all('.w1-amsg .w1-retry').at(-1)), 5000)
     all('.w1-amsg .w1-retry').at(-1)?.click()
     const retried = await waitFor(() => all('.w1-atext.error').length === errorsBefore + 1, 5000)
     check(
@@ -312,10 +323,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       (errorsBefore + 1) + ' errors · ' + all('.w1-umsg').length + '/' + userMessagesBefore
     )
 
-    const askInput = one('#composer-input')
-    setValue(askInput, '需要审批')
-    await sleep(80)
-    askInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('需要审批')
     await waitFor(
       () =>
         !!one('.w1-toolperm') &&
@@ -401,9 +409,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       diffToggle?.getAttribute('aria-controls') ?? 'missing'
     )
 
-    setValue(askInput, '需要审批')
-    await sleep(80)
-    askInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('需要审批')
     await waitFor(() => !!one('.w1-toolperm'), 2000)
     byText('.w1-toolperm .w1-pb', '拒绝')?.click()
     await waitFor(
@@ -416,12 +422,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       one('.w1-thread')?.textContent?.slice(-80) ?? ''
     )
 
-    const sessionAskInput = one('#composer-input')
-    setValue(sessionAskInput, '连续审批')
-    await sleep(80)
-    sessionAskInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('连续审批')
     const firstWriteCard = await waitFor(
       () => (one('.w1-toolperm')?.textContent ?? '').includes('连续审批第一次'),
       2500
@@ -444,12 +445,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       one('.w1-thread')?.textContent?.slice(-120) ?? ''
     )
 
-    const checkpointInput = one('#composer-input')
-    setValue(checkpointInput, '检查点写入')
-    await sleep(80)
-    checkpointInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('检查点写入')
     const checkpointCard = await waitFor(
       () => (one('.w1-toolperm')?.textContent ?? '').includes('checkpoint.txt'),
       3000
@@ -578,7 +574,8 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       checkpointTurnText().slice(0, 160) || 'missing'
     )
 
-    const planInput = one('#composer-input')
+    // 计划模式按钮在回合运行中禁用：必须等上一轮真正结束再点。
+    await waitAgentIdle()
     byText('.w1-planmode', '计划模式')?.click()
     await waitFor(() => one('.w1-planmode')?.getAttribute('aria-pressed') === 'true', 2000)
     check(
@@ -586,17 +583,13 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       one('.w1-planmode')?.getAttribute('aria-pressed') === 'true',
       one('.w1-planmode')?.textContent ?? 'missing'
     )
-    setValue(planInput, '计划模式 看入口')
-    await sleep(80)
-    planInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('计划模式 看入口')
     const planReplied = await waitFor(
       () => (one('.w1-thread')?.textContent ?? '').includes('计划模式：只读'),
       4000
     )
     check('计划模式传递到 CLI', planReplied)
-    setValue(planInput, '需要审批')
-    await sleep(80)
-    planInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('需要审批')
     const planDenied = await waitFor(
       () => (one('.w1-thread')?.textContent ?? '').includes('权限被拒绝'),
       4000
@@ -629,9 +622,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     )
     const imageChip = await waitFor(() => Boolean(one('.w1-imgchip')), 4000)
     check('粘贴图片生成附件标签', imageChip, one('.w1-imgchip')?.textContent ?? 'missing')
-    setValue(imageInput, '图片上下文')
-    await sleep(80)
-    imageInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('图片上下文')
     const imageReply = await waitFor(
       () => (one('.w1-thread')?.textContent ?? '').includes('图片：已收到 1 张 image/png'),
       4000
@@ -704,10 +695,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     }
     check('最后一个引用删除后图片文件被清理', orphanImageRemoved)
 
-    const mcpInput = one('#composer-input')
-    setValue(mcpInput, 'MCP 概览')
-    await sleep(80)
-    mcpInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('MCP 概览')
     await waitFor(
       () => (one('.w1-thread')?.textContent ?? '').includes('MCP 概览：读取成功'),
       2500
@@ -721,12 +709,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       mcpTool?.textContent ?? 'missing'
     )
 
-    const mcpWriteInput = one('#composer-input')
-    setValue(mcpWriteInput, 'MCP 写任务')
-    await sleep(80)
-    mcpWriteInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('MCP 写任务')
     await waitFor(
       () => (one('.w1-thread')?.textContent ?? '').includes('MCP 写任务：已创建'),
       2500
@@ -743,10 +726,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
 
     await window.ws.mcp.setPolicy('task', 'ask')
     await sleep(150)
-    const mcpAskInput = one('#composer-input')
-    setValue(mcpAskInput, 'MCP 审批写入')
-    await waitFor(() => one('#composer-input')?.value === 'MCP 审批写入', 1000)
-    mcpAskInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('MCP 审批写入')
     await waitFor(() => !!one('.w1-mcpapprove'), 6000)
     check(
       '询问模式弹出 MCP 写入审批卡',
@@ -776,12 +756,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       one('.w1-thread')?.textContent?.slice(-100) ?? ''
     )
 
-    const claudeRuleInput = one('#composer-input')
-    setValue(claudeRuleInput, 'MCP 规则写入')
-    await waitFor(() => one('#composer-input')?.value === 'MCP 规则写入', 1000)
-    claudeRuleInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('MCP 规则写入')
     await waitFor(() => !!one('.w1-mcpapprove'), 6000)
     check(
       'MCP 卡出现此工作区允许',
@@ -801,12 +776,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       return Array.isArray(rules) && rules.length > 0
     }, 3000)
 
-    const autoWriteInput = one('#composer-input')
-    setValue(autoWriteInput, 'MCP 自动写入')
-    await waitFor(() => one('#composer-input')?.value === 'MCP 自动写入', 1000)
-    autoWriteInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('MCP 自动写入')
     const autoWriteDone = await waitFor(
       () =>
         (one('.w1-thread')?.textContent ?? '').includes('MCP 自动写入：已创建') &&
@@ -835,12 +805,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
     await waitFor(() => !one('.w1-settings-sheet'), 2000)
 
-    const revokedInput = one('#composer-input')
-    setValue(revokedInput, 'MCP 审批写入')
-    await sleep(80)
-    revokedInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('MCP 审批写入')
     const cardBack = await waitFor(() => !!one('.w1-mcpapprove'), 2500)
     check('撤销后 MCP 写入重新弹卡', cardBack, one('.w1-mcpapprove')?.textContent?.slice(0, 120) ?? 'missing')
     byText('.w1-mcpapprove .w1-pb', '拒绝')?.click()
@@ -894,10 +859,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       return bundle.sessions.filter((session) => session.workspace).length >= 2
     }, 3000)
 
-    const codexInput = one('#composer-input')
-    setValue(codexInput, '读一下入口')
-    await waitFor(() => one('#composer-input')?.value === '读一下入口', 1000)
-    codexInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('读一下入口')
     await waitFor(
       () =>
         (all('.w1-amsg').at(-1)?.querySelector('.w1-atext')?.textContent ?? '').includes(

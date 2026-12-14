@@ -10,11 +10,7 @@ module.exports = `    // v0.64.0 交互与样式特效：真实 DOM 上验证聚
     check('特效用例新会话就绪', effectsComposerReady, '')
     const composer = one('#composer-input')
     if (composer) {
-      setValue(composer, '运行流光')
-      await sleep(80)
-      composer.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-      )
+      await sendAgentPrompt('运行流光')
       const runningBeam = await waitFor(
         () => Boolean(one('.w1-sess.run .w1-beamlayer')),
         5000
@@ -23,11 +19,7 @@ module.exports = `    // v0.64.0 交互与样式特效：真实 DOM 上验证聚
       await waitFor(() => !one('.w1-sess.run'), 8000)
       await waitFor(() => one('#composer-input')?.disabled === false, 3000)
 
-      setValue(one('#composer-input'), '需要审批')
-      await sleep(80)
-      one('#composer-input')?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-      )
+      await sendAgentPrompt('需要审批')
       const approvalBeam = await waitFor(
         () => Boolean(one('.w1-perm .w1-beamlayer')),
         6000

@@ -162,10 +162,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
       3000
     )
-    const slowInput = one('#composer-input')
-    setValue(slowInput, '并发慢会话一号')
-    await sleep(80)
-    slowInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('并发慢会话一号')
     await waitFor(
       () =>
         Boolean(one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming')) &&
@@ -186,10 +183,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
       3000
     )
-    const fastInput = one('#composer-input')
-    setValue(fastInput, '第二个并发会话')
-    await sleep(80)
-    fastInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
+    await sendAgentPrompt('第二个并发会话')
     const fastDone = await waitFor(
       () =>
         (one('.w1-thread')?.textContent ?? '').includes('读完了') &&
@@ -239,7 +233,6 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
       3000
     )
-    const stopInput = one('#composer-input')
     const composerActionNode = one('.w1-icright .w1-send')
     check(
       'Composer 发送文案完整可见',
@@ -250,11 +243,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
         ? composerActionNode.clientWidth + '/' + composerActionNode.scrollWidth
         : 'missing'
     )
-    setValue(stopInput, '并发慢会话二号')
-    await sleep(80)
-    stopInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('并发慢会话二号')
     const stopReady = await waitFor(
       () => Boolean(one('.w1-stop')) && one('.w1-stop')?.disabled === false && !!one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       3000
@@ -281,12 +270,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
       3000
     )
-    const approvalAInput = one('#composer-input')
-    setValue(approvalAInput, '并发审批甲')
-    await sleep(80)
-    approvalAInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('并发审批甲')
     const approvalAVisible = await waitFor(() => !!one('.w1-toolperm'), 2500)
     check(
       '会话甲出现审批卡',
@@ -320,12 +304,7 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
       3000
     )
-    const approvalBInput = one('#composer-input')
-    setValue(approvalBInput, '并发审批乙')
-    await sleep(80)
-    approvalBInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('并发审批乙')
     const approvalBVisible = await waitFor(
       () =>
         !!one('.w1-toolperm') &&

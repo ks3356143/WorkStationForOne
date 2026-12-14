@@ -1,12 +1,6 @@
 // 冒烟渲染层脚本片段（4763–4991 行）。整体按顺序拼接后一次注入，改动时不要在这里引入反引号或 ${}。
 module.exports = `    // 工具面：原生关闭项变成 app-server 进程参数，优先级提示进入 developerInstructions
-    const codexSurfaceInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
-    setValue(codexSurfaceInput, '工具面检查')
-    await sleep(80)
-    codexSurfaceInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('工具面检查')
     const codexSurfaceReply = await waitFor(
       () => (one('.w1-thread')?.textContent ?? '').includes('工具面：') && !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'),
       6000

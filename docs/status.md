@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.29**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.30**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更；v0.97.30 为失败回合运行锁修复、Agent 发送统一等待、冒烟 sleep 继续收敛与 verify 计时加固，同样无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -51,6 +51,12 @@
 - 已加固（0.97.28，冒烟 rAF 暂停根因）：冒烟窗口透明 + 非激活 + 不进任务栏，Chromium 会间歇性判定它被遮挡并暂停 `requestAnimationFrame`——Motion 退场动画跑不完（面板残留在 DOM，表现为 `panes=2`），rAF 驱动的指针效果也不写入（聚光 `--spot-x` 一直是空）。`runtime-verify` 一直带着 `--disable-background-timer-throttling` / `--disable-backgrounding-occluded-windows` / `--disable-renderer-backgrounding`，而 `smoke.mjs` 什么都没带，其注释里「和冒烟的 backgroundThrottling=false 对齐」也是错的（冒烟并没有这个设置）。现给冒烟补上同一组开关并改正注释；同时把 `17-effects-daily`「卡片聚光写入指针坐标」改成最多 4 次重试派发。验证：连续两轮完整冒烟均 680/682（0 失败、2 跳过、零控制台错误），三条曾间歇失败的断言（聚光指针、顺延写入下周一、本机模型错误态）全部通过且 `panes=1`。
 - 已修复（0.97.29，perf 审计与门禁退出码）：`perf-audit.mjs` 与冒烟同样没带后台节流开关，透明非激活窗口被 Chromium 判定遮挡后暂停 rAF，滚动帧数恒为 0、任务勾选测出 7553ms——**门禁实际一直是失败的**（`PERF_GATE_FAILED`：三个滚动 `frames` 需 ≥10、`taskToggleMs` 需 ≤50）。补上与冒烟 / runtime-verify 相同的三个开关后：滚动 150 帧 avg 6.9ms / p95 7.1ms / max 7.2ms / jank 0，任务勾选 28ms，400 节点图谱布局 14ms / 就绪 78ms / 长任务 0，门禁通过。另一处：`quitForPerf` 原用 `process.exitCode + app.quit()`，Electron 退出时不带出非零码，**门禁失败时 `npm run perf` 仍退出 0，发布门禁检测不到 perf 失败**；改为照搬冒烟的 `app.exit(code)` + 手动 `before-quit` + cleanup，并用 `WS_PERF_INJECT_ZERO_FRAMES=1` 负例验证退出码为 1。
 - 验证（0.97.29，补齐全链）：`npm run release:check` 在 verify 段停下（249/250），失败项是「主题按钮切换耗时 ≤ 3 帧」实测 62.4ms——该断言对 CPU 负载敏感，单独跑 `npm run verify` 为 250/250，属链内负载而非回归。随后单独补跑：`npm run perf` 通过（见上）；`npm run package` 生成便携包并启动验证通过；`npm run package:smoke` 通过（`booted: true`、`readyState: complete`、`errors: []`，无 `require` / `process` 泄漏）。
+- 已修复（0.97.30，失败回合运行锁竞态）：回合中途的错误（CLI 报失败、启动失败）原先立刻推给渲染层，渲染层收到 `error` 就 `finishAgentReply()` 解锁输入，而主进程运行锁要到进程退出（`onExit` 里的 `runs.delete`）才释放——失败回合之后立刻发送必被 `agent:send` 拒（「这个会话还在进行中」）。这解释了长期未定位的 `05-agent-core`「工作区规则命中后第二次 MCP 写入无卡」flake：发送被拒 → 不弹卡 → 主进程侧「工作区规则自动写入已落库」一起失败。修法：`emit` 只记下第一条中途错误，等 `onExit` 释放锁后再发，终态事件改走直发 `push`；代价是错误文案随进程退出才出现。新增单测「中途错误要等进程退出才推给渲染层」（CLI 写出错误后故意多活 800ms），并做负例验证：关掉延迟后该测试确实失败。`AGENTS.md` 的回合结束约定同步写明。
+- 已加固（0.97.30，Agent 发送统一等待）：`05-agent-core` 顶部新增 `waitAgentIdle()` / `sendAgentPrompt()`——发送前先等「停止按钮退回发送态且无流式指示」，全仓 34 处 Agent 发送（05×17 / 06×5 / 11×7 / 12×1 / 16×2 / 17×2）统一改用；计划模式按钮与重试按钮同样受 `typing` 门控，各补一次前置等待（重试按钮在回合结束前根本不渲染）。冒烟固定 sleep 115 → 72，剩下的是输入节拍、截图分支、负向断言等待、合成指针节拍、View Transition 稳定与 `sleep(0)` 让出事件循环。
+- 已加固（0.97.30，断言前 sleep 改条件等待）：`01-shell` 主题切换两处（等 `dataset.theme` 真正变化）、`16-shortcuts-errors` 速查表打开 / 命令面板过滤命中 / 快速笔记弹层 / 全部笔记入口 / Ctrl+N 弹层 / 错误详情展开、`11-capability-tools` MCP 页签与问题卡选项勾选；`11` / `16` 里会话切换后的固定 sleep 改为等输入框可用。
+- 已修复（0.97.30，verify 主题切换计时）：「主题按钮切换耗时 ≤ 3 帧」量的是「点击 → 两帧 rAF」的墙钟时间，发布链连跑时宿主机负载一高就超 60ms（0.97.29 链内实测 62.4ms）。改为连点三次取最小值——奇数次点击保证最终仍停在白天，toast 取最新一条（`pushToast` 新条目在前）——量应用自身开销而非调度抖动。本轮实测样本 `62.4 / 112.2 / 54.7`，取最小 54.7ms。
+- 实验（0.97.30，本机模型切页签兜底）：0.97.27 加的「切能力中心再切回基础」兜底在 rAF 根因（0.97.28）修好后已冗余。对照：保留兜底一轮 680/682、摘掉后连续两轮 680/682，本机模型错误态与重试断言全部通过（`cards=1 · panes=1 · tab=基础`，说明 `openSettings()` 的关→开循环自己就能触发重读），故删除兜底，并把 `openSettings()` 里「Chromium 可能暂停 rAF」的过期注释改成退场动画说明。
+- 验证（0.97.30）：typecheck 与 `npm run check` 无错误（仅 5 条既有 `useTemplate` info）；244 文件 / 1947 项单测通过；完整冒烟三轮均 682 项 / 680 通过 + 2 跳过 / 0 失败 / 0 控制台错误（其中一轮暴露上述运行锁竞态并因此定位根因）；`npm run verify` 250/250、意外控制台错误 0。
 
 ## 数据 · 外壳 · 持久化
 

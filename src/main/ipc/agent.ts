@@ -717,7 +717,21 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
       let streamedText = ''
       repository.recordRunStart(runId, input.sessionId, Date.now())
 
+      const push = (event: AgentRunEvent) => {
+        const win = getWindow()
+        if (!win || win.isDestroyed()) return
+        win.webContents.send(IPC.agentEvent, { runId, event })
+        notifyEvent(session, event)
+      }
+      // 回合中途的错误不能立刻推给渲染层：它收到 error 就收尾并解锁输入，而运行锁要到进程退出才释放，
+      // 这时发送会撞上「这个会话还在进行中」。先记下第一条，等 onExit 释放锁之后再发。
+      let deferredError: string | null = null
+
       const emit = (runEvent: AgentRunEvent) => {
+        if (runEvent.kind === 'error') {
+          if (deferredError === null) deferredError = runEvent.message
+          return
+        }
         let event = runEvent
         if (runEvent.kind === 'tool') {
           recordTool(runId, input.sessionId, runEvent.name, toolKind(runEvent.name), 'observed')
@@ -782,10 +796,7 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
             request: { ...runEvent.request, requestId: scoped }
           }
         }
-        const win = getWindow()
-        if (!win || win.isDestroyed()) return
-        win.webContents.send(IPC.agentEvent, { runId, event })
-        notifyEvent(session, event)
+        push(event)
       }
 
       const runtimePathPrefix = capabilities?.runtimePathPrefix() ?? ''
@@ -922,22 +933,27 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
             console.error('[agent] 滚动摘要更新失败', error)
           }
         }
+        if (deferredError) {
+          // 运行锁已在 onExit 开头释放：现在补发中途错误，渲染层收尾后立刻发送不会被拒。
+          push({ kind: 'error', message: deferredError })
+          return
+        }
         if (cancelled) {
-          emit({ kind: 'error', message: '已取消' })
+          push({ kind: 'error', message: '已取消' })
           return
         }
         if (timedOut) {
-          emit({ kind: 'error', message: '本轮已超时' })
+          push({ kind: 'error', message: '本轮已超时' })
           return
         }
         if (code !== 0) {
           const detail = stderr.trim().split(/\r?\n/).at(-1) ?? ''
-          emit({ kind: 'error', message: detail || `CLI 退出码 ${code}` })
+          push({ kind: 'error', message: detail || `CLI 退出码 ${code}` })
           return
         }
         // 进程已经退出、run 也已从表中移除；这时再通知渲染层结束回合，
         // 否则用户看到回复后立刻发送可能撞上「这个会话还在进行中」。
-        emit({ kind: 'done' })
+        push({ kind: 'done' })
       }
 
       const autoApprove = (toolName: string) => {

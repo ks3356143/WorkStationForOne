@@ -176,7 +176,7 @@ module.exports = `(async () => {
     const fgBefore = getComputedStyle(one('.w1')).getPropertyValue('--fg').trim()
     check('状态栏有主题按钮', !!one('.w1-theme'), one('.w1-theme')?.textContent ?? '')
     one('.w1-theme')?.click()
-    await sleep(350)
+    await waitFor(() => document.documentElement.dataset.theme !== themeBefore, 2000)
     const themeAfter = document.documentElement.dataset.theme
     const fgAfter = getComputedStyle(one('.w1')).getPropertyValue('--fg').trim()
     check(
@@ -192,7 +192,7 @@ module.exports = `(async () => {
     )
     check('主题切换有提示', one('.w1-toast')?.textContent?.includes('模式'), one('.w1-toast')?.textContent ?? '')
     one('.w1-theme')?.click()
-    await sleep(350)
+    await waitFor(() => document.documentElement.dataset.theme === themeBefore, 2000)
     check('主题可切回', document.documentElement.dataset.theme === themeBefore, document.documentElement.dataset.theme)
     one('.w1-theme')?.blur()
 

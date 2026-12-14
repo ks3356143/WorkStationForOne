@@ -135,7 +135,6 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
 
     // 用途说明：MCP 页首选行出现输入框，失焦保存后进入内置工具页的注入预览
     byText('.w1-capnav button', 'MCP')?.click()
-    await sleep(250)
     const findNoteInput = () =>
       [...document.querySelectorAll('.w1-capnoteedit input')].find((input) =>
         (input.closest('.w1-caprow')?.textContent ?? '').includes('HTTP MCP')
@@ -408,13 +407,8 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
 
     await navTo('Agent')
     byText('.w1-sess', '测一下多会话回复')?.click()
-    await sleep(400)
-    const capabilityInput = one('#composer-input')
-    setValue(capabilityInput, '能力中心检查')
-    await sleep(80)
-    capabilityInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await waitFor(() => one('#composer-input')?.disabled === false, 3000)
+    await sendAgentPrompt('能力中心检查')
     const capabilityReply = await waitFor(
       () => (one('.w1-thread')?.textContent ?? '').includes('能力中心：插件'),
       3000
@@ -467,7 +461,7 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
 
     await navTo('Agent')
     byText('.w1-sess', '读一下入口')?.click()
-    await sleep(350)
+    await waitFor(() => one('#composer-input')?.disabled === false, 3000)
     check(
       'Codex Provider 激活后显示 app-server 审批模式',
       (one('.w1-term')?.textContent ?? '').includes('app-server') &&
@@ -484,12 +478,7 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
       providerLabelShown && providerLabelText.includes('smoke-codex-model'),
       providerLabelText || 'missing'
     )
-    const codexWriteInput = one('#composer-input')
-    setValue(codexWriteInput, '写一个文件')
-    await sleep(80)
-    codexWriteInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('写一个文件')
     const approvalShown = await waitFor(
       () =>
         (one('.w1-toolperm')?.textContent ?? '').includes('Shell') &&
@@ -520,14 +509,8 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
       all('.w1-amsg').at(-1)?.textContent?.slice(-120) ?? 'missing'
     )
 
-    const codexRepeatInput = one('#composer-input')
     const codexBefore = all('.w1-amsg').length
-    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
-    setValue(codexRepeatInput, '写一个文件')
-    await sleep(80)
-    codexRepeatInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('写一个文件')
     const codexRepeatDone = await waitFor(
       () =>
         all('.w1-amsg').length > codexBefore &&
@@ -537,13 +520,7 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
     )
     check('Codex Shell 会话规则命中后无卡', codexRepeatDone, all('.w1-amsg').at(-1)?.textContent?.slice(-120) ?? 'missing')
 
-    const codexPermInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
-    setValue(codexPermInput, '额外权限')
-    await sleep(80)
-    codexPermInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('额外权限')
     const codexPermCard = await waitFor(
       () => (one('.w1-toolperm')?.textContent ?? '').includes('Permissions'),
       5000
@@ -560,13 +537,7 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
     )
 
     // Codex 的 request_user_input 走同一张问题卡，答案按问题 id 回写
-    const codexQuestionInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
-    setValue(codexQuestionInput, '提问检查')
-    await sleep(80)
-    codexQuestionInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('提问检查')
     const codexQuestionCard = await waitFor(
       () => (one('.w1-question')?.textContent ?? '').includes('你喜欢猫还是狗？'),
       5000
@@ -575,7 +546,7 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
       (button.textContent ?? '').includes('狗')
     )
     codexQuestionOpt?.click()
-    await sleep(200)
+    await waitFor(() => codexQuestionOpt?.querySelector('input')?.checked === true, 2000)
     byText('.w1-question button', '提交回答')?.click()
     const codexQuestionDone = await waitFor(
       () => !one('.w1-question') && (one('.w1-thread')?.textContent ?? '').includes('提问答案：狗'),
@@ -587,13 +558,7 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
       one('.w1-thread')?.textContent?.slice(-140) ?? 'missing'
     )
 
-    const codexMcpInput = one('#composer-input')
-    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
-    setValue(codexMcpInput, 'MCP 写入')
-    await sleep(80)
-    codexMcpInput.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('MCP 写入')
     const mcpApproval = await waitFor(
       () =>
         (one('.w1-toolperm')?.textContent ?? '').includes(
@@ -619,14 +584,8 @@ module.exports = `    // 数据桥与能力中心解耦：11 个数据工具在�
       all('.w1-amsg').at(-1)?.textContent?.slice(-120) ?? 'missing'
     )
 
-    const codexMcpRepeat = one('#composer-input')
     const codexMcpBefore = all('.w1-amsg').length
-    await waitFor(() => !one('.w1-typing, .w1-streamwaiting, .w1-atext-streaming'), 6000)
-    setValue(codexMcpRepeat, 'MCP 写入')
-    await sleep(80)
-    codexMcpRepeat.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-    )
+    await sendAgentPrompt('MCP 写入')
     const codexMcpRepeatDone = await waitFor(
       () =>
         all('.w1-amsg').length > codexMcpBefore &&

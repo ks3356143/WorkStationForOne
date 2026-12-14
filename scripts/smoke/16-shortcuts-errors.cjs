@@ -9,7 +9,13 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
     await sleep(300)
     check('输入框内的问号不打开速查表', !one('.w1-shortcuts'))
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', code: 'Slash', shiftKey: true, bubbles: true }))
-    await sleep(500)
+    await waitFor(
+      () =>
+        Boolean(one('.w1-shortcuts')) &&
+        all('.w1-sheetgroup').length === 5 &&
+        all('.w1-sheetrow').length >= 15,
+      2000
+    )
     check(
       '问号打开键盘速查表',
       !!one('.w1-shortcuts') &&
@@ -34,9 +40,9 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
     await openPalette()
     const noteCommand = one('.w1-paletteinput')
     setValue(noteCommand, '新建快速笔记')
-    await sleep(300)
+    await waitFor(() => Boolean(byText('.w1-paletteitem', '新建快速笔记')), 2000)
     noteCommand.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
-    await sleep(500)
+    await waitFor(() => Boolean(one('.w1-modal')), 2000)
     check('命令面板可打开快速笔记', !!one('.w1-modal'))
     check(
       '快速笔记接管焦点',
@@ -56,12 +62,12 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
 
     await navTo('今日')
     one('.w1-nall')?.click()
-    await sleep(600)
+    await waitFor(() => activeNav() === '笔记' && !!one('.w1-notesview'), 2000)
     check('全部笔记入口切换工作区', activeNav() === '笔记' && !!one('.w1-notesview'))
 
     await navTo('今日')
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, bubbles: true }))
-    await sleep(350)
+    await waitFor(() => !!one('.w1-modal'), 2000)
     check('Ctrl+N 打开笔记', !!one('.w1-modal'))
     one('.w1-modalx')?.click()
     await waitFor(() => !one('.w1-modal'), 2000)
@@ -70,7 +76,6 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
     // 会话失败时展示可读文案与办法，而不是把原始报错甩给用户
     await navTo('Agent')
     byText('.w1-sess', '测一下多会话回复')?.click()
-    await sleep(300)
     // 前面的并发用例可能刚收尾；等目标会话空闲再发，避免撞上运行锁
     await waitFor(async () => {
       const bundle = await window.ws.agent.sessions()
@@ -80,11 +85,7 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
     await waitFor(() => one('#composer-input')?.disabled === false, 3000)
     const loginFailInput = one('#composer-input')
     if (loginFailInput) {
-      setValue(loginFailInput, '触发登录失败')
-      await sleep(80)
-      loginFailInput.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-      )
+      await sendAgentPrompt('触发登录失败')
       const failShown = await waitFor(
         () => (one('.w1-thread')?.textContent ?? '').includes('claude login'),
         6000
@@ -115,12 +116,7 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
             one('#composer-input')?.disabled === false
           )
         }, 6000)
-        const input = one('#composer-input')
-        setValue(input, promptText)
-        await sleep(80)
-        input.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
-        )
+        await sendAgentPrompt(promptText)
         const readable = await waitFor(
           () =>
             (
@@ -149,7 +145,10 @@ module.exports = `    // 键盘速查表：输入框内不抢问号，非输入�
             await sleep(3500)
           }
           button?.click()
-          await sleep(120)
+          await waitFor(
+            () => (lastMsg?.querySelector('.w1-errdetail pre')?.textContent ?? '').length > 0,
+            2000
+          )
           const expanded = lastMsg?.querySelector('.w1-errdetail pre')?.textContent ?? ''
           check('错误详情可展开查看原文', expanded.includes(raw), expanded.slice(0, 100))
           button?.click()
