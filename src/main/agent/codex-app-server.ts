@@ -351,10 +351,21 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
     return id
   }
 
+  let killTimer: NodeJS.Timeout | null = null
+  /** 取消后进程仍不退出就强杀；进程收尾时由 finish 清掉定时器，避免长会话堆积。 */
+  const forceKillSoon = () => {
+    if (killTimer) return
+    killTimer = setTimeout(() => {
+      if (!settled) child.kill('SIGKILL')
+    }, 1500)
+  }
+
   const finish = (code: number | null) => {
     if (settled) return
     settled = true
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
+    killTimer = null
     flush('', true)
     pendingApprovals.clear()
     pendingQuestions.clear()
@@ -364,6 +375,8 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
   const terminate = (code: number | null) => {
     if (settled) return
     child.kill()
+    // 这里立刻收尾，进程可能还挂着（忽略 SIGTERM）：补一次无条件强杀，unref 不拖住事件循环。
+    setTimeout(() => child.kill('SIGKILL'), 1500).unref?.()
     finish(code)
   }
 
@@ -692,9 +705,7 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
     cancel: () => {
       cancelled = true
       child.kill()
-      setTimeout(() => {
-        if (!settled) child.kill('SIGKILL')
-      }, 1500)
+      forceKillSoon()
     },
     respondPermission: (requestId, behavior) => {
       const pending = pendingApprovals.get(requestId)

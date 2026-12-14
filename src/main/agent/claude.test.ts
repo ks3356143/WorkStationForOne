@@ -625,6 +625,32 @@ describe('控制请求兜底', () => {
   })
 })
 
+describe('进程收尾', () => {
+  it('取消后进程退出要清掉强杀定时器', async () => {
+    const stub = tempCli('slow.cjs', 'process.stdin.resume()\nsetInterval(() => {}, 1000)\n')
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let exited!: () => void
+      const done = new Promise<void>((resolve) => {
+        exited = resolve
+      })
+      const handle = startClaudeRun({
+        prompt: '会被取消',
+        cwd: process.cwd(),
+        cli: stub.cli,
+        onEvent: () => {},
+        onExit: () => exited()
+      })
+      handle.cancel()
+      await done
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+      stub.cleanup()
+    }
+  })
+})
+
 describe('超时与取消', () => {
   it('超时结束记 timedOut，不算用户取消', async () => {
     const hanging = tempCli('hang.cjs', 'process.stdin.resume()\nsetInterval(() => {}, 1000)\n')

@@ -25,6 +25,11 @@ export function saveImage(dir: string, input: AgentImageInput): AgentImageRef {
   if (!MIME_EXT[mime]) throw new TypeError('只支持 PNG / JPEG / WebP / GIF 图片')
   const data = input.data.trim()
   if (!/^[A-Za-z0-9+/=]+$/.test(data)) throw new TypeError('图片数据无效')
+  // 先按 base64 长度估解码后大小：超限就不解码，避免超大输入先占一大块内存。
+  const padding = data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0
+  if (Math.floor((data.length * 3) / 4) - padding > MAX_IMAGE_BYTES) {
+    throw new TypeError('图片超过 10 MB')
+  }
   const buffer = Buffer.from(data, 'base64')
   if (buffer.length === 0) throw new TypeError('图片为空')
   if (buffer.length > MAX_IMAGE_BYTES) throw new TypeError('图片超过 10 MB')
@@ -42,7 +47,10 @@ function pathOf(dir: string, image: AgentImageRef): string {
 }
 
 export function readImageBase64(dir: string, image: AgentImageRef): string {
-  const buffer = readFileSync(pathOf(dir, image))
+  const path = pathOf(dir, image)
+  // 先看大小再整读：超限文件不该先占一大块内存。
+  if (statSync(path).size > MAX_IMAGE_BYTES) throw new TypeError('图片超过 10 MB')
+  const buffer = readFileSync(path)
   if (buffer.length > MAX_IMAGE_BYTES) throw new TypeError('图片超过 10 MB')
   return buffer.toString('base64')
 }

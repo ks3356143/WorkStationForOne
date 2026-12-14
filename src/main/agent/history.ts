@@ -95,6 +95,24 @@ function clip(value: string, max = MAX_TOOL_META): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
 }
 
+/** Codex 历史的 function_call_output 只看 output 是否为空，失败调用也会显示「完成」；补上明确的失败信号。 */
+function codexOutputFailed(payload: Record<string, unknown>): boolean {
+  if (payload.success === false || payload.status === 'failed') return true
+  const output = payload.output
+  if (typeof output !== 'string') return false
+  const trimmed = output.trim()
+  if (!trimmed.startsWith('{')) return false
+  try {
+    const parsed = asRecord(JSON.parse(trimmed) as unknown)
+    if (!parsed) return false
+    if (parsed.success === false) return true
+    const exitCode = asRecord(parsed.metadata)?.exit_code
+    return typeof exitCode === 'number' && exitCode !== 0
+  } catch {
+    return false
+  }
+}
+
 function summarizeToolInput(input: unknown): string {
   if (typeof input === 'string') {
     const raw = input.trim()
@@ -284,7 +302,12 @@ export function parseCodexHistory(
       const callId = typeof payload.call_id === 'string' ? payload.call_id : ''
       const card = toolsById.get(callId)
       if (card) {
-        card.status = payload.output === undefined || payload.output === null ? '历史' : '完成'
+        card.status =
+          payload.output === undefined || payload.output === null
+            ? '历史'
+            : codexOutputFailed(payload)
+              ? '失败'
+              : '完成'
       }
       continue
     }

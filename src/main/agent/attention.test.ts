@@ -176,6 +176,24 @@ describe('createAgentNotifier', () => {
     ])
   })
 
+  it('点击回调自己吞掉异常，不在主进程抛未捕获错误', () => {
+    const { win } = fakeWindow(false)
+    win.webContents.send = () => {
+      throw new Error('webContents 已销毁')
+    }
+    let click: (() => void) | undefined
+    const notify = createAgentNotifier({
+      getWindow: () => win,
+      deliver: (_notice, onClick) => {
+        click = onClick
+      }
+    })
+
+    notify(buildAttentionNotice(session, permission))
+
+    expect(() => click?.()).not.toThrow()
+  })
+
   it('测试缝可强制通知并写入日志', () => {
     const root = mkdtempSync(join(tmpdir(), 'wsfo-attention-'))
     roots.push(root)

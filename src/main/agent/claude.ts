@@ -546,10 +546,21 @@ export function startClaudeRun(options: ClaudeRunOptions): RunHandle {
     stderr = `${stderr}${chunk}`.slice(-4000)
   })
 
+  let killTimer: NodeJS.Timeout | null = null
+  /** 优雅退出后仍不退出就强杀；进程收尾时由 settle 清掉定时器，避免长会话堆积。 */
+  const forceKillSoon = () => {
+    if (killTimer) return
+    killTimer = setTimeout(() => {
+      if (!settled) child.kill('SIGKILL')
+    }, 1500)
+  }
+
   const settle = (code: number | null) => {
     if (settled) return
     settled = true
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
+    killTimer = null
     pendingPermissions.clear()
     pendingQuestions.clear()
     inputClosed = true
@@ -561,6 +572,7 @@ export function startClaudeRun(options: ClaudeRunOptions): RunHandle {
   const timer = setTimeout(() => {
     timedOut = true
     child.kill()
+    forceKillSoon()
   }, RUN_TIMEOUT_MS)
 
   child.on('error', (error) => {
@@ -596,9 +608,7 @@ export function startClaudeRun(options: ClaudeRunOptions): RunHandle {
       cancelled = true
       child.kill()
       // 给一点时间优雅退出，超时强杀，避免残留进程
-      setTimeout(() => {
-        if (!settled) child.kill('SIGKILL')
-      }, 1500)
+      forceKillSoon()
     },
     respondPermission: (requestId, behavior, message) => {
       const pending = pendingPermissions.get(requestId)

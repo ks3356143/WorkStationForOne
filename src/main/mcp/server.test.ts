@@ -169,6 +169,111 @@ describe('MCP HTTP 桥', () => {
     expect(readDetail).toContain('query')
   })
 
+  it('请求体过大返回 413，而不是当成 JSON 解析失败', async () => {
+    const { endpoint } = await start()
+    const res = await fetch(endpoint.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${endpoint.token}` },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'ping',
+        params: { pad: 'x'.repeat(300 * 1024) }
+      })
+    })
+    expect(res.status).toBe(413)
+    const body = (await res.json()) as { error: { message: string } }
+    expect(body.error.message).toContain('请求体过大')
+  })
+
+  it('initialize 不盲目回显客户端的 protocolVersion', async () => {
+    const { endpoint } = await start()
+    const res = await rpc(endpoint.url, endpoint.token, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '1999-01-01', clientInfo: { name: 'test' } }
+    })
+    const body = (await res.json()) as { result: { protocolVersion: string } }
+    expect(body.result.protocolVersion).toBe('2025-06-18')
+  })
+
+  it('Accept 明确不兼容时返回 406，缺省与通配仍放行', async () => {
+    const { endpoint } = await start()
+    const send = (accept?: string) =>
+      fetch(endpoint.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${endpoint.token}`,
+          ...(accept ? { Accept: accept } : {})
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+      })
+    expect((await send('text/plain')).status).toBe(406)
+    expect((await send('application/json, text/event-stream')).status).toBe(200)
+  })
+
+  it('撤销 token 后该会话的限流计数清零', async () => {
+    const { endpoint } = await start()
+    const ping = () => rpc(endpoint.url, endpoint.token, { jsonrpc: '2.0', id: 1, method: 'ping' })
+    for (let i = 0; i < 120; i++) await ping()
+    expect((await ping()).status).toBe(429)
+
+    bridge?.revoke(endpoint.token)
+    const next = bridge?.issue('s-1')
+    if (!next) throw new Error('没有 issue token')
+    expect(
+      (await rpc(next.url, next.token, { jsonrpc: '2.0', id: 1, method: 'ping' })).status
+    ).toBe(200)
+  })
+
+  it('AskUserQuestion 的批准与拒绝都写审计', async () => {
+    const source = data()
+    const requestQuestion = vi
+      .fn()
+      .mockResolvedValueOnce({ behavior: 'allow' as const, answers: { '继续吗？': '继续' } })
+      .mockResolvedValueOnce({ behavior: 'deny' as const, message: '用户拒绝回答' })
+    bridge = new McpBridge(source, 'test', { hasApprovalRelay: () => true, requestQuestion })
+    await bridge.start()
+    const endpoint = bridge.issue('s-q-audit')
+    if (!endpoint) throw new Error('没有 issue token')
+    const call = (id: number) =>
+      rpc(endpoint.url, endpoint.token, {
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: {
+          name: 'approval_request',
+          arguments: {
+            tool_name: 'AskUserQuestion',
+            tool_use_id: 'tool-1',
+            input: { questions: [{ question: '继续吗？', header: '确认', options: [] }] }
+          }
+        }
+      })
+
+    await call(1)
+    await call(2)
+
+    expect(source.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        domain: 'mcp',
+        action: 'approve',
+        title: 'AskUserQuestion',
+        detail: 'question'
+      })
+    )
+    expect(source.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        domain: 'mcp',
+        action: 'deny',
+        title: 'AskUserQuestion',
+        detail: 'question'
+      })
+    )
+  })
+
   it('通知返回 202，工具参数错误返回 isError', async () => {
     const { endpoint } = await start()
 

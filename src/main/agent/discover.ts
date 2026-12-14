@@ -271,7 +271,6 @@ export function findLocalSessionFile(
             ? payload.id
             : ''
       if (id === resumeId) return file
-      break
     }
   }
   return null

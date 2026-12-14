@@ -45,6 +45,16 @@ describe('图片存储', () => {
     ).toThrow(TypeError)
   })
 
+  it('超限图片直接拒绝，不先解码或整读', () => {
+    const root = dir()
+    const oversized = 'A'.repeat(Math.ceil(((10 * 1024 * 1024 + 1024) * 4) / 3))
+    expect(() => saveImage(root, { mime: 'image/png', data: oversized })).toThrow(/超过 10 MB/)
+
+    const image = saveImage(root, { mime: 'image/png', data: PNG })
+    writeFileSync(join(root, `${image.id}.png`), Buffer.alloc(10 * 1024 * 1024 + 1024))
+    expect(() => readImageBase64(root, image)).toThrow(/超过 10 MB/)
+  })
+
   it('删除图片文件，非法引用返回 false', () => {
     const root = dir()
     const image = saveImage(root, { mime: 'image/png', data: PNG })

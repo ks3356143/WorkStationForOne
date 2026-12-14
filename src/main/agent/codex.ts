@@ -323,9 +323,8 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
     )
     return { sessionId, cancel: () => {}, respondPermission: () => false }
   }
-  if (options.provider && options.home) {
-    writeCodexProviderConfig(options.home, options.provider)
-  }
+  // exec 路径永远拿不到 provider + home（agent.ts 把这一组合交给 app-server），
+  // 所以这里既不写 Provider 配置也不注入 CODEX_HOME / token——原先那段是不可达的死代码。
 
   const args = buildCodexArgs(cli, options.resumeId, options.flags)
   const child: ChildProcessWithoutNullStreams = spawn(cli.bin, args, {
@@ -335,12 +334,6 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
       ...(cli.viaNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
       ...(options.runtimePathPrefix
         ? { PATH: options.runtimePathPrefix + ';' + (process.env.PATH ?? '') }
-        : {}),
-      ...(options.provider
-        ? {
-            CODEX_HOME: options.home,
-            WS_CODEX_PROVIDER_TOKEN: options.provider.token
-          }
         : {})
     },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -373,10 +366,21 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
     stderr = `${stderr}${chunk}`.slice(-4000)
   })
 
+  let killTimer: NodeJS.Timeout | null = null
+  /** 优雅退出后仍不退出就强杀；进程收尾时由 settle 清掉定时器，避免长会话堆积。 */
+  const forceKillSoon = () => {
+    if (killTimer) return
+    killTimer = setTimeout(() => {
+      if (!settled) child.kill('SIGKILL')
+    }, 1500)
+  }
+
   const settle = (code: number | null) => {
     if (settled) return
     settled = true
     clearTimeout(timer)
+    if (killTimer) clearTimeout(killTimer)
+    killTimer = null
     flush('', true)
     if (!cancelled && !timedOut && !sawResult && !sawError && code === 0) {
       sawError = true
@@ -389,6 +393,7 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
   const timer = setTimeout(() => {
     timedOut = true
     child.kill()
+    forceKillSoon()
   }, RUN_TIMEOUT_MS)
 
   child.on('error', (error) => {
@@ -407,9 +412,7 @@ export function startCodexRun(options: CodexRunOptions): CodexRunHandle {
     cancel: () => {
       cancelled = true
       child.kill()
-      setTimeout(() => {
-        if (!settled) child.kill('SIGKILL')
-      }, 1500)
+      forceKillSoon()
     },
     respondPermission: () => false
   }

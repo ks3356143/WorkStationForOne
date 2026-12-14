@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { discoverLocalSessions } from './discover'
+import { discoverLocalSessions, findLocalSessionFile } from './discover'
 
 const roots: string[] = []
 
@@ -27,6 +27,21 @@ afterEach(() => {
   for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
   }
+})
+
+describe('本机会话文件定位', () => {
+  it('跳过非 session_meta 的首行，并继续找后面的 session_meta', () => {
+    const base = tempRoot()
+    const sessions = makeDir(base, '.codex', 'sessions', '2026', '10', '30')
+    const file = join(sessions, 'rollout-target.jsonl')
+    writeJsonl(file, [
+      { type: 'turn_context', payload: { cwd: 'C:/work' } },
+      { type: 'session_meta', payload: { session_id: 'other-session' } },
+      { type: 'session_meta', payload: { session_id: 'target-session' } }
+    ])
+
+    expect(findLocalSessionFile(base, 'codex', 'target-session')).toBe(file)
+  })
 })
 
 describe('本机会话扫描', () => {

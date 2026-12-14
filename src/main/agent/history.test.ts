@@ -131,6 +131,69 @@ describe('Claude 历史解析', () => {
 })
 
 describe('Codex 历史解析', () => {
+  it('失败的 function_call_output 标成失败，而不是一律显示完成', () => {
+    const list = parseCodexHistory(
+      's2',
+      'r1',
+      fixture([
+        { type: 'session_meta', payload: { session_id: 'codex-1' } },
+        {
+          type: 'response_item',
+          timestamp: '2026-10-30T11:02:00.000Z',
+          payload: {
+            type: 'function_call',
+            name: 'shell',
+            call_id: 'call-1',
+            arguments: '{"command":"npm test"}'
+          }
+        },
+        {
+          type: 'response_item',
+          timestamp: '2026-10-30T11:02:30.000Z',
+          payload: {
+            type: 'function_call_output',
+            call_id: 'call-1',
+            output: '{"output":"failed","metadata":{"exit_code":1}}'
+          }
+        },
+        {
+          type: 'response_item',
+          timestamp: '2026-10-30T11:02:40.000Z',
+          payload: {
+            type: 'function_call',
+            name: 'shell',
+            call_id: 'call-2',
+            arguments: '{"command":"npm run build"}'
+          }
+        },
+        {
+          type: 'response_item',
+          timestamp: '2026-10-30T11:02:50.000Z',
+          payload: {
+            type: 'function_call_output',
+            call_id: 'call-2',
+            output: '{"output":"ok","metadata":{"exit_code":0}}'
+          }
+        },
+        {
+          type: 'response_item',
+          timestamp: '2026-10-30T11:03:00.000Z',
+          payload: {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: '构建通过。' }]
+          }
+        }
+      ]),
+      1_000
+    )
+
+    expect(list.at(-1)?.tools).toEqual([
+      expect.objectContaining({ name: 'shell', status: '失败' }),
+      expect.objectContaining({ name: 'shell', status: '完成' })
+    ])
+  })
+
   it('读取 response_item.message，跳过 developer 与环境说明', () => {
     const list = parseCodexHistory(
       's2',

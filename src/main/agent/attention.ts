@@ -127,15 +127,21 @@ export function createAgentNotifier(options: AgentNotifierOptions): AgentNotifie
     if (!options.force && win.isFocused()) return
 
     const focus = () => {
-      if (win.isDestroyed()) return
-      if (win.isMinimized()) win.restore()
-      win.show()
-      win.focus()
-      win.webContents.send(IPC_CHANNELS.agentAttention, {
-        sessionId: notice.sessionId,
-        requestId: notice.requestId,
-        kind: notice.kind
-      })
+      // 点击回调在通知生命周期之外触发：窗口或 webContents 可能已经销毁，
+      // 抛出去就是主进程的未捕获异常，这里自己吞掉。
+      try {
+        if (win.isDestroyed()) return
+        if (win.isMinimized()) win.restore()
+        win.show()
+        win.focus()
+        win.webContents.send(IPC_CHANNELS.agentAttention, {
+          sessionId: notice.sessionId,
+          requestId: notice.requestId,
+          kind: notice.kind
+        })
+      } catch (error) {
+        console.error('[agent] 通知点击后聚焦失败', error)
+      }
     }
 
     try {

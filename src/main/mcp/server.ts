@@ -101,6 +101,9 @@ function rpcError(id: unknown, code: number, message: string): unknown {
   return { jsonrpc: '2.0', id, error: { code, message } }
 }
 
+/** 请求体超限：与 JSON 解析失败区分开，响应 413 而不是 400。 */
+class BodyTooLargeError extends Error {}
+
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0
@@ -109,7 +112,7 @@ function readBody(req: IncomingMessage): Promise<string> {
     req.on('data', (chunk: string) => {
       size += Buffer.byteLength(chunk)
       if (size > MAX_BODY) {
-        reject(new Error('请求体过大'))
+        reject(new BodyTooLargeError('请求体过大'))
         return
       }
       body += chunk
@@ -236,7 +239,12 @@ export class McpBridge {
   }
 
   revoke(token: string): void {
+    const sessionId = this.tokens.get(token)
     this.tokens.delete(token)
+    // 限流计数按会话累积：token 撤销且该会话没有别的 token 时一并清掉。
+    if (sessionId && ![...this.tokens.values()].includes(sessionId)) {
+      this.limits.delete(sessionId)
+    }
   }
 
   close(): void {
@@ -267,6 +275,9 @@ export class McpBridge {
 
   private allow(sessionId: string): boolean {
     const now = Date.now()
+    for (const [key, value] of this.limits) {
+      if (now >= value.resetAt) this.limits.delete(key)
+    }
     const entry = this.limits.get(sessionId)
     if (!entry || now >= entry.resetAt) {
       this.limits.set(sessionId, { count: 1, resetAt: now + RATE_WINDOW_MS })
@@ -324,6 +335,18 @@ export class McpBridge {
       res.end()
       return
     }
+    // 只在 Accept 明确不兼容时拒绝：缺省与通配都放行，避免卡住真实 CLI 客户端。
+    const accept = req.headers.accept
+    if (
+      typeof accept === 'string' &&
+      accept.trim() !== '' &&
+      !/application\/json|text\/event-stream|\*\/\*/.test(accept)
+    ) {
+      res.statusCode = 406
+      res.setHeader('Content-Type', 'application/json')
+      res.end(JSON.stringify(rpcError(null, -32600, 'Accept 需要 application/json')))
+      return
+    }
     if (!this.allow(sessionId)) {
       res.statusCode = 429
       res.setHeader('Retry-After', '60')
@@ -334,10 +357,15 @@ export class McpBridge {
     let payload: unknown
     try {
       payload = JSON.parse(await readBody(req))
-    } catch {
-      res.statusCode = 400
+    } catch (error) {
+      const tooLarge = error instanceof BodyTooLargeError
+      res.statusCode = tooLarge ? 413 : 400
       res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify(rpcError(null, -32700, 'JSON 解析失败')))
+      res.end(
+        JSON.stringify(
+          tooLarge ? rpcError(null, -32600, '请求体过大') : rpcError(null, -32700, 'JSON 解析失败')
+        )
+      )
       return
     }
 
@@ -402,6 +430,16 @@ export class McpBridge {
         console.error('[mcp] 问答中继失败', error)
         decision = { behavior: 'deny', message: '问答请求失败' }
       }
+      // 问答卡的批准 / 拒绝同样留痕：外部工具审批已经写审计，这里补齐。
+      this.data.audit.record({
+        at: Date.now(),
+        domain: 'mcp',
+        action: decision.behavior === 'allow' ? 'approve' : 'deny',
+        targetId: sessionId,
+        title: 'AskUserQuestion',
+        source: 'agent',
+        detail: 'question'
+      })
       return toolResponse({
         text: JSON.stringify(
           decision.behavior === 'allow'
@@ -450,8 +488,9 @@ export class McpBridge {
     if (method === 'initialize') {
       const params = asRecord(record.params)
       const requested = typeof params.protocolVersion === 'string' ? params.protocolVersion : ''
+      // 只回自己支持的版本：原样回显会让客户端以为任意新旧版本都被接受。
       return rpcResult(id, {
-        protocolVersion: requested || PROTOCOL_VERSION,
+        protocolVersion: requested === PROTOCOL_VERSION ? requested : PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'workstation-for-one', version: this.version }
       })
