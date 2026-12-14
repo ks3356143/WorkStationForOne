@@ -1,16 +1,16 @@
 import { type DragEvent as ReactDragEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
-import { addDaysKey, dateKey } from '@shared/date-key'
+import { dateKey } from '@shared/date-key'
 import type { TaskDraft, TaskPatch } from '@shared/ipc'
 import type { TaskScope, TaskViewMode } from '../../types'
+import { listNameError, taskCounts, taskLists } from '../../lib/todo'
 import {
-  filterTasksByScope,
-  groupTasksByDate,
-  listNameError,
-  searchTasks,
-  taskCounts,
-  taskLists
-} from '../../lib/todo'
+  addedTaskNotice,
+  taskViewTitle,
+  TASK_EMPTY_LABELS,
+  TASK_SMART_LISTS
+} from '../../lib/task-view-copy'
+import { selectScopedTasks, taskGroups } from '../../lib/task-view-select'
 import { useNow } from '../../lib/useNow'
 import { useWorkstation } from '../../store/useWorkstation'
 import { PlusIcon } from '../Glyphs'
@@ -46,40 +46,8 @@ import { QuickAdd } from './QuickAdd'
 import { TaskItem } from './TaskItem'
 import { WeekBoard } from './WeekBoard'
 
-const SMART_LISTS: { scope: TaskViewMode; label: string; key: string }[] = [
-  { scope: 'inbox', label: '收集箱', key: '01' },
-  { scope: 'today', label: '今天', key: '02' },
-  { scope: 'upcoming', label: '即将到来', key: '03' },
-  { scope: 'all', label: '全部任务', key: '04' },
-  { scope: 'done', label: '已完成', key: '05' }
-]
-
-const EMPTY: Record<TaskViewMode, string> = {
-  inbox: '收集箱是空的。',
-  today: '今天没有待办。享受空白。',
-  upcoming: '未来还没有排期。',
-  all: '还没有任务。',
-  done: '还没有完成记录。'
-}
-
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六']
 const VIEW_MODES = ['list', 'week', 'month'] as const
 type TaskDisplayMode = (typeof VIEW_MODES)[number]
-
-function groupDateLabel(key: string, today: string): string {
-  const [year, month, day] = key.split('-').map(Number)
-  const weekday = WEEKDAYS[new Date(year, month - 1, day).getDay()]
-  const prefix = key === addDaysKey(today, 1) ? '明天 · ' : ''
-  const date = key.slice(0, 4) === today.slice(0, 4) ? key.slice(5) : key
-  return `${prefix}${date} · 周${weekday}`
-}
-
-function dueDestination(key: string | undefined, today: string): string {
-  if (!key) return ''
-  if (key === today) return '今天'
-  if (key === addDaysKey(today, 1)) return '明天'
-  return key.slice(5)
-}
 
 interface TasksViewProps {
   notify: (text: string, action?: { label: string; run: () => void }, duration?: number) => void
@@ -161,7 +129,7 @@ export function TasksView({ notify }: TasksViewProps) {
   viewModeRef.current = viewMode
   scopeRef.current = scope
   const scopeTargets: TaskScope[] = [
-    ...SMART_LISTS.map((item) => item.scope),
+    ...TASK_SMART_LISTS.map((item) => item.scope),
     ...lists.map((item) => `list:${item.name}` as const)
   ]
   const scopeTargetsRef = useRef(scopeTargets)
@@ -192,20 +160,10 @@ export function TasksView({ notify }: TasksViewProps) {
   const searching = query.trim().length > 0
   // 三件事模式从「全部未完成」里挑，不受当前清单限制——它要回答的是「今天先做哪三件」
   const three = topThree(tasks, today)
-  const scoped = threeOnly
-    ? three
-    : searching
-      ? searchTasks(tasks, query)
-      : filterTasksByScope(tasks, scope, today)
+  const scoped = selectScopedTasks(tasks, { today, threeOnly, three, query, scope })
   const visible = dayFilter ? scoped.filter((task) => weekTaskDate(task) === dayFilter) : scoped
   const completedVisible = visible.reduce((count, task) => count + (task.done ? 1 : 0), 0)
-  const title = dayFilter
-    ? `${dayFilter.slice(5).replace('-', '.')} 的任务`
-    : viewMode === 'week'
-      ? '本周'
-      : viewMode === 'month'
-        ? '本月'
-        : (activeList ?? SMART_LISTS.find((item) => item.scope === scope)?.label ?? '任务')
+  const title = taskViewTitle({ dayFilter, viewMode, activeList, scope })
 
   const openFromBoard = (taskId: string, source: HTMLElement) => {
     const task = tasks.find((item) => item.id === taskId)
@@ -488,25 +446,12 @@ export function TasksView({ notify }: TasksViewProps) {
 
   const handleAdd = (draft: TaskDraft) => {
     withViewTransition(() => addTask(draft))
-    const destination =
-      [draft.list ? `#${draft.list}` : '', dueDestination(draft.dueDate, today), draft.time ?? '']
-        .filter(Boolean)
-        .join(' · ') || '收集箱'
-    const label = draft.title.length > 24 ? `${draft.title.slice(0, 24)}…` : draft.title
-    notify(`已添加「${label}」 · ${destination}`)
+    notify(addedTaskNotice(draft, today))
   }
 
   const countFor = (target: TaskViewMode) => counts[target]
 
-  const groups = searching
-    ? [{ key: 'search', label: '', tasks: visible }]
-    : scope === 'upcoming'
-      ? groupTasksByDate(visible).map((group) => ({
-          key: group.date,
-          label: groupDateLabel(group.date, today),
-          tasks: group.tasks
-        }))
-      : [{ key: scope, label: '', tasks: visible }]
+  const groups = taskGroups(visible, { searching, scope, today })
 
   return (
     <section
@@ -525,7 +470,7 @@ export function TasksView({ notify }: TasksViewProps) {
         </div>
 
         <div className="w1-todonav" role="group" aria-label="智能清单">
-          {SMART_LISTS.map((item) => (
+          {TASK_SMART_LISTS.map((item) => (
             <button
               key={item.scope}
               type="button"
@@ -993,7 +938,7 @@ export function TasksView({ notify }: TasksViewProps) {
                         <b>
                           {searching
                             ? '没有匹配的任务。'
-                            : (EMPTY[scope as TaskViewMode] ?? '这个清单还是空的。')}
+                            : (TASK_EMPTY_LABELS[scope as TaskViewMode] ?? '这个清单还是空的。')}
                         </b>
                         <span>
                           {searching
