@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.26**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.27**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -46,7 +46,9 @@
 - 已重构（0.97.25，审查批次 D-5：AgentDock 纯逻辑下沉，批次 D 收官）：产物路径归一化（写入类工具名筛选、meta 首行、工作区根剥离、绝对路径与 `..` 排除、按首次出现去重）移进 `lib/agent-artifacts.ts`；存笔记 / 建任务与提炼专家的准入条件（后者额外要求非导入且有工具调用、但不检查正文）、「上一条用户消息」「最新非导入助手消息」两个回溯扫描移进 `lib/agent-message-actions.ts`；AgentDock 里重复两份的「其它会话有待处理」内联判定收敛为 `store/selectors.ts` 的 `selectPendingElsewhereId` / `selectPendingElsewhereCount`，复用已存在的私有 `hasPendingApproval`，`useWorkstation` 再导出与 `slice-contract.test.ts` 导出面清单三处同步。滚动补偿、IntersectionObserver / ResizeObserver、审批卡贴底与删除二次确认等编排留在组件；AgentDock 1048 → 998 行，新增 23 项单测。验证：typecheck 与 Biome 无错误（仅 5 条既有 `useTemplate` info）；243 文件 / 1940 项单测通过；两次完整冒烟均 680/682（0 失败、2 跳过、零控制台错误），Agent 段两轮全通过；runtime-verify 250/250、意外控制台错误 0。
 - 审查批次 D 汇总（0.97.21–0.97.25）：五个大组件（NotesView / McpTab / PluginsTab / TasksView / AgentDock）共下沉 13 个 lib 模块与 2 个 store selector，新增 122 项单测，组件合计减 250 行（NotesView 19 / McpTab 94 / PluginsTab 32 / TasksView 55 / AgentDock 50）；每批独立提交、独立跑完整验证链。审查报告（`docs/审查报告-2026-12-08.md`）的批次 M / A / B / C / D 至此全部完成。
 - 已加固（0.97.26，`05-agent-core` 6 处固定 sleep 改条件等待）：代码块复制与整条回复复制的反馈（等按钮文案变「已复制」）、问答单选 / 多选勾选（等三个 checkbox 都 checked）、工作区面板关闭（等面板从 DOM 消失）、计划模式按钮（等 `aria-pressed` 变 true）、切回 Agent 后新建 Codex 会话入口（等按钮出现）。片段固定 sleep 30 → 24；剩下 13 处是 `setValue` 后的输入节拍（React 提交没有 DOM 判据）、9 处在截图分支内、2 处是 `await setPolicy()` 后的保险节拍（没有读取接口，删掉有回退风险）。验证：243 文件 / 1940 项单测、typecheck 与 Biome 无错误；两轮完整冒烟，一次 680/682（0 失败、2 跳过、零控制台错误），另一次 679/682，失败项是未改动的 `17-effects-daily`「本周回顾顺延写入下周一」。
-- 待修（0.97.26 发现，本轮未改）：`WeeklyReviewSheet.applyCarry` 无论是否真的写入都会 `setCarried(true)`。当 `carryOverPatch` 返回 `null`（任务已完成，或 `dueDate` / `plannedFor` 都晚于本周截止）或 `byId` 没命中（`snapshot.tasks` 过期）时，界面照样显示「已顺延」而库里一行未改——冒烟失败现场正是这个形状（`dueDate` 仍是当天、`plannedFor` 为空，而前置断言「顺延后显示已顺延」通过）。`byId` 来自打开面板时抓的快照，属于竞态，故偶发（2026-12-10、2026-12-14 各一次）。修法两处：写不成功就不标「已顺延」，并用最新数据算 patch。
+- 已修复（0.97.27，本周回顾顺延）：`WeeklyReviewSheet.applyCarry` 原本用挂载时抓的 `snapshot.tasks` 算 patch，且无论写没写都 `setCarried(true)`——快照过期或任务不在其中时会漏写，界面却显示「已顺延」。现改为用当前 store 的任务经新的 `carryCandidates` 逐条算出可顺延项，`await updateTask` 拿落库结果，只把真正写成功的 id 标「已顺延」，汇总与复盘笔记同步用实际写入的 id；一行都没写成就不翻状态。`lib/carry-over.ts` 新增 `carryCandidates` 并补 6 项单测。验证：244 文件 / 1946 项单测、typecheck 与 Biome 无错误；冒烟该断言 detail 为 `2026-12-21 | 2026-12-21`。
+- 已加固（0.97.27，本机模型错误态测试缝）：原失败根因是这段开始时设置面板已开着且 `closeSettings()` 关不掉（3 次 Esc + 遮罩 mousedown 全部无效，trace 全程 `sheet=1`），卡片始终是已读成功的旧实例、从不重读，所以永远进不了错误态。现改为在 `openSettings()` 之后若仍无错误态卡片，就切到「能力中心」再切回「基础」——pane 按 `settingsTab` 分键，会强制重挂载重读，不依赖能否关闭面板。验证：修改后一轮冒烟 680/682（0 失败），本机模型那对通过。
+- 验证汇总（0.97.27）：两轮完整冒烟，一次 680/682（0 失败、2 跳过、零控制台错误），另一次 679/682，唯一失败是未改动的 `17-effects-daily`「卡片聚光写入指针坐标」。该断言依赖 `requestAnimationFrame` 写入 `--spot-x`，而冒烟窗口透明非激活、Chromium 判定不可见时会暂停 rAF，CSS 变量就不写入——属环境相关的既有偶发，尚未修。
 
 ## 数据 · 外壳 · 持久化
 

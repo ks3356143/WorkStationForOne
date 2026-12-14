@@ -2036,6 +2036,20 @@ async function run() {
     })
     r = await runPage(`
       await openSettings()
+      // openSettings 关不掉早已开着的面板时，卡片不会重挂载也就不会重读；切走再切回设置页签
+      // 会按 settingsTab 重建 pane，强制重读（面板本身不用关）。
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (all('.w1-localmodel').some((card) => !!card.querySelector('.w1-loaderr'))) break
+        if (all('.w1-localmodel').length > 0) {
+          byText('.w1-settabs button', '能力中心')?.click()
+          await waitFor(() => all('.w1-localmodel').length === 0, 2000)
+        }
+        byText('.w1-settabs button', '基础')?.click()
+        await waitFor(
+          () => all('.w1-localmodel').some((card) => !!card.querySelector('.w1-loaderr')),
+          3000
+        )
+      }
       // 探针：渲染层此刻能不能看到抛错的 handler（区分「卡片没重读」与「handler 没生效」）。
       const probeRead = await window.ws.agent
         .getLocalModel()

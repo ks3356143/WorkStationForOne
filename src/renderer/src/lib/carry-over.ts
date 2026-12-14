@@ -12,3 +12,21 @@ export function carryOverPatch(task: Task, cutoff: string, target: string): Task
     plannedFor: target
   }
 }
+
+/** 选中项里真正能顺延的：按给定的任务数据算，算不出 patch 的直接不返回。 */
+export function carryCandidates(
+  tasks: Task[],
+  selectedIds: string[],
+  cutoff: string,
+  target: string
+): { id: string; patch: TaskPatch }[] {
+  const byId = new Map(tasks.map((task) => [task.id, task]))
+  const result: { id: string; patch: TaskPatch }[] = []
+  for (const id of selectedIds) {
+    const task = byId.get(id)
+    if (!task) continue
+    const patch = carryOverPatch(task, cutoff, target)
+    if (patch) result.push({ id, patch })
+  }
+  return result
+}

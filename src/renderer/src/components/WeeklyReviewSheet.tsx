@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { m } from 'motion/react'
 import { addDaysKey, dateKey } from '@shared/date-key'
 import type { AgentRunRecord, LearningReviewRecord } from '@shared/ipc'
-import { carryOverPatch } from '../lib/carry-over'
+import { carryCandidates } from '../lib/carry-over'
 import {
   WEEKLY_RATING_LABEL,
   WEEKLY_REASON_LABEL,
@@ -47,7 +47,8 @@ export function WeeklyReviewSheet({ onClose }: WeeklyReviewSheetProps) {
     [snapshot, learningReviews, agentRuns, weekStart]
   )
   const [selected, setSelected] = useState(() => new Set(review.open.map((item) => item.id)))
-  const [carried, setCarried] = useState(false)
+  const [carriedIds, setCarriedIds] = useState<Set<string> | null>(null)
+  const carried = carriedIds !== null
   const canCarry = weekOffset === 0
   const selectedOpen = canCarry ? review.open.filter((item) => selected.has(item.id)) : []
   const maxDay = Math.max(1, ...review.days.map((day) => day.completed))
@@ -112,22 +113,33 @@ export function WeeklyReviewSheet({ onClose }: WeeklyReviewSheetProps) {
     })
   }
 
-  const applyCarry = () => {
+  const applyCarry = async () => {
     if (carried || !canCarry || selectedOpen.length === 0) return
-    const byId = new Map(snapshot.tasks.map((task) => [task.id, task]))
-    for (const item of selectedOpen) {
-      const task = byId.get(item.id)
-      if (!task) continue
-      const patch = carryOverPatch(task, weekEnd, nextWeekStart)
-      if (patch) updateTask(item.id, patch)
-    }
-    setCarried(true)
+    // 用当前 store 的任务算 patch：snapshot 只在挂载时抓一次，期间任务改过日期就会漏写。
+    const candidates = carryCandidates(
+      tasks,
+      selectedOpen.map((item) => item.id),
+      weekEnd,
+      nextWeekStart
+    )
+    const results = await Promise.all(
+      candidates.map(async (candidate) =>
+        (await updateTask(candidate.id, candidate.patch)) ? candidate.id : null
+      )
+    )
+    const written = results.filter((id): id is string => id !== null)
+    // 一行都没写成就不要标「已顺延」，否则界面说的和库里对不上。
+    if (written.length === 0) return
+    setCarriedIds(new Set(written))
   }
 
   const saveNote = () => {
-    const carriedIds =
-      canCarry && carried ? new Set(selectedOpen.map((item) => item.id)) : new Set<string>()
-    addNote(buildWeeklyReviewNote(review, carriedIds), '复盘')
+    const carriedForNote = new Set(
+      carriedIds
+        ? selectedOpen.filter((item) => carriedIds.has(item.id)).map((item) => item.id)
+        : []
+    )
+    addNote(buildWeeklyReviewNote(review, carriedForNote), '复盘')
     onClose()
   }
 
@@ -265,7 +277,7 @@ export function WeeklyReviewSheet({ onClose }: WeeklyReviewSheetProps) {
                       </div>
                     )
                   }
-                  const isCarried = carried && selected.has(item.id)
+                  const isCarried = carriedIds?.has(item.id) === true
                   return (
                     <label
                       className={`w1-dreviewrow w1-dreviewopen${isCarried ? ' is-carried' : ''}`}
@@ -346,7 +358,7 @@ export function WeeklyReviewSheet({ onClose }: WeeklyReviewSheetProps) {
           <span className="w1-dreviewhint" aria-live="polite">
             {canCarry
               ? carried
-                ? `已顺延 ${selectedOpen.length} 项到下周（${nextWeekStart}）`
+                ? `已顺延 ${carriedIds?.size ?? 0} 项到下周（${nextWeekStart}）`
                 : selectedOpen.length > 0
                   ? `已勾选 ${selectedOpen.length} 项 · 顺延到 ${nextWeekStart}`
                   : '没有勾选要顺延的任务'
