@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { AgentKind } from '@shared/ipc'
+import { runInTransaction } from './transaction'
 
 export interface ToolPrefRow {
   agent: AgentKind
@@ -120,7 +121,10 @@ export class ToolPrefRepository {
       .run(agent, key, note, now)
   }
 
-  /** 只改顺序：保留已有 enabled / preferred，不要把首选顺手清掉。 */
+  /**
+   * 只改顺序：已有行保留 enabled / preferred。
+   * 没有行的键按默认启用插入（与 setPreferred / setNote 一致），不是「静默启用」。
+   */
   setOrder(agent: AgentKind, keys: string[]): void {
     if (keys.length === 0) return
     const now = Date.now()
@@ -130,16 +134,11 @@ export class ToolPrefRepository {
        ON CONFLICT(agent, tool_key) DO UPDATE SET sort_order = excluded.sort_order,
          updated_at = excluded.updated_at`
     )
-    this.db.exec('BEGIN')
-    try {
+    runInTransaction(this.db, () => {
       keys.forEach((key, index) => {
         statement.run(agent, key, index, now)
       })
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
 
   remove(agent: AgentKind, key: string): void {

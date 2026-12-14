@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.19**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.20**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -37,6 +37,7 @@
 - 已加固（0.97.17，`08-settings` 与 `10-capability-plugins` 共 22 处固定 sleep 改条件等待）：08-settings 9 处（设置面板打开等宽度稳定、Provider 目标 / 模式切换、活动记录、自定义表单、保存并启用、切回继承 CLI）；10-capability-plugins 13 处（已安装分段、插件 / MCP 页切换、导出取消、两处移除确认循环、传输方式与认证方式联动、归属 Agent、插件页切换）。两个片段固定 sleep 均归零。验证：两次完整冒烟，一次 682/682，另一次 678/682，失败项为已知间歇失败的本机模型错误态两组，以及 `05-agent-core` 的「工作区规则命中后第二次 MCP 写入无卡」与主进程侧「工作区规则自动写入已落库」（该片段排在本批之前、本批未改动，未定位）。
 - 已加固（0.97.18，`09-agent-codex`、`12-tool-surface`、`04-tasks-month` 共 25 处固定 sleep 改条件等待）：09-agent-codex 11 处（Provider 目标与自定义表单、鉴权端点提示、三次测试连接前的输入落值、推荐页关键词与分类过滤、安装状态徽标、插件页入口）；12-tool-surface 6 处（Codex 工具面回复内容、Provider 切回继承、主题切换与还原、习惯打卡计数）；04-tasks-month 8 处（月视图滚到底、跨月返回后的焦点恢复、清除日过滤、列表 / 月切换、chip 打开标题输入、保存后焦点恢复）。三个片段固定 sleep 11 → 0、11 → 5（输入节拍与截图分支）、9 → 1（保留一处 View Transition 稳定等待）。验证：两次完整冒烟均 682/682。
 - 已加固（0.97.19，`02-tasks-core`、`03-reminders-today`、`17-effects-daily` 共 25 处固定 sleep 改条件等待）：02-tasks-core 11 处（退出三栏视图、六处切换清单后的行就绪等待、重复任务三次点行前的节点就绪）；03-reminders-today 11 处（任务详情标题输入、拖拽高亮、清单切换与拖回、今日卡进入任务工作区、Ctrl+Shift+N 聚焦、命令面板新建任务选中与聚焦、周视图切回列表）；17-effects-daily 3 处（今日聚光宿主、任务快速输入、整理删除二次确认）。片段固定 sleep 18 → 7、16 → 5、16 → 13（剩下的是输入节拍、提醒分钟匹配与截图分支）。验证：两次完整冒烟，一次 682/682，另一次 680/682，失败项为已知间歇失败的本机模型错误态两组。
+- 已重构（0.97.20，审查批次 C）：`capabilities.ts` 的 `syncTools` 与 `tool-prefs.ts` 的 `setOrder` 改走 `runInTransaction`（嵌套自动 SAVEPOINT），主进程只剩迁移执行器保留手写事务——它要在事务外切 `PRAGMA foreign_keys`，不能包；`setOrder` 的注释改为与行为一致（已有行保留 enabled / preferred，没有行的键按默认启用插入，与 `setPreferred` / `setNote` 相同，不是「静默启用」）；`04-tasks.css` 更名为 `04-taskcard.css`（`git mv` 保留历史，导入与 `13-responsive.css` 的注释引用同步）；设置面板的 `.w1-settabs / .w1-settablabel / .w1-settabselect` 从 `19-capability.css` 搬回 `22-settings.css`（实际由 `SettingsSheet.tsx` 使用；后导入分节里唯一可能命中的是 `11-motion.css` 的 `.w1 :where(button):not(:disabled)`，特异性 (0,2,0) 高于 `.w1-settabs button` 的 (0,1,1)，与导入顺序无关，级联结果不变），`AGENTS.md` 写明允许跨分节覆盖设置的三类例外（动效层、侧栏入口按钮、带宿主限定的 `.w1-modepair`）。顺带修好 `scripts/lib/smoke-summary.test.mjs` 的 3 条既有失败：契约测试还在读已拆成片段的 `scripts/smoke.cjs`，改为按装配列表拼出真正注入的 17 段再断言，契约本身不变。验证：typecheck 与 `npm run check` 无错误；229 文件 / 1818 项单测通过；两次完整冒烟，一次 680/682（0 失败、2 跳过、零控制台错误），另一次 679/682（1 条失败，失败项名未留存；两轮落库快照逐字段一致，该失败未改变任何数据状态）；runtime-verify 250/250、意外控制台错误 0。
 
 ## 数据 · 外壳 · 持久化
 

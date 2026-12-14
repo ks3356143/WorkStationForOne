@@ -1,6 +1,18 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 import summarizeChecks from './smoke-summary.cjs'
+
+const require = createRequire(import.meta.url)
+
+// 契约针对真正注入渲染层的拼接体；片段顺序取自 smoke.cjs 的装配列表，避免与它漂移。
+const smokeSource = readFileSync(new URL('../smoke.cjs', import.meta.url), 'utf8')
+const injected = [...smokeSource.matchAll(/require\('\.\/smoke\/([\w-]+\.cjs)'\)/g)]
+  .map((match) => require(`../smoke/${match[1]}`))
+  .join('\n')
+
+const navBlock = () =>
+  injected.slice(injected.indexOf('const navTo = async'), injected.indexOf('const taskRow ='))
 
 describe('smoke summary', () => {
   it('separates skipped checks from passed and failed', () => {
@@ -14,23 +26,19 @@ describe('smoke summary', () => {
   })
 
   it('keeps navigation helpers free of fixed sleeps', () => {
-    const source = readFileSync(new URL('../smoke.cjs', import.meta.url), 'utf8')
-    const block = source.slice(source.indexOf('const navTo'), source.indexOf('const taskRow'))
-    expect(block).not.toContain('await sleep(')
+    expect(navBlock()).not.toContain('await sleep(')
   })
 
   it('waits for the lazy Agent workspace panels before proceeding', () => {
-    const source = readFileSync(new URL('../smoke.cjs', import.meta.url), 'utf8')
-    const block = source.slice(source.indexOf('const navTo'), source.indexOf('const taskRow'))
+    const block = navBlock()
     expect(block).toContain("label === 'Agent'")
     expect(block).toContain('.w1-rail')
     expect(block).toContain('.w1-dock')
   })
 
   it('waits for lazy Markdown before asserting rendered content', () => {
-    const source = readFileSync(new URL('../smoke.cjs', import.meta.url), 'utf8')
-    const start = source.indexOf("const streamedText = all('.w1-amsg')")
-    const block = source.slice(start, source.indexOf('const toolCard', start))
+    const start = injected.indexOf("const streamedText = all('.w1-amsg')")
+    const block = injected.slice(start, injected.indexOf('const toolCard', start))
     expect(block.indexOf('await waitFor(')).toBeGreaterThan(-1)
     expect(block.indexOf('await waitFor(')).toBeLessThan(block.indexOf('const markdownStrong'))
   })

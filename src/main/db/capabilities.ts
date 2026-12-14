@@ -29,6 +29,7 @@ import {
   type StoredPlugin,
   type ToolRow
 } from './capabilities-rows'
+import { runInTransaction } from './transaction'
 
 export type { StoredPlugin }
 
@@ -278,8 +279,7 @@ export class CapabilityRepository {
 
   syncTools(serverId: string, tools: McpToolInput[]): void {
     const existing = new Map(this.toolsFor(serverId).map((tool) => [tool.name, tool.approval]))
-    this.db.exec('BEGIN')
-    try {
+    runInTransaction(this.db, () => {
       const names = tools.map((tool) => tool.name)
       if (names.length === 0) {
         this.db.prepare('DELETE FROM mcp_server_tools WHERE server_id = ?').run(serverId)
@@ -312,11 +312,7 @@ export class CapabilityRepository {
             now
           )
       }
-      this.db.exec('COMMIT')
-    } catch (error) {
-      this.db.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
 
   setToolApproval(

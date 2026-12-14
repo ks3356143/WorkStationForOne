@@ -1,58 +1,8 @@
 /* ---------- capability center ---------- */
 
 /* 设置面板宽度由 10-overlays.css 定义；这里不要再写 .w1-settings-sheet.wide，
-   后导入会静默覆盖 1040px。 */
-
-.w1-settabs {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid rgb(var(--bd-rgb) / 0.6);
-  background: rgb(var(--field-rgb) / 0.2);
-}
-
-.w1-settabs button {
-  position: relative;
-  flex: none;
-  padding: 7px 14px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--mu);
-  font: 12px / 1 var(--mono);
-  letter-spacing: 0.06em;
-  cursor: pointer;
-  transition:
-    color var(--dur-ui),
-    border-color var(--dur-ui),
-    background-color var(--dur-ui);
-}
-
-.w1-settabs button:hover {
-  color: var(--fg);
-}
-
-.w1-settabs button.on {
-  border-color: transparent;
-  background: transparent;
-  color: var(--ac-fg);
-  box-shadow: none;
-}
-
-.w1-settablabel {
-  position: relative;
-  z-index: 1;
-}
-
-.w1-settabselect {
-  position: absolute;
-  inset: 0;
-  border: 1px solid rgb(var(--ac-rgb) / 0.42);
-  background: rgb(var(--ac-rgb) / 0.1);
-  box-shadow: inset 0 -1px rgb(var(--ac-rgb) / 0.6);
-  pointer-events: none;
-}
+   后导入会静默覆盖 1040px。设置面板自己的类（.w1-set*）一律在 22-settings.css，
+   本分节不再定义。 */
 
 .w1-cap {
   flex: none;
