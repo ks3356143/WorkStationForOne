@@ -43,6 +43,21 @@ export function selectPendingSessionId(state: WorkstationState): string {
   return state.sessions.find((session) => hasPendingApproval(state, session.id))?.id ?? ''
 }
 
+/** 后台会话的审批不抢占当前聊天，但要在输入栏上方留一个入口。 */
+export function selectPendingElsewhereId(state: WorkstationState): string {
+  return (
+    state.sessions.find(
+      (session) => session.id !== state.activeSessionId && hasPendingApproval(state, session.id)
+    )?.id ?? ''
+  )
+}
+
+export function selectPendingElsewhereCount(state: WorkstationState): number {
+  return state.sessions.filter(
+    (session) => session.id !== state.activeSessionId && hasPendingApproval(state, session.id)
+  ).length
+}
+
 export function selectFirstRunningSessionId(state: WorkstationState): string {
   return state.sessions.find((session) => session.status === 'run')?.id ?? ''
 }

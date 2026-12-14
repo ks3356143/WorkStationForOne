@@ -2,8 +2,21 @@ import { SpotlightLayer } from '../effects/SpotlightLayer'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import { AGENT_META, agentCommandPreview, workspaceName } from '../../lib/agent'
+import { collectArtifacts } from '../../lib/agent-artifacts'
+import {
+  canCaptureReply,
+  canEvolveExpert,
+  latestAssistantMessageId,
+  previousUserMessage
+} from '../../lib/agent-message-actions'
 import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
-import { selectActiveSession, selectActiveThread, useWorkstation } from '../../store/useWorkstation'
+import {
+  selectActiveSession,
+  selectActiveThread,
+  selectPendingElsewhereCount,
+  selectPendingElsewhereId,
+  useWorkstation
+} from '../../store/useWorkstation'
 import type { AgentId, ChatMessage, Task } from '../../types'
 import type {
   AgentCheckpointView,
@@ -80,32 +93,8 @@ export function AgentDock({ notify }: AgentDockProps) {
   )
   const agentAttentionRequestId = useWorkstation((state) => state.agentAttentionRequestId)
   // 后台会话的审批不抢占当前聊天，但要在输入栏上方留一个入口
-  const pendingElsewhereId = useWorkstation((state) => {
-    const pending = state.sessions.find(
-      (session) =>
-        session.id !== state.activeSessionId &&
-        Boolean(
-          state.toolPermissions[session.id] ||
-            state.mcpPermissions[session.id] ||
-            state.agentQuestions[session.id] ||
-            state.permission?.sessionId === session.id
-        )
-    )
-    return pending?.id ?? ''
-  })
-  const pendingElsewhereCount = useWorkstation(
-    (state) =>
-      state.sessions.filter(
-        (session) =>
-          session.id !== state.activeSessionId &&
-          Boolean(
-            state.toolPermissions[session.id] ||
-              state.mcpPermissions[session.id] ||
-              state.agentQuestions[session.id] ||
-              state.permission?.sessionId === session.id
-          )
-      ).length
-  )
+  const pendingElsewhereId = useWorkstation(selectPendingElsewhereId)
+  const pendingElsewhereCount = useWorkstation(selectPendingElsewhereCount)
   const resolution = useWorkstation((state) => state.resolution)
   const taskCount = useWorkstation((state) => state.tasks.length)
   const noteCount = useWorkstation((state) => state.noteTotal)
@@ -128,13 +117,7 @@ export function AgentDock({ notify }: AgentDockProps) {
       : { id: sourceTaskId, title: '来源任务已删除', deleted: true }
   }, [sourceTaskId, sourceTaskRecord])
   // 从会话栏直接打开关联会话同样要清掉任务追踪的「新结果」徽标。
-  const latestAssistantId = useMemo(() => {
-    for (let cursor = thread.length - 1; cursor >= 0; cursor -= 1) {
-      const entry = thread[cursor]
-      if (entry?.role === 'assistant' && !entry.imported) return entry.id
-    }
-    return undefined
-  }, [thread])
+  const latestAssistantId = useMemo(() => latestAssistantMessageId(thread), [thread])
   useEffect(() => {
     if (!sourceTaskId || !latestAssistantId) return
     markTaskAgentSeen(sourceTaskId, activeId, latestAssistantId)
@@ -308,27 +291,10 @@ export function AgentDock({ notify }: AgentDockProps) {
     node.classList.add('w1-msg-jump')
     window.setTimeout(() => node.classList.remove('w1-msg-jump'), 1800)
   }, [agentJumpMessageId, activeId, thread, visibleCount, clearAgentJump])
-  const artifacts = useMemo(() => {
-    const root = activeSession?.workspace?.replaceAll('\\', '/').replace(/\/+$/, '')
-    const seen = new Set<string>()
-    const result: { path: string; name: string }[] = []
-    for (const message of thread) {
-      for (const tool of message.tools ?? []) {
-        if (!/write|edit|patch/i.test(tool.name)) continue
-        const raw = tool.meta.split(/\r?\n/)[0]?.trim() ?? ''
-        const pathLike = raw.includes('/') || raw.includes('\\') || /\.[A-Za-z0-9]{1,8}$/.test(raw)
-        if (!raw || !pathLike) continue
-        const normalized = raw.replaceAll('\\', '/')
-        let path = normalized
-        if (root && normalized.startsWith(`${root}/`)) path = normalized.slice(root.length + 1)
-        else if (/^[A-Za-z]:\//.test(normalized) || normalized.startsWith('/')) continue
-        if (path.includes('..') || seen.has(path)) continue
-        seen.add(path)
-        result.push({ path, name: path.split('/').at(-1) ?? path })
-      }
-    }
-    return result
-  }, [activeSession?.workspace, thread])
+  const artifacts = useMemo(
+    () => collectArtifacts(activeSession?.workspace, thread),
+    [activeSession?.workspace, thread]
+  )
   const counts = {
     claude: sessions.filter((session) => session.agent === 'claude' && !session.archived).length,
     codex: sessions.filter((session) => session.agent === 'codex' && !session.archived).length
@@ -493,7 +459,7 @@ export function AgentDock({ notify }: AgentDockProps) {
   latestThreadRef.current = thread
   const saveNote = useCallback(
     (message: ChatMessage) => {
-      if (message.role !== 'assistant' || message.error || !message.text.trim()) return
+      if (!canCaptureReply(message)) return
       const body = messageToNote(message.text)
       if (!body) {
         notify('这条回复没有可保存的正文')
@@ -506,7 +472,7 @@ export function AgentDock({ notify }: AgentDockProps) {
   )
   const saveTask = useCallback(
     (message: ChatMessage) => {
-      if (message.role !== 'assistant' || message.error || !message.text.trim()) return
+      if (!canCaptureReply(message)) return
       const next = messageToTask(message.text)
       if (!next) {
         notify('这条回复没有可保存的正文')
@@ -525,13 +491,7 @@ export function AgentDock({ notify }: AgentDockProps) {
   )
   const saveExpert = useCallback(
     (message: ChatMessage) => {
-      if (
-        message.role !== 'assistant' ||
-        message.error ||
-        message.imported ||
-        (message.tools?.length ?? 0) === 0
-      )
-        return
+      if (!canEvolveExpert(message)) return
       const api = typeof window === 'undefined' ? undefined : window.ws?.agent
       if (!api) return
       void api
@@ -567,18 +527,8 @@ export function AgentDock({ notify }: AgentDockProps) {
   const retry = useCallback(
     (message: ChatMessage) => {
       if (!message.error || message.imported || useWorkstation.getState().streams[activeId]) return
-      const current = latestThreadRef.current
-      for (
-        let cursor = current.findIndex((entry) => entry.id === message.id) - 1;
-        cursor >= 0;
-        cursor -= 1
-      ) {
-        const previous = current[cursor]
-        if (previous?.role === 'user') {
-          retryMessage(previous.text, previous.contextFiles, previous.images)
-          break
-        }
-      }
+      const previous = previousUserMessage(latestThreadRef.current, message.id)
+      if (previous) retryMessage(previous.text, previous.contextFiles, previous.images)
     },
     [activeId, retryMessage]
   )

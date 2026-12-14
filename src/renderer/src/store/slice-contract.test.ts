@@ -287,6 +287,8 @@ const EXPORTS = [
   'selectActiveThread',
   'selectApprovalCount',
   'selectFirstRunningSessionId',
+  'selectPendingElsewhereCount',
+  'selectPendingElsewhereId',
   'selectPendingSessionId',
   'selectPreviewNotes',
   'selectVisibleTasks',
