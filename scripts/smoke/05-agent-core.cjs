@@ -112,7 +112,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       codeCopy?.textContent ?? 'missing'
     )
     codeCopy?.click()
-    await sleep(250)
+    await waitFor(() => codeCopy?.textContent?.trim() === '已复制', 2000)
     check(
       '代码块复制反馈',
       codeCopy?.textContent?.trim() === '已复制',
@@ -132,7 +132,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     const copyButton = all('.w1-amsg .w1-copy[aria-label="复制这条回复"]').at(-1)
     check('助手消息有复制按钮', Boolean(copyButton))
     copyButton?.click()
-    await sleep(250)
+    await waitFor(() => (copyButton?.textContent ?? '') === '已复制', 2000)
     check(
       '复制后给出已复制反馈',
       (copyButton?.textContent ?? '') === '已复制',
@@ -255,7 +255,13 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
     staging?.querySelector('input')?.click()
     byText('.w1-qopt', '类型检查')?.querySelector('input')?.click()
     byText('.w1-qopt', '单元测试')?.querySelector('input')?.click()
-    await sleep(120)
+    await waitFor(
+      () =>
+        staging?.querySelector('input')?.checked === true &&
+        byText('.w1-qopt', '类型检查')?.querySelector('input')?.checked === true &&
+        byText('.w1-qopt', '单元测试')?.querySelector('input')?.checked === true,
+      2000
+    )
     check(
       '问答单选与多选都可选择',
       staging?.querySelector('input')?.checked === true &&
@@ -561,7 +567,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       restoredText || 'missing'
     )
     one('.w1-wssheet .w1-fleetclose')?.click()
-    await sleep(200)
+    await waitFor(() => !one('.w1-wssheet'), 2000)
     const turnRestored = await waitFor(
       () => checkpointTurnText().includes('已回退'),
       4000
@@ -574,7 +580,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
 
     const planInput = one('#composer-input')
     byText('.w1-planmode', '计划模式')?.click()
-    await sleep(100)
+    await waitFor(() => one('.w1-planmode')?.getAttribute('aria-pressed') === 'true', 2000)
     check(
       '计划模式按钮切换为执行',
       one('.w1-planmode')?.getAttribute('aria-pressed') === 'true',
@@ -851,7 +857,7 @@ module.exports = `    // 头部 Agent 标签页不能是死按钮：目标 Agent
       one('.w1-main')?.textContent?.slice(0, 120) ?? ''
     )
     await navTo('Agent')
-    await sleep(400)
+    await waitFor(() => !!document.querySelector('[aria-label="新建 Codex 会话"]'), 3000)
 
     document.querySelector('[aria-label="新建 Codex 会话"]')?.click()
     await waitFor(
