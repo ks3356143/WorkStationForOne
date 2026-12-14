@@ -548,6 +548,30 @@ describe('startCodexAppServerRun · stub 链路', () => {
     expect(events).toContainEqual({ kind: 'result', ok: true })
   })
 
+  it('答案不全时不回写也不清 pending，补齐后仍可提交', async () => {
+    let retried = false
+    const { events, done } = run('提问检查', {
+      onQuestion: (active) => {
+        const event = events.find((entry) => entry.kind === 'question')
+        if (event?.kind !== 'question') return
+        // 缺答案或只有空白：不能回空 answers 把问题结束掉，卡片要留着让用户补齐。
+        expect(active.respondQuestion(event.request.requestId, {})).toBe(false)
+        expect(active.respondQuestion(event.request.requestId, { '你喜欢猫还是狗？': '  ' })).toBe(
+          false
+        )
+        expect(active.respondQuestion(event.request.requestId, { '你喜欢猫还是狗？': '狗' })).toBe(
+          true
+        )
+        retried = true
+      }
+    })
+    const exit = await done
+
+    expect(exit).toMatchObject({ code: 0, cancelled: false })
+    expect(retried).toBe(true)
+    expect(streamText(events)).toBe('提问答案：狗')
+  })
+
   it('拒绝回答回空 answers，回合继续', async () => {
     const { events, done } = run('提问检查', {
       onQuestion: (active) => {

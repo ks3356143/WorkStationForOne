@@ -427,14 +427,25 @@ export function startClaudeRun(options: ClaudeRunOptions): RunHandle {
 
   const handleControlRequest = (payload: Record<string, unknown>): boolean => {
     if (payload.type !== 'control_request') return false
-    const request = payload.request
-    if (typeof request !== 'object' || request === null) return true
-    const entry = request as Record<string, unknown>
-    if (entry.subtype !== 'can_use_tool') return true
     const requestId = typeof payload.request_id === 'string' ? payload.request_id : ''
+    // 不回 control_response 的话 CLI 会一直等到超时：能拿到 request_id 就明确拒绝。
+    const denyUnsupported = (message: string): boolean => {
+      if (requestId) {
+        writeControlResponse(requestId, { behavior: 'deny', message, toolUseID: '' })
+      }
+      return true
+    }
+    const request = payload.request
+    if (typeof request !== 'object' || request === null) {
+      return denyUnsupported('控制请求缺少 request')
+    }
+    const entry = request as Record<string, unknown>
+    if (entry.subtype !== 'can_use_tool') {
+      return denyUnsupported('不支持的控制请求子类型')
+    }
     const toolName = typeof entry.tool_name === 'string' ? entry.tool_name : ''
     const toolUseId = typeof entry.tool_use_id === 'string' ? entry.tool_use_id : ''
-    if (!requestId || !toolName) return true
+    if (!requestId || !toolName) return denyUnsupported('控制请求缺少 request_id 或工具名')
     if (toolName === 'AskUserQuestion') {
       const questions = parseQuestions(entry.input)
       if (!questions) {

@@ -140,6 +140,35 @@ describe('MCP HTTP 桥', () => {
     )
   })
 
+  it('审计 detail 只留参数摘要，不落任务标题与搜索词', async () => {
+    const source = data()
+    bridge = new McpBridge(source, 'test', {
+      mode: (domain) => (domain === 'task' ? 'write' : 'read')
+    })
+    await bridge.start()
+    const endpoint = bridge.issue('s-audit')
+    if (!endpoint) throw new Error('没有 issue token')
+    const call = (id: number, name: string, args: Record<string, unknown>) =>
+      rpc(endpoint.url, endpoint.token, {
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name, arguments: args }
+      })
+
+    await call(1, 'tasks_create', { title: '机密任务标题', idempotency_key: 'k-audit' })
+    await call(2, 'notes_search', { query: '私密搜索词' })
+
+    const writeDetail = String(
+      vi.mocked(source.audit.recordStrict).mock.calls.at(-1)?.[0]?.detail ?? ''
+    )
+    const readDetail = String(vi.mocked(source.audit.record).mock.calls.at(-1)?.[0]?.detail ?? '')
+    expect(writeDetail).not.toContain('机密任务标题')
+    expect(writeDetail).toContain('title')
+    expect(readDetail).not.toContain('私密搜索词')
+    expect(readDetail).toContain('query')
+  })
+
   it('通知返回 202，工具参数错误返回 isError', async () => {
     const { endpoint } = await start()
 

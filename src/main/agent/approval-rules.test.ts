@@ -74,6 +74,18 @@ function setup(seed: ApprovalRuleRecord[] = []) {
 const context = { sessionId: 's1', agent: 'claude' as const, workspace: 'C:\\Work\\Demo' }
 
 describe('ApprovalRuleService', () => {
+  it('forgetSession 只清掉该会话的本会话允许', () => {
+    const { service } = setup()
+    service.grantSession(context, 'Bash')
+    service.grantSession({ ...context, sessionId: 's2' }, 'Bash')
+    expect(service.check(context, 'Bash')).toBe('session')
+
+    service.forgetSession('s1')
+
+    expect(service.check(context, 'Bash')).toBeNull()
+    expect(service.check({ ...context, sessionId: 's2' }, 'Bash')).toBe('session')
+  })
+
   it('工作区命中时更新最近使用并写 auto:workspace 审计', () => {
     const { service, rules, audit } = setup([rule()])
     expect(service.check(context, 'mcp__memory__read')).toBe('workspace')

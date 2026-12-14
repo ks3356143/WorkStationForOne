@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.30**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更；v0.97.30 为失败回合运行锁修复、Agent 发送统一等待、冒烟 sleep 继续收敛与 verify 计时加固，同样无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.31**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更；v0.97.30 为失败回合运行锁修复、Agent 发送统一等待、冒烟 sleep 继续收敛与 verify 计时加固，同样无数据库、IPC 或 preload 变更；v0.97.31 为审查报告 P3 的四条行为缺陷（控制请求兜底、Codex 问答可重试、审计参数摘要、会话允许清理），同样无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -57,6 +57,9 @@
 - 已修复（0.97.30，verify 主题切换计时）：「主题按钮切换耗时 ≤ 3 帧」量的是「点击 → 两帧 rAF」的墙钟时间，发布链连跑时宿主机负载一高就超 60ms（0.97.29 链内实测 62.4ms）。改为连点三次取最小值——奇数次点击保证最终仍停在白天，toast 取最新一条（`pushToast` 新条目在前）——量应用自身开销而非调度抖动。本轮实测样本 `62.4 / 112.2 / 54.7`，取最小 54.7ms。
 - 实验（0.97.30，本机模型切页签兜底）：0.97.27 加的「切能力中心再切回基础」兜底在 rAF 根因（0.97.28）修好后已冗余。对照：保留兜底一轮 680/682、摘掉后连续两轮 680/682，本机模型错误态与重试断言全部通过（`cards=1 · panes=1 · tab=基础`，说明 `openSettings()` 的关→开循环自己就能触发重读），故删除兜底，并把 `openSettings()` 里「Chromium 可能暂停 rAF」的过期注释改成退场动画说明。
 - 验证（0.97.30）：typecheck 与 `npm run check` 无错误（仅 5 条既有 `useTemplate` info）；244 文件 / 1947 项单测通过；完整冒烟三轮均 682 项 / 680 通过 + 2 跳过 / 0 失败 / 0 控制台错误（其中一轮暴露上述运行锁竞态并因此定位根因）；`npm run verify` 250/250、意外控制台错误 0。
+- 已修复（0.97.31，审查报告 P3 行为缺陷四条）：① P3-9 `handleControlRequest` 对畸形请求与非 `can_use_tool` 子类型原先返回 `true` 却不回 `control_response`，CLI 会一直挂到超时；现在只要拿得到 `request_id` 就回一条 deny。② P3-12 Codex `respondQuestion` 在答案不全时仍回 `{ answers: {} }` 并删掉 pending，与 Claude 保留待重试不一致；现在答案不全直接返回 `false`，不回写也不清 pending，卡片留着让用户补齐。③ P3-8 审计 `detail` 原先写 `clip(JSON.stringify(args))`，会把任务标题、笔记正文、搜索词写进审计表；新增 `views.ts` 的 `summarizeArgs()`（键名 + 字符串长度 + 数组项数），读 / 写两条审计路径都改用它。④ P3-15b `ApprovalRuleService` 的本会话允许按会话累积、删除会话不清理；新增 `forgetSession()` 并在 `agent:delete-session` 里调用。四条都先写失败测试再实现，P3-9 另做负例验证（关掉修复后测试确定性失败）。
+- 未做（0.97.31 记录）：P3-8 的另一半（`AskUserQuestion` 批准 / 拒绝分支不写审计行，而外部工具审批会写）与 P3-7 / P3-10 / P3-13 / P3-14 仍未处理。
+- 验证（0.97.31，`npm run release:check` 全链退出 0）：typecheck 与 `npm run check` 无错误（仅 5 条既有 `useTemplate` info）；244 文件 / 1951 项单测通过；冒烟 682 项 / 680 通过 + 2 跳过 / 0 失败 / 0 控制台错误（链外一轮 + 链内一轮）；`npm run verify` 250/250、意外控制台错误 0；perf 滚动 153 / 81 / 83 帧、avg 6.9–7ms / p95 7.1–7.2ms / jank 0、任务勾选 17ms、400 节点图谱布局 13ms / 就绪 55ms / 长任务 0、视图切换 69–77ms，门禁通过；`npm run package` 与 `npm run package:smoke` 通过（`booted: true`、`readyState: complete`、`errors: []`）。
 
 ## 数据 · 外壳 · 持久化
 

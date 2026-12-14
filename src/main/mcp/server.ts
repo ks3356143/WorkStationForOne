@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { MCP_DEFAULT_MODES, type McpDomain, type McpMode } from '@shared/ipc'
 import type { McpPermissionInput, McpPermissionOutcome } from './permissions'
 import { MCP_TOOLS, runMcpTool, type McpData, type McpToolResult } from './tools'
+import { summarizeArgs } from './views'
 
 export interface McpEndpoint {
   url: string
@@ -547,7 +548,7 @@ export class McpBridge {
               targetId: sessionId,
               title: name,
               source: 'agent',
-              detail: clip(JSON.stringify(args))
+              detail: summarizeArgs(args)
             })
             return result
           })

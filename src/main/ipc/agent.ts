@@ -556,6 +556,8 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
     }
     const sessionImages = repository.listImageRefsForSession(sessionId)
     const removed = repository.removeSession(sessionId)
+    // 本会话允许是内存态：会话删掉后一并清掉，避免长期累积。
+    if (removed) approvalRules.forgetSession(sessionId)
     if (removed && sessionImages.length > 0) {
       // 分叉会话会复制图片引用；只清理已经没有任何消息引用的文件。
       const remaining = new Set(repository.listImageRefs().map((image) => image.id))

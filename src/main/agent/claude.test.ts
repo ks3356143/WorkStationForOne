@@ -577,6 +577,54 @@ describe('MCP 临时配置写入失败', () => {
   })
 })
 
+describe('控制请求兜底', () => {
+  it('不支持或畸形的控制请求要回 deny，否则 CLI 会一直等到超时', async () => {
+    const stub = tempCli(
+      'bad-control.cjs',
+      [
+        'const NL = String.fromCharCode(10)',
+        'const emit = (payload) => process.stdout.write(JSON.stringify(payload) + NL)',
+        "emit({ type: 'system', subtype: 'init', model: 'stub', session_id: 'stub-bad' })",
+        "emit({ type: 'control_request', request_id: 'r-bad', request: { subtype: 'not_a_tool' } })",
+        "let buffer = ''",
+        "process.stdin.setEncoding('utf8')",
+        "process.stdin.on('data', (chunk) => {",
+        '  buffer += chunk',
+        '  let index = buffer.indexOf(NL)',
+        '  while (index >= 0) {',
+        '    const line = buffer.slice(0, index)',
+        '    buffer = buffer.slice(index + 1)',
+        '    const payload = JSON.parse(line)',
+        "    if (payload && payload.type === 'control_response') {",
+        '      const inner = payload.response && payload.response.response',
+        "      emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'behavior=' + (inner && inner.behavior) }] } })",
+        "      emit({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })",
+        '      process.exit(0)',
+        '    }',
+        '    index = buffer.indexOf(NL)',
+        '  }',
+        '})',
+        'setTimeout(() => {',
+        "  emit({ type: 'assistant', message: { content: [{ type: 'text', text: 'behavior=none' }] } })",
+        "  emit({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })",
+        '  process.exit(0)',
+        '}, 1500)'
+      ].join('\n')
+    )
+    try {
+      const { events, exit } = await run('畸形控制请求', undefined, stub.cli)
+      const text = events
+        .filter((event): event is Extract<AgentRunEvent, { kind: 'text' }> => event.kind === 'text')
+        .map((event) => event.text)
+        .join('')
+      expect(exit.code).toBe(0)
+      expect(text).toContain('behavior=deny')
+    } finally {
+      stub.cleanup()
+    }
+  })
+})
+
 describe('超时与取消', () => {
   it('超时结束记 timedOut，不算用户取消', async () => {
     const hanging = tempCli('hang.cjs', 'process.stdin.resume()\nsetInterval(() => {}, 1000)\n')

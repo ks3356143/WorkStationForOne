@@ -20,6 +20,21 @@ export function clip(value: string, max = MAX_DETAIL): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat
 }
 
+/** 审计只留参数摘要：键名加长度，正文、搜索词这类内容不进审计记录。 */
+export function summarizeArgs(args: Record<string, unknown>, maxKeys = 12): string {
+  const keys = Object.keys(args)
+  if (keys.length === 0) return '无参数'
+  const parts = keys.slice(0, maxKeys).map((key) => {
+    const value = args[key]
+    if (typeof value === 'string') return `${key}(${value.length}字)`
+    if (Array.isArray(value)) return `${key}[${value.length}项]`
+    if (value === null) return `${key}=null`
+    return `${key}:${typeof value}`
+  })
+  const more = keys.length > maxKeys ? ` …共${keys.length}键` : ''
+  return clip(parts.join(' · ') + more)
+}
+
 export function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
 }

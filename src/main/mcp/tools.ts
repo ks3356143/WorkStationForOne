@@ -26,6 +26,7 @@ import {
   ok,
   readableSnippet,
   sortTasks,
+  summarizeArgs,
   taskView,
   topLevelTasks,
   type TaskScope
@@ -601,7 +602,7 @@ export function runMcpTool(
       targetId: context.sessionId,
       title: name,
       source: 'agent',
-      detail: clip(JSON.stringify(args), 500)
+      detail: summarizeArgs(args)
     })
   }
 

@@ -141,6 +141,11 @@ export class ApprovalRuleService {
     this.sessionAllowed.clear()
   }
 
+  /** 会话删除后清掉它的本会话允许，避免内存里无限累积。 */
+  forgetSession(sessionId: string): void {
+    this.sessionAllowed.delete(sessionId)
+  }
+
   private recordAuto(
     context: ApprovalRuleContext,
     toolName: string,

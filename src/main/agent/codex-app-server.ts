@@ -705,19 +705,19 @@ export function startCodexAppServerRun(options: CodexAppServerRunOptions): Codex
     respondQuestion: (requestId, answers, deny = false) => {
       const pending = pendingQuestions.get(requestId)
       if (!pending || settled) return false
-      const scoped: Record<string, { answers: string[] }> = {}
-      let complete = !deny && Boolean(answers)
-      if (complete) {
+      if (!deny) {
+        // 答案不全时不回写也不清 pending：与 Claude 一致，卡片留着让用户补齐重试。
+        const scoped: Record<string, { answers: string[] }> = {}
         for (const question of pending.questions) {
           const answer = answers?.[question.question]?.trim()
-          if (!answer) {
-            complete = false
-            break
-          }
+          if (!answer) return false
           scoped[question.id] = { answers: [answer] }
         }
+        const ok = send({ id: pending.id, result: { answers: scoped } })
+        if (ok) pendingQuestions.delete(requestId)
+        return ok
       }
-      const ok = send({ id: pending.id, result: { answers: complete ? scoped : {} } })
+      const ok = send({ id: pending.id, result: { answers: {} } })
       if (ok) pendingQuestions.delete(requestId)
       return ok
     }
