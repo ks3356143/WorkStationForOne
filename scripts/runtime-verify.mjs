@@ -203,7 +203,8 @@ async function launch(phase) {
   const child = spawn(
     electronExecutable,
     [
-      // 验证期间窗口可能被其它应用遮挡；关掉后台节流，和冒烟的 backgroundThrottling=false 对齐。
+      // 验证期间窗口透明非激活、可能被其它应用遮挡；Chromium 判定遮挡会暂停 rAF，关掉后台节流。
+      // 冒烟在 scripts/smoke.mjs 里带同一组开关。
       '--disable-background-timer-throttling',
       '--disable-backgrounding-occluded-windows',
       '--disable-renderer-backgrounding',

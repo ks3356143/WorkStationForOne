@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.27**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.28**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -48,7 +48,7 @@
 - 已加固（0.97.26，`05-agent-core` 6 处固定 sleep 改条件等待）：代码块复制与整条回复复制的反馈（等按钮文案变「已复制」）、问答单选 / 多选勾选（等三个 checkbox 都 checked）、工作区面板关闭（等面板从 DOM 消失）、计划模式按钮（等 `aria-pressed` 变 true）、切回 Agent 后新建 Codex 会话入口（等按钮出现）。片段固定 sleep 30 → 24；剩下 13 处是 `setValue` 后的输入节拍（React 提交没有 DOM 判据）、9 处在截图分支内、2 处是 `await setPolicy()` 后的保险节拍（没有读取接口，删掉有回退风险）。验证：243 文件 / 1940 项单测、typecheck 与 Biome 无错误；两轮完整冒烟，一次 680/682（0 失败、2 跳过、零控制台错误），另一次 679/682，失败项是未改动的 `17-effects-daily`「本周回顾顺延写入下周一」。
 - 已修复（0.97.27，本周回顾顺延）：`WeeklyReviewSheet.applyCarry` 原本用挂载时抓的 `snapshot.tasks` 算 patch，且无论写没写都 `setCarried(true)`——快照过期或任务不在其中时会漏写，界面却显示「已顺延」。现改为用当前 store 的任务经新的 `carryCandidates` 逐条算出可顺延项，`await updateTask` 拿落库结果，只把真正写成功的 id 标「已顺延」，汇总与复盘笔记同步用实际写入的 id；一行都没写成就不翻状态。`lib/carry-over.ts` 新增 `carryCandidates` 并补 6 项单测。验证：244 文件 / 1946 项单测、typecheck 与 Biome 无错误；冒烟该断言 detail 为 `2026-12-21 | 2026-12-21`。
 - 已加固（0.97.27，本机模型错误态测试缝）：原失败根因是这段开始时设置面板已开着且 `closeSettings()` 关不掉（3 次 Esc + 遮罩 mousedown 全部无效，trace 全程 `sheet=1`），卡片始终是已读成功的旧实例、从不重读，所以永远进不了错误态。现改为在 `openSettings()` 之后若仍无错误态卡片，就切到「能力中心」再切回「基础」——pane 按 `settingsTab` 分键，会强制重挂载重读，不依赖能否关闭面板。验证：修改后一轮冒烟 680/682（0 失败），本机模型那对通过。
-- 验证汇总（0.97.27）：两轮完整冒烟，一次 680/682（0 失败、2 跳过、零控制台错误），另一次 679/682，唯一失败是未改动的 `17-effects-daily`「卡片聚光写入指针坐标」。该断言依赖 `requestAnimationFrame` 写入 `--spot-x`，而冒烟窗口透明非激活、Chromium 判定不可见时会暂停 rAF，CSS 变量就不写入——属环境相关的既有偶发，尚未修。
+- 已加固（0.97.28，冒烟 rAF 暂停根因）：冒烟窗口透明 + 非激活 + 不进任务栏，Chromium 会间歇性判定它被遮挡并暂停 `requestAnimationFrame`——Motion 退场动画跑不完（面板残留在 DOM，表现为 `panes=2`），rAF 驱动的指针效果也不写入（聚光 `--spot-x` 一直是空）。`runtime-verify` 一直带着 `--disable-background-timer-throttling` / `--disable-backgrounding-occluded-windows` / `--disable-renderer-backgrounding`，而 `smoke.mjs` 什么都没带，其注释里「和冒烟的 backgroundThrottling=false 对齐」也是错的（冒烟并没有这个设置）。现给冒烟补上同一组开关并改正注释；同时把 `17-effects-daily`「卡片聚光写入指针坐标」改成最多 4 次重试派发。验证：连续两轮完整冒烟均 680/682（0 失败、2 跳过、零控制台错误），三条曾间歇失败的断言（聚光指针、顺延写入下周一、本机模型错误态）全部通过且 `panes=1`。
 
 ## 数据 · 外壳 · 持久化
 

@@ -61,24 +61,29 @@ module.exports = `    // v0.64.0 交互与样式特效：真实 DOM 上验证聚
       const spotHost = one('[data-spotlight]')
       const spotLayer = spotHost?.querySelector('.w1-spot')
       const spotBox = spotHost?.getBoundingClientRect()
-      spotHost?.dispatchEvent(
-        new PointerEvent('pointerover', {
-          bubbles: true,
-          clientX: (spotBox?.left ?? 0) + 40,
-          clientY: (spotBox?.top ?? 0) + 30
-        })
-      )
-      document.dispatchEvent(
-        new PointerEvent('pointermove', {
-          bubbles: true,
-          clientX: (spotBox?.left ?? 0) + 52,
-          clientY: (spotBox?.top ?? 0) + 44
-        })
-      )
-      const spotMoved = await waitFor(
-        () => (spotHost?.style.getPropertyValue('--spot-x') ?? '').endsWith('px'),
-        1500
-      )
+      // 聚光写入走 requestAnimationFrame；冒烟窗口透明非激活，Chromium 判定不可见时会暂停 rAF，
+      // 所以重试几次派发，直到变量真的写进去。
+      let spotMoved = false
+      for (let attempt = 0; attempt < 4 && !spotMoved; attempt++) {
+        spotHost?.dispatchEvent(
+          new PointerEvent('pointerover', {
+            bubbles: true,
+            clientX: (spotBox?.left ?? 0) + 40,
+            clientY: (spotBox?.top ?? 0) + 30
+          })
+        )
+        document.dispatchEvent(
+          new PointerEvent('pointermove', {
+            bubbles: true,
+            clientX: (spotBox?.left ?? 0) + 52,
+            clientY: (spotBox?.top ?? 0) + 44
+          })
+        )
+        spotMoved = await waitFor(
+          () => (spotHost?.style.getPropertyValue('--spot-x') ?? '').endsWith('px'),
+          800
+        )
+      }
       check(
         '卡片聚光写入指针坐标',
         spotMoved && Boolean(spotLayer),
