@@ -5,7 +5,6 @@ import type {
   AgentKind,
   ExternalMcpAuthMode,
   ExternalMcpCatalogEntry,
-  ExternalMcpSaveInput,
   ExternalMcpServerRecord,
   ExternalMcpTargets,
   ExternalMcpUpdateInfo,
@@ -14,63 +13,34 @@ import type {
 } from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
 import { replaceById } from '../../lib/collections'
+import { installedCatalogIds, mcpStatus, mcpTarget } from '../../lib/capabilities'
 import {
-  installedCatalogIds,
-  keyPlaceholders,
-  mcpStatus,
-  mcpTarget,
-  parseKeyValueLines
-} from '../../lib/capabilities'
+  EMPTY_MCP_FORM,
+  mcpFormFromServer,
+  mcpFormShowsHeaders,
+  mcpSaveInput,
+  type McpFormState
+} from '../../lib/mcp-form'
+import {
+  mcpImportSummary,
+  mcpOAuthBadge,
+  mcpRemoveConfirmKey,
+  mcpRemoveLabel,
+  mcpTestMessage,
+  mcpToggleLabel,
+  mcpToolPolicyMessage,
+  mcpToolTags,
+  mcpTrustConfirmKey,
+  mcpUpdatesMessage
+} from '../../lib/mcp-messages'
+import { markMcpUpdated, mcpMoveTitle } from '../../lib/mcp-surface'
 import { BeamLayer } from '../effects/BeamLayer'
 import { ToolNoteInput } from './ToolNoteInput'
-
-interface McpFormState {
-  id?: string
-  name: string
-  description: string
-  transport: 'stdio' | 'http'
-  auth: ExternalMcpAuthMode
-  command: string
-  args: string
-  url: string
-  env: string
-  headers: string
-  targets: ExternalMcpTargets
-}
 
 const TARGET_LABELS: Record<ExternalMcpTargets, string> = {
   both: 'Claude + Codex',
   claude: '仅 Claude',
   codex: '仅 Codex'
-}
-
-const EMPTY_FORM: McpFormState = {
-  name: '',
-  description: '',
-  transport: 'stdio',
-  auth: 'headers',
-  command: '',
-  args: '',
-  url: '',
-  env: '',
-  headers: '',
-  targets: 'both'
-}
-
-function formFromServer(server: ExternalMcpServerRecord): McpFormState {
-  return {
-    id: server.id,
-    name: server.name,
-    description: server.description,
-    transport: server.transport,
-    auth: server.auth,
-    command: server.command,
-    args: server.args.join('\n'),
-    url: server.url,
-    env: keyPlaceholders(server.envKeys),
-    headers: keyPlaceholders(server.headerKeys),
-    targets: server.targets
-  }
 }
 
 interface McpTabProps {
@@ -150,9 +120,7 @@ export function McpTab({
       .setToolPolicy(server.id, toolName, approval)
       .then((updated) => {
         setMcp((list) => replaceById(list, updated))
-        notify(
-          `${toolName}：${approval === 'allow' ? '自动批准' : approval === 'deny' ? '禁止' : '每次询问'}`
-        )
+        notify(mcpToolPolicyMessage(toolName, approval))
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '工具权限更新失败')))
       .finally(() => setMcpBusy(null))
@@ -193,16 +161,9 @@ export function McpTab({
         const next = await api.mcp.list()
         setMcp(next)
         onSurfaceDirty()
-        const firstError = result.errors[0]
-        const parts = [
-          `已导入 ${result.added.length} 个`,
-          result.skipped.length > 0 ? `跳过 ${result.skipped.length} 个重名` : '',
-          result.errors.length > 0
-            ? `${result.errors.length} 个错误${firstError ? `（${firstError.name}: ${firstError.message}）` : ''}`
-            : ''
-        ].filter(Boolean)
-        setJsonMessage(parts.join(' · '))
-        notify(parts.join(' · '))
+        const summary = mcpImportSummary(result)
+        setJsonMessage(summary)
+        notify(summary)
         if (result.added.length > 0) setJsonMode(null)
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '导入 MCP 配置失败')))
@@ -217,8 +178,8 @@ export function McpTab({
 
   const toggleMcp = (server: ExternalMcpServerRecord, enable: boolean) => {
     if (!api || mcpBusy) return
-    if (enable && !server.trusted && confirmKey !== `trust:mcp:${server.id}`) {
-      setConfirmKey(`trust:mcp:${server.id}`)
+    if (enable && !server.trusted && confirmKey !== mcpTrustConfirmKey(server.id)) {
+      setConfirmKey(mcpTrustConfirmKey(server.id))
       notify(`再次点击确认信任 ${server.name} 的命令与参数`)
       return
     }
@@ -271,8 +232,7 @@ export function McpTab({
       .then((updated) => {
         setMcp((list) => replaceById(list, updated))
         onSurfaceDirty()
-        if (updated.lastError) notify(`${updated.name} 测试失败：${updated.lastError}`)
-        else notify(`${updated.name} 连接正常 · ${updated.toolNames.length} 个工具`)
+        notify(mcpTestMessage(updated))
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, 'MCP 测试失败')))
       .finally(() => setMcpBusy(null))
@@ -294,26 +254,7 @@ export function McpTab({
 
   const saveForm = () => {
     if (!api || !form || mcpBusy) return
-    const input: ExternalMcpSaveInput = {
-      name: form.name,
-      description: form.description,
-      transport: form.transport,
-      targets: form.targets,
-      auth: form.transport === 'http' ? form.auth : 'headers',
-      ...(form.transport === 'stdio'
-        ? {
-            command: form.command,
-            args: form.args
-              .split(/\r?\n/)
-              .map((line) => line.trim())
-              .filter(Boolean)
-          }
-        : { url: form.url }),
-      env: parseKeyValueLines(form.env),
-      ...(form.transport === 'http' && form.auth === 'oauth'
-        ? {}
-        : { headers: parseKeyValueLines(form.headers) })
-    }
+    const input = mcpSaveInput(form)
     setMcpBusy('form')
     const request = form.id ? api.mcp.update(form.id, input) : api.mcp.add(input)
     void request
@@ -330,8 +271,8 @@ export function McpTab({
 
   const removeMcp = (server: ExternalMcpServerRecord) => {
     if (!api || mcpBusy) return
-    if (confirmKey !== `mcp:${server.id}`) {
-      setConfirmKey(`mcp:${server.id}`)
+    if (confirmKey !== mcpRemoveConfirmKey(server.id)) {
+      setConfirmKey(mcpRemoveConfirmKey(server.id))
       return
     }
     setConfirmKey('')
@@ -355,8 +296,7 @@ export function McpTab({
       .checkUpdates()
       .then((list) => {
         setUpdates(list)
-        const count = list.filter((item) => item.hasUpdate).length
-        notify(count > 0 ? `${count} 个 MCP 有更新` : '内置 MCP 都是最新版本')
+        notify(mcpUpdatesMessage(list))
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '检查更新失败')))
       .finally(() => setUpdatesBusy(false))
@@ -370,13 +310,7 @@ export function McpTab({
       .then((updated) => {
         setMcp((list) => replaceById(list, updated))
         onSurfaceDirty()
-        setUpdates((list) =>
-          list.map((item) =>
-            item.id === updated.id
-              ? { ...item, currentVersion: updated.version, hasUpdate: false }
-              : item
-          )
-        )
+        setUpdates((list) => markMcpUpdated(list, updated))
         notify(`${updated.name} 已更新到 ${updated.version}`)
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, 'MCP 更新失败')))
@@ -423,7 +357,7 @@ export function McpTab({
           <button
             type="button"
             className="w1-capmini pri"
-            onClick={() => setForm({ ...EMPTY_FORM })}
+            onClick={() => setForm({ ...EMPTY_MCP_FORM })}
           >
             自定义 Server
           </button>
@@ -577,7 +511,7 @@ export function McpTab({
                 </select>
               </label>
             ) : null}
-            {form.transport === 'stdio' || form.auth === 'headers' ? (
+            {mcpFormShowsHeaders(form) ? (
               <label className="wide">
                 <span>请求头（KEY=VALUE，每行一个；留空保留旧值）</span>
                 <textarea
@@ -632,6 +566,8 @@ export function McpTab({
               const key = `mcp:${server.id}`
               const surfaceItem = surfaceMcp.find((item) => item.id === key)
               const surfaceIndex = surfaceMcp.findIndex((item) => item.id === key)
+              const badge = mcpOAuthBadge(server)
+              const tags = mcpToolTags(server)
               return (
                 <Fragment key={server.id}>
                   <div className="w1-caprow">
@@ -650,24 +586,8 @@ export function McpTab({
                       <span className="w1-captags">
                         <i>{server.source === 'catalog' ? '内置目录' : '自定义'}</i>
                         {server.auth === 'oauth' ? (
-                          <i
-                            className={
-                              server.oauth?.state === 'connected'
-                                ? 'oauth-ok'
-                                : server.oauth
-                                  ? 'warn'
-                                  : ''
-                            }
-                            title={server.oauth?.lastError || ''}
-                          >
-                            OAuth ·{' '}
-                            {server.oauth?.state === 'connected'
-                              ? '已连接'
-                              : server.oauth?.state === 'expired'
-                                ? '已过期'
-                                : server.oauth?.state === 'error'
-                                  ? '需重新登录'
-                                  : '未登录'}
+                          <i className={badge.className} title={badge.title}>
+                            {badge.label}
                           </i>
                         ) : null}
                         {server.targets !== 'both' ? (
@@ -687,10 +607,10 @@ export function McpTab({
                         {update?.hasUpdate ? (
                           <i className="warn">可更新 {update.latestVersion}</i>
                         ) : null}
-                        {server.toolNames.slice(0, 5).map((tool) => (
+                        {tags.visible.map((tool) => (
                           <i key={tool}>{tool}</i>
                         ))}
-                        {server.toolNames.length > 5 ? <i>+{server.toolNames.length - 5}</i> : null}
+                        {tags.overflow > 0 ? <i>+{tags.overflow}</i> : null}
                       </span>
                     </span>
                     <span className="w1-capactions">
@@ -717,12 +637,7 @@ export function McpTab({
                             className="w1-capmini"
                             disabled={surfaceIndex === 0 || priorityBusy === `move:${key}`}
                             aria-label={`${server.name} 上移`}
-                            title={
-                              surfaceIndex > 0 &&
-                              surfaceItem.preferred !== surfaceMcp[surfaceIndex - 1]?.preferred
-                                ? '首选分组固定置顶；先取消 ★ 再和其它项换位'
-                                : undefined
-                            }
+                            title={mcpMoveTitle(surfaceMcp, surfaceIndex, 'up')}
                             onClick={() => onMove(key, 'up')}
                           >
                             ↑
@@ -735,12 +650,7 @@ export function McpTab({
                               priorityBusy === `move:${key}`
                             }
                             aria-label={`${server.name} 下移`}
-                            title={
-                              surfaceIndex < surfaceMcp.length - 1 &&
-                              surfaceItem.preferred !== surfaceMcp[surfaceIndex + 1]?.preferred
-                                ? '首选分组固定置顶；先取消 ★ 再和其它项换位'
-                                : undefined
-                            }
+                            title={mcpMoveTitle(surfaceMcp, surfaceIndex, 'down')}
                             onClick={() => onMove(key, 'down')}
                           >
                             ↓
@@ -753,11 +663,7 @@ export function McpTab({
                         disabled={mcpBusy === server.id}
                         onClick={() => toggleMcp(server, !server.enabled)}
                       >
-                        {server.enabled
-                          ? '已启用'
-                          : confirmKey === `trust:mcp:${server.id}`
-                            ? '确认信任并启用'
-                            : '启用'}
+                        {mcpToggleLabel(server, confirmKey)}
                       </button>
                       {server.tools.length > 0 ? (
                         <button
@@ -813,17 +719,17 @@ export function McpTab({
                         type="button"
                         className="w1-capmini"
                         disabled={mcpBusy === server.id}
-                        onClick={() => setForm(formFromServer(server))}
+                        onClick={() => setForm(mcpFormFromServer(server))}
                       >
                         编辑
                       </button>
                       <button
                         type="button"
-                        className={`w1-capmini${confirmKey === `mcp:${server.id}` ? ' danger' : ''}`}
+                        className={`w1-capmini${confirmKey === mcpRemoveConfirmKey(server.id) ? ' danger' : ''}`}
                         disabled={mcpBusy === server.id}
                         onClick={() => removeMcp(server)}
                       >
-                        {confirmKey === `mcp:${server.id}` ? '确认移除' : '移除'}
+                        {mcpRemoveLabel(server, confirmKey)}
                       </button>
                     </span>
                     {surfaceItem?.preferred && surfaceItem.enabled ? (
