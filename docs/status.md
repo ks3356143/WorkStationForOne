@@ -2,7 +2,7 @@
 
 > 本文是当前实现与验证结果的唯一快照；README 与设计规格只保留产品概览和需求，不再复制版本号、功能清单与测试计数。条目按域分组，便于检索。
 >
-> 当前版本：**v0.97.28**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
+> 当前版本：**v0.97.29**。设计依据：[任务 × Agent 闭环设计](superpowers/specs/2026-12-01-task-agent-loop-design.md)。数据库 v57（`agent_sessions.task_id`）；无新 IPC 组与 preload 分组。v0.97.1 为审查修复批（批次 M 正确性 + 批次 A 机械清理）；v0.97.2–v0.97.4 为审查批次 B 的三条（迁移拆文件、store 切 slice、冒烟拆片段）；v0.97.20 为审查批次 C（事务统一与设置样式归位）；v0.97.21 起为审查批次 D 的逐组件下沉（D-1：NotesView；D-2：McpTab；D-3：PluginsTab；D-4：TasksView；D-5：AgentDock，纯逻辑进 lib，批次 D 已收官）；v0.97.5 起是冒烟固定 sleep 改条件等待与 flake 修复的逐域批次，都无数据库、IPC 或 preload 变更。
 
 ## 可靠性与发布
 
@@ -49,6 +49,8 @@
 - 已修复（0.97.27，本周回顾顺延）：`WeeklyReviewSheet.applyCarry` 原本用挂载时抓的 `snapshot.tasks` 算 patch，且无论写没写都 `setCarried(true)`——快照过期或任务不在其中时会漏写，界面却显示「已顺延」。现改为用当前 store 的任务经新的 `carryCandidates` 逐条算出可顺延项，`await updateTask` 拿落库结果，只把真正写成功的 id 标「已顺延」，汇总与复盘笔记同步用实际写入的 id；一行都没写成就不翻状态。`lib/carry-over.ts` 新增 `carryCandidates` 并补 6 项单测。验证：244 文件 / 1946 项单测、typecheck 与 Biome 无错误；冒烟该断言 detail 为 `2026-12-21 | 2026-12-21`。
 - 已加固（0.97.27，本机模型错误态测试缝）：原失败根因是这段开始时设置面板已开着且 `closeSettings()` 关不掉（3 次 Esc + 遮罩 mousedown 全部无效，trace 全程 `sheet=1`），卡片始终是已读成功的旧实例、从不重读，所以永远进不了错误态。现改为在 `openSettings()` 之后若仍无错误态卡片，就切到「能力中心」再切回「基础」——pane 按 `settingsTab` 分键，会强制重挂载重读，不依赖能否关闭面板。验证：修改后一轮冒烟 680/682（0 失败），本机模型那对通过。
 - 已加固（0.97.28，冒烟 rAF 暂停根因）：冒烟窗口透明 + 非激活 + 不进任务栏，Chromium 会间歇性判定它被遮挡并暂停 `requestAnimationFrame`——Motion 退场动画跑不完（面板残留在 DOM，表现为 `panes=2`），rAF 驱动的指针效果也不写入（聚光 `--spot-x` 一直是空）。`runtime-verify` 一直带着 `--disable-background-timer-throttling` / `--disable-backgrounding-occluded-windows` / `--disable-renderer-backgrounding`，而 `smoke.mjs` 什么都没带，其注释里「和冒烟的 backgroundThrottling=false 对齐」也是错的（冒烟并没有这个设置）。现给冒烟补上同一组开关并改正注释；同时把 `17-effects-daily`「卡片聚光写入指针坐标」改成最多 4 次重试派发。验证：连续两轮完整冒烟均 680/682（0 失败、2 跳过、零控制台错误），三条曾间歇失败的断言（聚光指针、顺延写入下周一、本机模型错误态）全部通过且 `panes=1`。
+- 已修复（0.97.29，perf 审计与门禁退出码）：`perf-audit.mjs` 与冒烟同样没带后台节流开关，透明非激活窗口被 Chromium 判定遮挡后暂停 rAF，滚动帧数恒为 0、任务勾选测出 7553ms——**门禁实际一直是失败的**（`PERF_GATE_FAILED`：三个滚动 `frames` 需 ≥10、`taskToggleMs` 需 ≤50）。补上与冒烟 / runtime-verify 相同的三个开关后：滚动 150 帧 avg 6.9ms / p95 7.1ms / max 7.2ms / jank 0，任务勾选 28ms，400 节点图谱布局 14ms / 就绪 78ms / 长任务 0，门禁通过。另一处：`quitForPerf` 原用 `process.exitCode + app.quit()`，Electron 退出时不带出非零码，**门禁失败时 `npm run perf` 仍退出 0，发布门禁检测不到 perf 失败**；改为照搬冒烟的 `app.exit(code)` + 手动 `before-quit` + cleanup，并用 `WS_PERF_INJECT_ZERO_FRAMES=1` 负例验证退出码为 1。
+- 验证（0.97.29，补齐全链）：`npm run release:check` 在 verify 段停下（249/250），失败项是「主题按钮切换耗时 ≤ 3 帧」实测 62.4ms——该断言对 CPU 负载敏感，单独跑 `npm run verify` 为 250/250，属链内负载而非回归。随后单独补跑：`npm run perf` 通过（见上）；`npm run package` 生成便携包并启动验证通过；`npm run package:smoke` 通过（`booted: true`、`readyState: complete`、`errors: []`，无 `require` / `process` 泄漏）。
 
 ## 数据 · 外壳 · 持久化
 

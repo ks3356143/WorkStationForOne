@@ -277,9 +277,16 @@ async function run() {
 }
 
 const quitForPerf = (code) => {
-  process.exitCode = code
-  if (app.isReady()) app.quit()
-  else app.exit(code)
+  // 不能用 process.exitCode + app.quit()：Electron 退出时不会把非零码带出来，发布门禁就检测不到 perf 失败。
+  // app.exit 不触发 before-quit / will-quit：先手动关库（主进程的 before-quit 处理器），再清临时目录，
+  // 否则 Windows 上文件仍被占用、目录会残留在 %TEMP%。
+  try {
+    app.emit('before-quit', { preventDefault() {} })
+  } catch {
+    // 退出路径不再抛错
+  }
+  cleanup()
+  app.exit(code)
 }
 
 run()
