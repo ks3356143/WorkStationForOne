@@ -2,15 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { PinIcon } from './Glyphs'
 import { StatePlaceholder } from './StatePlaceholder'
 import { sharedElementName } from '../lib/shared-element'
-
-export interface NoteListRow {
-  id: string
-  text: string
-  time: string
-  tag?: string
-  pinned: boolean
-  snippet?: string
-}
+import type { NoteListRow } from '../lib/note-rows'
 
 interface NoteListProps {
   rows: NoteListRow[]

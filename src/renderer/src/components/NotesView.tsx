@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
-import type { NotePatch, NoteRecord, NoteSearchHit, NoteTags } from '@shared/ipc'
+import type { NotePatch, NoteTags } from '@shared/ipc'
 import { useWorkstation } from '../store/useWorkstation'
 import { useListAnimate } from '../lib/use-list-animate'
 import {
@@ -14,6 +14,21 @@ import {
 import { noteToCard } from '../lib/note-card'
 import { saveNoteDetail } from '../lib/note-detail-save'
 import {
+  noteCountLabel,
+  noteEmptyLabel,
+  noteEndLabel,
+  noteFooterHints,
+  type NoteListMode
+} from '../lib/note-list-copy'
+import {
+  hitsToRows,
+  memorySearchRows,
+  notesToRows,
+  toggleRowPin,
+  type NoteListRow
+} from '../lib/note-rows'
+import { createSearchSequence, planNoteSearch, type SearchSequence } from '../lib/note-search'
+import {
   createSharedTransitionTracker,
   sharedElementName,
   sharedTransitionAvailable,
@@ -23,33 +38,10 @@ import {
 import { PlusIcon } from './Glyphs'
 import { NoteDetail, type NoteDetailValue } from './NoteDetail'
 import { NoteGraphView } from './note-graph/NoteGraphView'
-import { NoteList, NoteListFooter, type NoteListRow } from './NoteList'
-
-type Mode = 'browse' | 'search'
+import { NoteList, NoteListFooter } from './NoteList'
 
 const PAGE_SIZE = 60
 const SEARCH_LIMIT = 60
-
-export function notesToRows(notes: NoteRecord[]): NoteListRow[] {
-  return notes.map((note) => ({
-    id: note.id,
-    text: note.text,
-    time: note.time,
-    tag: note.tag,
-    pinned: note.pinned === true
-  }))
-}
-
-export function hitsToRows(hits: NoteSearchHit[]): NoteListRow[] {
-  return hits.map((hit) => ({
-    id: hit.id,
-    text: hit.text,
-    time: hit.time,
-    tag: hit.tag,
-    pinned: hit.pinned === true,
-    snippet: hit.snippet
-  }))
-}
 
 export function NotesView() {
   const api = typeof window === 'undefined' ? undefined : window.ws?.notes
@@ -67,7 +59,7 @@ export function NotesView() {
   const composeAgent = useWorkstation((state) => state.composeAgent)
 
   const [query, setQuery] = useState('')
-  const [mode, setMode] = useState<Mode>('browse')
+  const [mode, setMode] = useState<NoteListMode>('browse')
   const [graphOpen, setGraphOpen] = useState(false)
   const [graphDirection, setGraphDirection] = useState<MotionDirection>(1)
   const reduceMotion = motionDisabled()
@@ -99,7 +91,9 @@ export function NotesView() {
   const tagBarAnim = useListAnimate<HTMLDivElement>()
   const [pinningId, setPinningId] = useState<string | null>(null)
   const offsetRef = useRef(0)
-  const searchSeq = useRef(0)
+  const searchSeqRef = useRef<SearchSequence | null>(null)
+  searchSeqRef.current ??= createSearchSequence()
+  const searchSeq = searchSeqRef.current
   const revisionRef = useRef(noteRevision)
   const noticeTimer = useRef<number | null>(null)
   // 用 ref 而不是 state 做互斥：清空搜索时要在同一次提交里取消在途加载，
@@ -204,11 +198,11 @@ export function NotesView() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 依赖刻意收窄到 query/searchRefresh/activeTag；loadPage 依赖 loading，展开会重复触发搜索
   useEffect(() => {
-    const trimmed = query.trim()
+    const plan = planNoteSearch(query, Boolean(api))
 
-    if (!trimmed) {
+    if (plan.kind === 'browse') {
       // 清空查询同时作废在途搜索，否则迟到的搜索结果会盖掉浏览列表。
-      searchSeq.current += 1
+      searchSeq.invalidate()
       loadingRef.current = false
       if (api) void loadPage(true)
       else {
@@ -220,35 +214,33 @@ export function NotesView() {
     }
 
     if (!api) {
-      const needle = trimmed.toLowerCase()
-      const hits = memoryNotes.filter((note) => note.text.toLowerCase().includes(needle))
-      const rowsFromMemory = notesToRows(hits).map((row) => ({ ...row, snippet: row.text }))
+      const rowsFromMemory = memorySearchRows(memoryNotes, plan.query)
       setRows(rowsFromMemory)
       setTotal(rowsFromMemory.length)
       setMode('search')
       return
     }
 
-    const seq = ++searchSeq.current
+    const seq = searchSeq.next()
     loadingRef.current = true
     setLoading(true)
     setError(null)
     const timer = window.setTimeout(() => {
       void api
-        .search(trimmed, SEARCH_LIMIT, activeTag ?? undefined)
+        .search(plan.query, SEARCH_LIMIT, activeTag ?? undefined)
         .then((hits) => {
-          if (seq !== searchSeq.current) return
+          if (!searchSeq.isCurrent(seq)) return
           setRows(hitsToRows(hits))
           setTotal(hits.length)
           setMode('search')
         })
         .catch((cause) => {
-          if (seq !== searchSeq.current) return
+          if (!searchSeq.isCurrent(seq)) return
           console.error('[notes] 搜索失败', cause)
           setError('搜索失败')
         })
         .finally(() => {
-          if (seq === searchSeq.current) {
+          if (searchSeq.isCurrent(seq)) {
             loadingRef.current = false
             setLoading(false)
           }
@@ -258,7 +250,7 @@ export function NotesView() {
     return () => {
       window.clearTimeout(timer)
       // 被取消的搜索要自己收掉载入态与互斥标记，否则页面会一直停在「载入中」。
-      if (seq === searchSeq.current) {
+      if (searchSeq.isCurrent(seq)) {
         loadingRef.current = false
         setLoading(false)
       }
@@ -278,6 +270,7 @@ export function NotesView() {
   }, [noteJump, clearNoteJump])
 
   const hasMore = mode === 'browse' && rows.length < total
+  const footer = noteFooterHints({ graphOpen, mode, activeTag })
 
   const openDetail = (row: NoteListRow, source: HTMLElement | null) => {
     setReturningNoteId(null)
@@ -351,9 +344,7 @@ export function NotesView() {
   const togglePin = (row: NoteListRow) => {
     if (pinningId) return
     setPinningId(row.id)
-    setRows((current) =>
-      current.map((item) => (item.id === row.id ? { ...item, pinned: !item.pinned } : item))
-    )
+    setRows((current) => toggleRowPin(current, row.id))
     toggleNotePin(row.id)
     flash(row.pinned ? '已取消置顶' : '已置顶')
   }
@@ -420,11 +411,13 @@ export function NotesView() {
           </div>
           <div className="w1-nvheadright">
             <span className="w1-nvcount">
-              {graphOpen
-                ? '关系图谱'
-                : mode === 'search'
-                  ? `命中 ${total}${total >= SEARCH_LIMIT ? '+' : ''}`
-                  : `共 ${total} 条 · 已载入 ${rows.length}`}
+              {noteCountLabel({
+                graphOpen,
+                mode,
+                total,
+                visible: rows.length,
+                searchLimit: SEARCH_LIMIT
+              })}
             </span>
             <div className="w1-nvmodes" role="group" aria-label="笔记显示模式">
               {(
@@ -560,12 +553,8 @@ export function NotesView() {
                   registerTitle={registerNoteTitle}
                   returningNoteId={returningNoteId}
                   pinningId={pinningId}
-                  emptyLabel={activeTag ? `标签 #${activeTag} 下还没有笔记。` : undefined}
-                  endLabel={
-                    !hasMore && rows.length > 0
-                      ? `// END · ${mode === 'search' ? '命中' : '共'} ${total} 条`
-                      : undefined
-                  }
+                  emptyLabel={noteEmptyLabel(activeTag)}
+                  endLabel={noteEndLabel({ hasMore, visible: rows.length, mode, total })}
                 />
 
                 {hasMore ? (
@@ -582,16 +571,8 @@ export function NotesView() {
         </AnimatePresence>
 
         <div className="w1-nvfoot">
-          <span>{graphOpen ? '双链来自 [[笔记首行]]' : '本地 SQLite · trigram 全文索引'}</span>
-          <span>
-            {graphOpen
-              ? '滚轮缩放 · 拖拽平移 · 点击打开笔记'
-              : mode === 'search'
-                ? '两字以内自动回退模糊匹配'
-                : activeTag
-                  ? `标签 #${activeTag} · 置顶优先`
-                  : '置顶优先 · 按更新时间排序'}
-          </span>
+          <span>{footer.left}</span>
+          <span>{footer.right}</span>
         </div>
       </div>
 
