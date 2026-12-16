@@ -44,4 +44,35 @@ describe('enablePluginForAgent', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('同步 Codex 技能失败'))
     expect(setPluginEnabled).toHaveBeenCalledWith('p@m', true, undefined, 'codex')
   })
+
+  it('Codex 含 hooks / MCP 的未信任插件启用需要确认信任', () => {
+    mocks.syncPluginSkills.mockReturnValue({ synced: [], removed: [], errors: [] })
+    const setPluginEnabled = vi.fn()
+    const center = {
+      repository: {
+        findPlugin: vi.fn(() => ({
+          id: 'risky@m',
+          installPath: 'C:/x',
+          hasHooks: true,
+          hasMcp: false,
+          trusted: false
+        })),
+        setPluginEnabled
+      },
+      codexHome: 'C:/codex-home',
+      agentDir: 'C:/app'
+    } as never
+    expect(() => enablePluginForAgent(center, 'risky@m', 'codex', true)).toThrow(/信任/)
+    expect(mocks.setCodexPluginEnabled).not.toHaveBeenCalled()
+
+    enablePluginForAgent(center, 'risky@m', 'codex', true, true)
+    expect(mocks.setCodexPluginEnabled).toHaveBeenCalledWith(
+      'C:/codex-home',
+      'risky',
+      'm',
+      true,
+      'C:/app'
+    )
+    expect(setPluginEnabled).toHaveBeenCalledWith('risky@m', true, true, 'codex')
+  })
 })

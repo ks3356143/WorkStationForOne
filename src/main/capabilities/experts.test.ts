@@ -66,6 +66,15 @@ describe('ExpertService', () => {
     expect(() => svc.importMarkdown('没有 frontmatter')).toThrow()
   })
 
+  it('导入时净化 id：超长或含路径字符的名字仍可删除', () => {
+    const repo = seedRepo()
+    const { svc } = service(repo)
+    const saved = svc.importMarkdown(md(`a/${'x'.repeat(200)}`))
+    expect(saved.id.length).toBeLessThanOrEqual(120)
+    expect(saved.id).not.toContain('/')
+    expect(svc.remove(saved.id)).toBe(true)
+  })
+
   it('importMarkdown 与内置 id 冲突加后缀，自定义同 id 更新', () => {
     const repo = seedRepo()
     const { svc } = service(repo)

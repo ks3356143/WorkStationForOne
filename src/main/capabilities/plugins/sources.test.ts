@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { parseMarketplace, resolvePluginSource, sourceSlug, validateSourceUrl } from './sources'
+import {
+  parseMarketplace,
+  resolvePluginSource,
+  sourceSlug,
+  validateSourceRef,
+  validateSourceUrl
+} from './sources'
 
 describe('validateSourceUrl', () => {
   it('接受 owner/repo、HTTPS、SSH 与本地绝对路径', () => {
@@ -15,6 +21,19 @@ describe('validateSourceUrl', () => {
     expect(validateSourceUrl('./local')).toContain('绝对路径')
     expect(validateSourceUrl('https://x/y --upload-pack=evil')).toContain('非法字符')
     expect(validateSourceUrl('owner/repo; rm -rf /')).toContain('非法字符')
+  })
+})
+
+describe('validateSourceRef', () => {
+  it('接受普通分支 / 标签，拒绝选项注入与越界字符', () => {
+    expect(validateSourceRef('')).toBe('')
+    expect(validateSourceRef('main')).toBe('')
+    expect(validateSourceRef('feature/x-1.2')).toBe('')
+    expect(validateSourceRef('v1.0.0')).toBe('')
+    expect(validateSourceRef('--upload-pack=evil')).toContain('分支')
+    expect(validateSourceRef('-c')).toContain('分支')
+    expect(validateSourceRef('a..b')).toContain('分支')
+    expect(validateSourceRef('a b')).toContain('分支')
   })
 })
 

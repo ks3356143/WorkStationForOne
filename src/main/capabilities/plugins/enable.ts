@@ -13,10 +13,15 @@ export function enablePluginForAgent(
   center: CapabilityCenter,
   id: string,
   agent: PluginAgent,
-  enabled: boolean
+  enabled: boolean,
+  trust = false
 ): void {
   const plugin = center.repository.findPlugin(id, agent)
   if (!plugin) throw new Error('插件未安装')
+  const risky = plugin.hasHooks || plugin.hasMcp
+  if (enabled && risky && !plugin.trusted && !trust) {
+    throw new Error('这个插件包含 hooks 或 MCP，需要先确认信任')
+  }
   if (agent === 'codex') {
     const { name, market } = splitPluginId(id)
     setCodexPluginEnabled(center.codexHome, name, market, enabled, center.agentDir)
@@ -32,8 +37,8 @@ export function enablePluginForAgent(
     } else {
       removeSyncedSkills(center.codexHome, id)
     }
-    center.repository.setPluginEnabled(id, enabled, undefined, agent)
+    center.repository.setPluginEnabled(id, enabled, enabled && risky ? true : undefined, agent)
     return
   }
-  center.plugins.setEnabled(id, enabled)
+  center.plugins.setEnabled(id, enabled, trust)
 }

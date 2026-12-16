@@ -382,6 +382,7 @@ export interface CapabilityApi {
     id: string
     agent: PluginAgent
     enabled: boolean
+    trust?: boolean
   }) => Promise<SkillRecord | undefined>
   removePlugin: (input: { id: string; agent: PluginAgent }) => Promise<void>
   checkUpdates: () => Promise<UpdateCandidateRecord[]>

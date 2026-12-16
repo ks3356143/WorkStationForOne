@@ -22,6 +22,17 @@ export interface ExpertServiceDeps {
   writeExport: (defaultName: string, content: string) => Promise<AgentExportResult>
 }
 
+/** 导入的 Markdown 里的 name 会成为 id：先去路径 / 控制字符并限长，免得后续删不掉。 */
+function safeExpertId(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[\\/:*?"<>|]/g, '-')
+    .replace(/\p{Cc}/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 116)
+  return cleaned || 'expert'
+}
+
 /** 专家 = 人设 + 默认 skill/MCP 组合 + ★优先；内置不入库，列表时合并。 */
 export class ExpertService {
   constructor(private readonly deps: ExpertServiceDeps) {}
@@ -49,11 +60,12 @@ export class ExpertService {
   importMarkdown(text: string): ExpertRecord {
     const parsed = parseExpertMarkdown(text)
     if (!parsed) throw new Error('不是有效的专家 Markdown（需 frontmatter 与正文人设）')
-    let id = parsed.id
+    const baseId = safeExpertId(parsed.id)
+    let id = baseId
     if (BUILTIN_EXPERTS.some((def) => def.id === id)) {
       let n = 2
-      while (BUILTIN_EXPERTS.some((def) => def.id === `${parsed.id}-${n}`)) n += 1
-      id = `${parsed.id}-${n}`
+      while (BUILTIN_EXPERTS.some((def) => def.id === `${baseId}-${n}`)) n += 1
+      id = `${baseId}-${n}`
     }
     return this.deps.repository.saveExpert({
       id,

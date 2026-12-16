@@ -68,6 +68,16 @@ describe('githubSlug', () => {
 })
 
 describe('PluginSourceService', () => {
+  it('添加源时拒绝以 - 开头的 ref', async () => {
+    const { base, db, repository, service } = setup()
+    const market = makeMarketplace(join(base, 'local-market'))
+    await expect(
+      service.add({ name: 'evil', url: market, ref: '--upload-pack=evil' })
+    ).rejects.toThrow(/分支/)
+    expect(repository.listSources()).toEqual([])
+    db.close()
+  })
+
   it('添加本地目录源后入库并读到插件清单', async () => {
     const { base, db, repository, service } = setup()
     const market = makeMarketplace(tempDir('wsfo-market-'))

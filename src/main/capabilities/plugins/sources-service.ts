@@ -12,6 +12,7 @@ import {
   refreshSource,
   resolvePluginSource,
   sourceSlug,
+  validateSourceRef,
   validateSourceUrl,
   type MarketplacePlugin
 } from './sources'
@@ -79,6 +80,8 @@ export class PluginSourceService {
     const invalid = validateSourceUrl(input.url)
     if (invalid) throw new Error(invalid)
     const ref = (input.ref ?? '').trim()
+    const refInvalid = validateSourceRef(ref)
+    if (refInvalid) throw new Error(refInvalid)
     const url = input.url.trim()
     const root = join(this.sourceRoot, sourceSlug(name))
     if (existsSync(root)) {

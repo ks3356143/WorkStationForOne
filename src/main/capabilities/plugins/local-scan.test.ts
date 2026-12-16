@@ -171,6 +171,9 @@ describe('scanCodexLocal', () => {
     const pdf = result.plugins.find((plugin) => plugin.id === 'pdf@openai-bundled')
     expect(pdf).toMatchObject({ name: 'pdf', market: 'openai-bundled', enabled: true })
     expect(pdf?.version).toBe('2.0.1')
+    expect(pdf?.installPath).toBe(
+      join(root, '.codex', 'plugins', 'cache', 'openai-bundled', 'pdf', '2.0.1')
+    )
     expect(
       result.plugins.find((plugin) => plugin.id === 'spreadsheets@openai-bundled')?.enabled
     ).toBe(false)

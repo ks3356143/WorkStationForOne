@@ -24,6 +24,16 @@ export function validateSourceUrl(value: string): string {
   return '源地址需为 owner/repo、HTTPS / SSH 地址或绝对路径'
 }
 
+/** 分支 / 标签名：不能以 - 开头（会被 git 当选项），也不能含 .. 或非法字符。 */
+export function validateSourceRef(value: string): string {
+  const ref = value.trim()
+  if (!ref) return ''
+  if (ref.length > 200) return '分支 / 标签名过长'
+  if (ref.startsWith('-')) return '分支 / 标签名不能以 - 开头'
+  if (ref.includes('..') || !/^[A-Za-z0-9._/@+-]+$/.test(ref)) return '分支 / 标签名包含非法字符'
+  return ''
+}
+
 export function isLocalPath(url: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(url) || url.startsWith('\\\\') || isAbsolute(url)
 }

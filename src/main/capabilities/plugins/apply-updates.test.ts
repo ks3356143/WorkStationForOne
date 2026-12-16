@@ -1,6 +1,17 @@
-import { describe, expect, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyUpdates, type UpdateDeps } from './apply-updates'
 import type { UpdateCandidate } from '../updates'
+
+const syncMock = vi.hoisted(() => ({ syncPluginSkills: vi.fn() }))
+vi.mock('./codex-skills', () => ({ syncPluginSkills: syncMock.syncPluginSkills }))
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 
 function deps(overrides: Partial<UpdateDeps> = {}): UpdateDeps {
   return {
@@ -105,5 +116,24 @@ describe('applyUpdates', () => {
     const outcome = await applyUpdates([plugin('codex')], d)
     // listCodexInstalled 读的是真实 codexHome（此处为空），因此这一条应失败
     expect(outcome.failed[0].reason).toContain('没有在磁盘上找到')
+  })
+
+  it('Codex 更新后技能同步失败会记入失败明细，但仍更新索引', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'wsfo-upd-codex-'))
+    dirs.push(home)
+    mkdirSync(join(home, 'plugins', 'cache', 'market', 'demo', '2.0.0'), { recursive: true })
+    syncMock.syncPluginSkills.mockReturnValue({ synced: [], removed: [], errors: ['demo: EACCES'] })
+    const upsertPlugin = vi.fn()
+    const d = deps({
+      codexHome: home,
+      repository: {
+        findPlugin: vi.fn(() => ({ enabled: true })),
+        upsertPlugin
+      } as unknown as UpdateDeps['repository']
+    })
+    const outcome = await applyUpdates([plugin('codex')], d)
+    expect(upsertPlugin).toHaveBeenCalled()
+    expect(outcome.failed[0]?.reason).toContain('技能同步失败')
+    syncMock.syncPluginSkills.mockReset()
   })
 })

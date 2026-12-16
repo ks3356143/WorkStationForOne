@@ -15,13 +15,9 @@ import {
 import { detectComponents, splitPluginId } from '../capabilities/plugins/components'
 import { scanClaudeLocal, scanCodexLocal } from '../capabilities/plugins/local-scan'
 import { enablePluginForAgent } from '../capabilities/plugins/enable'
-import {
-  removeSyncedSkills,
-  syncedSkillsOf,
-  syncPluginSkills
-} from '../capabilities/plugins/codex-skills'
+import { removeSyncedSkills, syncedSkillsOf } from '../capabilities/plugins/codex-skills'
 import { listCodexInstalled, reconcile } from '../capabilities/plugins/adapters'
-import { assertId, assertRecord } from '../validate'
+import { assertBoolean, assertId, assertRecord } from '../validate'
 import { recordSettings } from './settings-audit'
 
 const IPC = IPC_CHANNELS
@@ -130,20 +126,32 @@ export function registerPluginHandlers(
     )
     for (const plugin of merged) {
       const { name, market } = splitPluginId(plugin.id)
-      // 磁盘有、库里没有时补录，供启停与卸载使用
-      if (!plugin.inDb) {
+      const stored = center.repository.findPlugin(plugin.id, 'codex')
+      const detected =
+        plugin.installPath && !plugin.missingOnDisk
+          ? detectComponents(plugin.installPath)
+          : stored
+            ? { components: stored.components, hasHooks: stored.hasHooks, hasMcp: stored.hasMcp }
+            : { components: [], hasHooks: false, hasMcp: false }
+      const flagsDiffer =
+        !stored ||
+        stored.hasHooks !== detected.hasHooks ||
+        stored.hasMcp !== detected.hasMcp ||
+        stored.components.join(',') !== detected.components.join(',')
+      // 磁盘有、库里没有时补录；组件 / 风险标志也会随磁盘内容更新，供启停信任门与列表使用
+      if (flagsDiffer) {
         center.repository.upsertPlugin({
           id: plugin.id,
           name,
-          description: '',
+          description: stored?.description ?? '',
           version: plugin.version,
           marketplace: market,
-          installPath: plugin.installPath ?? '',
-          components: [],
-          hasHooks: false,
-          hasMcp: false,
-          enabled: plugin.enabled,
-          trusted: false,
+          installPath: plugin.installPath ?? stored?.installPath ?? '',
+          components: detected.components,
+          hasHooks: detected.hasHooks,
+          hasMcp: detected.hasMcp,
+          enabled: stored ? stored.enabled : plugin.enabled,
+          trusted: stored?.trusted ?? false,
           agent: 'codex'
         })
       }
@@ -156,10 +164,10 @@ export function registerPluginHandlers(
         enabled: plugin.enabled,
         trusted: plugin.trusted,
         missingOnDisk: plugin.missingOnDisk,
-        adopted: !plugin.inDb,
-        components: [],
-        hasHooks: false,
-        hasMcp: false,
+        adopted: !stored,
+        components: detected.components,
+        hasHooks: detected.hasHooks,
+        hasMcp: detected.hasMcp,
         installPath: plugin.installPath ?? '',
         syncedSkills: syncedSkillsOf(center.codexHome, plugin.id)
       })
@@ -183,7 +191,8 @@ export function registerPluginHandlers(
       agentDir: center.agentDir,
       codexHome: center.codexHome,
       registerMarket: async (market, root) => {
-        await sources.register(market, root)
+        const errors = await sources.register(market, root)
+        if (errors.length > 0) throw new Error(errors.join('；'))
       },
       installFromDirectory: (target, source, meta) => {
         const dir = copyPluginSnapshot(
@@ -217,14 +226,7 @@ export function registerPluginHandlers(
           trusted: false,
           agent: target
         })
-        // Codex 只扫描 <CODEX_HOME>/skills，软链不生效，必须复制一份
-        if (target === 'codex') {
-          syncPluginSkills({
-            codexHome: center.codexHome,
-            pluginRoot: dir,
-            pluginId: meta.id
-          })
-        }
+        // 导入后是停用态；Codex 的 skills 副本等用户显式启用（并经信任门）时再同步
       }
     })
     record(
@@ -265,9 +267,11 @@ export function registerPluginHandlers(
   ipcMain.handle(IPC.capabilityPluginSetEnabled, (_event, value: unknown) => {
     const input = assertRecord(value, '插件启停参数')
     const id = assertLongId(input.id, '插件 id')
-    const agent = input.agent === 'codex' ? 'codex' : 'claude'
-    const enabled = input.enabled === true
-    enablePluginForAgent(center, id, agent, enabled)
+    const agent = input.agent === 'codex' ? 'codex' : input.agent === 'claude' ? 'claude' : null
+    if (!agent) throw new TypeError('Agent 无效')
+    const enabled = assertBoolean(input.enabled, '插件状态')
+    const trust = input.trust === true
+    enablePluginForAgent(center, id, agent, enabled, trust)
     record(enabled ? 'plugin.enable' : 'plugin.disable', id)
     return center.repository.findPlugin(id, agent)
   })

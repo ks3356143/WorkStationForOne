@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { PluginAgent } from '@shared/ipc'
+import { compareVersion } from './adapters'
 import { splitPluginId } from './components'
 
 export interface LocalMarketplace {
@@ -124,13 +125,14 @@ export function scanCodexLocal(root = scanRoot()): LocalScanResult {
   for (const entry of parsePluginTables(text)) {
     const { name, market } = splitPluginId(entry.selector)
     if (!name) continue
+    const version = cacheVersion(base, market, name)
     result.plugins.push({
       id: entry.selector,
       name,
       market,
-      version: cacheVersion(base, market, name),
+      version,
       enabled: entry.enabled,
-      installPath: cachePath(base, market, name)
+      installPath: cachePath(base, market, name, version)
     })
   }
   return result
@@ -197,8 +199,9 @@ function unquote(value: string): string {
   return trimmed
 }
 
-function cachePath(base: string, market: string, name: string): string {
-  const dir = join(base, 'plugins', 'cache', market, name)
+function cachePath(base: string, market: string, name: string, version: string): string {
+  if (!version) return ''
+  const dir = join(base, 'plugins', 'cache', market, name, version)
   return existsSync(dir) ? dir : ''
 }
 
@@ -207,7 +210,7 @@ function cacheVersion(base: string, market: string, name: string): string {
   if (!existsSync(dir)) return ''
   try {
     const versions = readdirSafe(dir)
-    return versions.sort().at(-1) ?? ''
+    return [...versions].sort((a, b) => compareVersion(b, a))[0] ?? ''
   } catch {
     return ''
   }

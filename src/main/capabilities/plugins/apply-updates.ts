@@ -91,13 +91,14 @@ async function applyOne(item: UpdateCandidate, deps: UpdateDeps): Promise<string
     const installed = listCodexInstalled(deps.codexHome).find((plugin) => plugin.id === item.id)
     if (!installed) throw new Error('重装后没有在磁盘上找到该插件')
     const stored = deps.repository.findPlugin(item.id, 'codex')
+    let syncErrors: string[] = []
     // 内容变了就重新复制 skill：停用状态下不复制，启用由用户再点
     if (stored?.enabled && installed.installPath) {
-      syncPluginSkills({
+      syncErrors = syncPluginSkills({
         codexHome: deps.codexHome,
         pluginRoot: installed.installPath,
         pluginId: item.id
-      })
+      }).errors
     }
     deps.repository.upsertPlugin({
       id: item.id,
@@ -113,6 +114,9 @@ async function applyOne(item: UpdateCandidate, deps: UpdateDeps): Promise<string
       trusted: stored?.trusted ?? false,
       agent: 'codex'
     })
+    if (syncErrors.length > 0) {
+      throw new Error(`技能同步失败：${syncErrors.join('；')}`)
+    }
     return installed.version
   }
 

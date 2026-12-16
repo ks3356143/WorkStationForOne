@@ -218,10 +218,17 @@ export function CapabilityPanel({ notify }: CapabilityPanelProps) {
     setSurfaceBusy(`skill:${skill.id}`)
     const request =
       skill.agent === 'codex'
-        ? api.setPluginEnabled({ id: skill.id, agent: 'codex', enabled: enable }).then(() => {
-            // 列表单独刷新；工具面由下面的链路统一取一次，避免重复请求
-            refreshPluginLists()
-          })
+        ? api
+            .setPluginEnabled({
+              id: skill.id,
+              agent: 'codex',
+              enabled: enable,
+              trust: enable && trust
+            })
+            .then(() => {
+              // 列表单独刷新；工具面由下面的链路统一取一次，避免重复请求
+              refreshPluginLists()
+            })
         : api.skills.setEnabled(skill.id, enable, enable && trust).then((updated) => {
             setSkills((list) => replaceById(list, updated))
           })

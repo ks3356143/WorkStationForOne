@@ -15,6 +15,7 @@ import {
   refreshSource,
   resolvePluginSource,
   sourceSlug,
+  validateSourceRef,
   validateSourceUrl
 } from './plugins/sources'
 
@@ -99,6 +100,8 @@ export class ExpertMarketService {
     const invalid = validateSourceUrl(input.url)
     if (invalid) throw new Error(invalid)
     const ref = (input.ref ?? '').trim()
+    const refInvalid = validateSourceRef(ref)
+    if (refInvalid) throw new Error(refInvalid)
     const url = input.url.trim()
     const local = isLocalPath(url)
     const root = local ? url : join(this.sourceRoot, sourceSlug(name))
