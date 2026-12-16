@@ -22,6 +22,10 @@ export function userVersion(db: DatabaseSync): number {
 
 export function migrate(db: DatabaseSync, migrations: Migration[] = MIGRATIONS): number {
   let current = userVersion(db)
+  const latest = migrations.reduce((max, migration) => Math.max(max, migration.version), 0)
+  if (current > latest) {
+    throw new Error(`数据库版本（v${current}）高于当前应用支持的 v${latest}，请升级应用后再打开`)
+  }
   const pending = migrations
     .filter((migration) => migration.version > current)
     .sort((a, b) => a.version - b.version)
@@ -73,10 +77,21 @@ function backupBeforeMigrate(db: DatabaseSync, version: number): void {
 function pruneBackups(file: string): void {
   const dir = dirname(file)
   const prefix = `${basename(file)}.v`
+  // 版本号变长后字典序不再等于时间序（v10 会排在 v9 前面），按名称里的时间戳排
   const backups = readdirSync(dir)
     .filter((name) => name.startsWith(prefix) && name.endsWith('.bak'))
-    .sort()
-  for (const name of backups.slice(0, Math.max(0, backups.length - 3))) {
-    unlinkSync(join(dir, name))
+    .map((name) => {
+      const rest = name.slice(prefix.length, -'.bak'.length)
+      const dash = rest.indexOf('-')
+      const parsed = dash >= 0 ? Number.parseInt(rest.slice(0, dash), 10) : 0
+      return {
+        name,
+        version: Number.isFinite(parsed) ? parsed : 0,
+        stamp: dash >= 0 ? rest.slice(dash + 1) : rest
+      }
+    })
+    .sort((a, b) => a.stamp.localeCompare(b.stamp) || a.version - b.version)
+  for (const item of backups.slice(0, Math.max(0, backups.length - 3))) {
+    unlinkSync(join(dir, item.name))
   }
 }

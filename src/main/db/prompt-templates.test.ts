@@ -57,6 +57,12 @@ describe('PromptTemplateRepository', () => {
     expect(t.body.length).toBe(20_000)
   })
 
+  it('带不存在的 id 更新时报错，不悄悄新建', () => {
+    const repo = seed()
+    expect(() => repo.save({ id: 'missing-id', name: 'x', body: 'y' })).toThrow(/不存在/)
+    expect(repo.list().length).toBe(0)
+  })
+
   it('remove 删除并返回是否命中', () => {
     const repo = seed()
     const a = repo.save({ name: '审查', body: 'x' })

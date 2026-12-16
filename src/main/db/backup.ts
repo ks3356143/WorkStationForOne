@@ -31,14 +31,19 @@ export function backupDirFor(dbFile: string): string {
 export function listBackups(dir: string): string[] {
   if (!existsSync(dir)) return []
   return readdirSync(dir)
-    .filter((name) => name.startsWith(PREFIX) && name.endsWith('.db'))
+    .filter((name) => isBackupFileName(name))
     .sort()
 }
 
-export function pruneBackups(dir: string, keep = KEEP_BACKUPS): string[] {
+export function pruneBackups(dir: string, keep = KEEP_BACKUPS, protect: string[] = []): string[] {
   const files = listBackups(dir)
+  const protectedNames = new Set(protect)
+  const excess = Math.max(0, files.length - keep)
   const removed: string[] = []
-  for (const name of files.slice(0, Math.max(0, files.length - keep))) {
+  if (excess === 0) return removed
+  for (const name of files) {
+    if (removed.length >= excess) break
+    if (protectedNames.has(name)) continue
     try {
       unlinkSync(join(dir, name))
       removed.push(name)
@@ -108,7 +113,12 @@ export function backupEntries(dir: string): BackupEntry[] {
  * 恢复前留一份当前库的快照。文件名带 -pre，设置页会标成「恢复前快照」，
  * 也可以再次被恢复。
  */
-export function createSafetyBackup(db: DatabaseSync, dir: string, now = new Date()): string {
+export function createSafetyBackup(
+  db: DatabaseSync,
+  dir: string,
+  now = new Date(),
+  protect?: string
+): string {
   mkdirSync(dir, { recursive: true })
   const base = backupFileName(now).replace(/\.db$/, '')
   let file = join(dir, `${base}-pre.db`)
@@ -118,6 +128,6 @@ export function createSafetyBackup(db: DatabaseSync, dir: string, now = new Date
     file = join(dir, `${base}-pre-${index}.db`)
   }
   db.exec(`VACUUM INTO ${quoteIdentifier(file)}`)
-  pruneBackups(dir)
+  pruneBackups(dir, KEEP_BACKUPS, protect ? [protect] : [])
   return file
 }

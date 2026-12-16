@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -511,6 +511,30 @@ describe('迁移前备份', () => {
     const before = readdirSync(dir).filter((name) => name.endsWith('.bak')).length
     migrate(db)
     expect(readdirSync(dir).filter((name) => name.endsWith('.bak')).length).toBe(before)
+    db.close()
+  })
+
+  it('迁移前备份按时间裁剪，不因版本号字典序误删刚生成的快照', () => {
+    const dir = tempDir()
+    const file = join(dir, 'workstation.db')
+    const db = openDatabase(file)
+    db.exec('PRAGMA user_version = 1')
+    for (const day of ['01', '02', '03']) {
+      // 名称里的版本号 9 在字典序上大于新快照的 1，但时间更早
+      writeFileSync(join(dir, `workstation.db.v9-2026-01-${day}T00-00-00-000Z.bak`), 'old')
+    }
+    migrate(db, [{ version: 10, sql: 'CREATE TABLE x (id TEXT);' }])
+    const names = readdirSync(dir).filter((name) => name.endsWith('.bak'))
+    expect(names.length).toBe(3)
+    expect(names.some((name) => name.includes('.v1-'))).toBe(true)
+    expect(names.some((name) => name.includes('2026-01-01'))).toBe(false)
+    db.close()
+  })
+
+  it('数据库版本高于当前应用时明确报错', () => {
+    const db = tempDb()
+    db.exec('PRAGMA user_version = 999')
+    expect(() => migrate(db)).toThrow(/更新|高于/)
     db.close()
   })
 })

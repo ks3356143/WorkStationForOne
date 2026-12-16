@@ -190,7 +190,7 @@ export function requestRestore(input: RequestRestoreInput): RequestRestoreResult
     throw new Error('已有一份恢复等待重启，请先重启应用')
   }
   inspectBackup(file)
-  const safetyFile = createSafetyBackup(input.db, input.backupDir)
+  const safetyFile = createSafetyBackup(input.db, input.backupDir, new Date(), name)
   writeRestoreState(input.dataDir, {
     status: 'pending',
     backup: name,
@@ -264,17 +264,23 @@ export function assertRestoreSafeToOpen(state: RestoreState): void {
 
 function rollbackInterrupted(input: ApplyRestoreInput, state: RestoreState): ApplyRestoreResult {
   const pre = state.pre
-  const hasPre = Boolean(pre) && existsSync(pre)
-  if (!hasPre) {
+  const hasPreMain = Boolean(pre) && existsSync(pre)
+  const hasPreSidecar = Boolean(pre) && (existsSync(`${pre}-wal`) || existsSync(`${pre}-shm`))
+  if (!hasPreMain) {
+    if (!hasPreSidecar && existsSync(input.dbFile)) {
+      // 还没搬走任何文件就中断了：原库原样可用，不必永久阻塞开库
+      return failRestore(input, state, '上次恢复在启动前被中断，原数据库未受影响')
+    }
     return failRestore(
       input,
       state,
-      '上次恢复被中断，但找不到回滚文件；已阻止开库以避免数据损坏',
+      '上次恢复被中断，但找不到完整的回滚文件；已阻止开库以避免数据损坏',
       true
     )
   }
   try {
-    removeDbFiles(input.dbFile)
+    // 只有新副本已写入原位时才清 dbFile 一侧；否则留在原位置的 -wal / -shm 属于原库
+    if (existsSync(input.dbFile)) removeDbFiles(input.dbFile)
     for (const suffix of ['', '-wal', '-shm']) {
       const from = `${pre}${suffix}`
       if (existsSync(from)) (input.renameFile ?? renameSync)(from, `${input.dbFile}${suffix}`)
@@ -330,6 +336,7 @@ export function applyPendingRestore(input: ApplyRestoreInput): ApplyRestoreResul
   const renameFile = input.renameFile ?? renameSync
   writeRestoreState(input.dataDir, { ...state, status: 'applying', pre })
   const moved: { from: string; to: string }[] = []
+  let copied = false
   try {
     for (const suffix of ['', '-wal', '-shm']) {
       const from = `${input.dbFile}${suffix}`
@@ -339,6 +346,7 @@ export function applyPendingRestore(input: ApplyRestoreInput): ApplyRestoreResul
       moved.push({ from, to })
     }
     copyFileSync(backupFile, input.dbFile)
+    copied = true
     verifyRestoredDb(input.dbFile)
     writeRestoreState(input.dataDir, {
       ...state,
@@ -358,10 +366,13 @@ export function applyPendingRestore(input: ApplyRestoreInput): ApplyRestoreResul
   } catch (error) {
     const message = messageOf(error)
     let rollbackFailed = false
-    try {
-      removeDbFiles(input.dbFile)
-    } catch {
-      rollbackFailed = true
+    // 只清理本次复制产生的新库文件；改名步骤就失败时原库还在原位，绝不能删
+    if (copied) {
+      try {
+        removeDbFiles(input.dbFile)
+      } catch {
+        rollbackFailed = true
+      }
     }
     for (const item of moved) {
       try {

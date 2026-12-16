@@ -385,4 +385,112 @@ describe('applyPendingRestore', () => {
     expect(result.applied).toBe(false)
     expect(readFileSync(dbFile).equals(before)).toBe(true)
   })
+
+  it('替换第一步改名失败时回滚不删除原数据库', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const backup = makeBackup(dir, 'restored')
+    const db = openDatabase(dbFile)
+    try {
+      requestRestore({ db, backupDir: backup.backupDir, dataDir: dir, name: backup.name })
+    } finally {
+      db.close()
+    }
+    const result = applyPendingRestore({
+      dbFile,
+      dataDir: dir,
+      backupDir: backup.backupDir,
+      renameFile: () => {
+        throw new Error('locked')
+      }
+    })
+    expect(result).toMatchObject({ applied: false })
+    expect(result.blocked).toBeUndefined()
+    expect(existsSync(dbFile)).toBe(true)
+    expect(markerOf(dbFile)).toBe('current')
+    expect(readRestoreState(dir)).toMatchObject({ status: 'failed' })
+  })
+
+  it('部分改名失败时回滚保留未移动的原库 WAL', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const backup = makeBackup(dir, 'restored')
+    writeFileSync(
+      join(dir, 'restore.json'),
+      JSON.stringify({
+        status: 'pending',
+        backup: backup.name,
+        at: Date.now(),
+        error: '',
+        safety: '',
+        pre: ''
+      })
+    )
+    writeFileSync(`${dbFile}-wal`, 'original-wal')
+    const result = applyPendingRestore({
+      dbFile,
+      dataDir: dir,
+      backupDir: backup.backupDir,
+      renameFile: (from: string, to: string) => {
+        if (from.endsWith('-wal')) throw new Error('wal locked')
+        renameSync(from, to)
+      }
+    })
+    expect(result.applied).toBe(false)
+    expect(existsSync(dbFile)).toBe(true)
+    expect(readFileSync(`${dbFile}-wal`, 'utf8')).toBe('original-wal')
+    expect(readRestoreState(dir)).toMatchObject({ status: 'failed' })
+  })
+
+  it('中断状态没有 pre 文件且原库完好时降级失败不阻塞开库', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const pre = `${dbFile}.pre-restore-1`
+    writeFileSync(
+      join(dir, 'restore.json'),
+      JSON.stringify({
+        status: 'applying',
+        backup: 'workstation-20300101-000000.db',
+        at: Date.now(),
+        error: '',
+        safety: '',
+        pre
+      })
+    )
+    const result = applyPendingRestore({ dbFile, dataDir: dir, backupDir: join(dir, 'backups') })
+    expect(result).toMatchObject({ applied: false })
+    expect(result.blocked).toBeUndefined()
+    expect(readRestoreState(dir)).toMatchObject({ status: 'failed' })
+    expect(markerOf(dbFile)).toBe('current')
+  })
+
+  it('安全快照裁剪不删除待恢复的目标备份', () => {
+    const dir = tempDir()
+    const dbFile = join(dir, 'workstation.db')
+    makeDb(dbFile, 'current')
+    const backup = makeBackup(dir, 'restored')
+    // 造 9 份名字更晚的备份，让目标成为最旧一份
+    for (let index = 1; index <= 9; index += 1) {
+      copyFileSync(
+        join(backup.backupDir, backup.name),
+        join(backup.backupDir, `workstation-2027010${index}-090503.db`)
+      )
+    }
+    const db = openDatabase(dbFile)
+    try {
+      const result = requestRestore({
+        db,
+        backupDir: backup.backupDir,
+        dataDir: dir,
+        name: backup.name
+      })
+      expect(result.backup).toBe(backup.name)
+      expect(existsSync(join(backup.backupDir, backup.name))).toBe(true)
+    } finally {
+      db.close()
+    }
+  })
 })

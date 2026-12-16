@@ -64,6 +64,15 @@ describe('listBackups / pruneBackups', () => {
     ])
   })
 
+  it('不把非标准命名的文件当备份，裁剪也不会删它们', () => {
+    const dir = tempDir()
+    make(dir, ['workstation-20261028-090503.db', 'workstation-notes.db', 'workstation-backup.db'])
+    expect(listBackups(dir)).toEqual(['workstation-20261028-090503.db'])
+    pruneBackups(dir, 0)
+    expect(existsSync(join(dir, 'workstation-notes.db'))).toBe(true)
+    expect(existsSync(join(dir, 'workstation-backup.db'))).toBe(true)
+  })
+
   it('超出保留份数时删最旧的', () => {
     const dir = tempDir()
     const names = Array.from({ length: 5 }, (_, index) => `workstation-2026102${index}-090503.db`)

@@ -50,6 +50,7 @@ export class PromptTemplateRepository {
     if (!body) throw new Error('模板正文不能为空')
     const now = Date.now()
     const existing = input.id ? this.find(input.id) : undefined
+    if (input.id && !existing) throw new Error('提示词模板不存在')
     if (existing) {
       this.db
         .prepare('UPDATE prompt_templates SET name = ?, body = ?, updated_at = ? WHERE id = ?')
