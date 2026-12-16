@@ -163,4 +163,26 @@ describe('copyPluginSnapshot', () => {
     expect(existsSync(join(target, 'skills', 'demo', 'SKILL.md'))).toBe(true)
     expect(target).toContain('imported')
   })
+
+  it('市场 / 名称 / 版本里的路径片段不会跑出应用目录', () => {
+    const source = seedPluginDir()
+    const base = tempDir('wsfo-import-')
+    const target = copyPluginSnapshot(
+      'claude',
+      source,
+      { agentDir: base, codexHome: join(base, 'codex-home') },
+      {
+        id: 'x@../../evil',
+        name: '../../evil',
+        market: '../../evil',
+        version: '../../evil',
+        enabled: true,
+        installPath: source
+      }
+    )
+    const root = join(base, 'claude-plugins', 'imported')
+    expect(target.startsWith(root)).toBe(true)
+    expect(target).not.toContain('..')
+    expect(existsSync(join(target, 'skills', 'demo', 'SKILL.md'))).toBe(true)
+  })
 })

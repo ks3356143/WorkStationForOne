@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -118,6 +118,53 @@ describe('ClaudePluginService', () => {
 
     await service.remove(installed.id)
     expect(service.list()).toEqual([])
+    db.close()
+  })
+
+  it('卸载本地插件时不会删除私有目录之外的路径', async () => {
+    const { db, service } = setup()
+    const outside = join(dirs.at(-1)!, 'outside-plugin')
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(join(outside, 'keep.txt'), 'keep')
+    new CapabilityRepository(db).upsertPlugin({
+      id: 'local:tampered',
+      name: 'tampered',
+      description: '',
+      version: 'local',
+      marketplace: 'local',
+      installPath: outside,
+      components: [],
+      hasHooks: false,
+      hasMcp: false,
+      enabled: false,
+      trusted: true,
+      agent: 'claude'
+    })
+    await service.remove('local:tampered')
+    expect(service.list()).toEqual([])
+    expect(existsSync(join(outside, 'keep.txt'))).toBe(true)
+    db.close()
+  })
+
+  it('私有目录内名字含连续点的插件也能打开', () => {
+    const { db, appData, service } = setup()
+    const dir = join(appData, 'agent', 'claude-plugins', 'local', 'v1..2')
+    mkdirSync(dir, { recursive: true })
+    new CapabilityRepository(db).upsertPlugin({
+      id: 'local:dots',
+      name: 'dots',
+      description: '',
+      version: 'local',
+      marketplace: 'local',
+      installPath: dir,
+      components: [],
+      hasHooks: false,
+      hasMcp: false,
+      enabled: false,
+      trusted: true,
+      agent: 'claude'
+    })
+    expect(service.folderFor('local:dots')).toBe(dir)
     db.close()
   })
 })

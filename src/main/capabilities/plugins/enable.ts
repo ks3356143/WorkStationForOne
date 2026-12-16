@@ -21,11 +21,14 @@ export function enablePluginForAgent(
     const { name, market } = splitPluginId(id)
     setCodexPluginEnabled(center.codexHome, name, market, enabled, center.agentDir)
     if (enabled) {
-      syncPluginSkills({
+      const sync = syncPluginSkills({
         codexHome: center.codexHome,
         pluginRoot: plugin.installPath,
         pluginId: id
       })
+      if (sync.errors.length > 0) {
+        console.error(`[capability] 同步 Codex 技能失败：${id} · ${sync.errors.join('；')}`)
+      }
     } else {
       removeSyncedSkills(center.codexHome, id)
     }

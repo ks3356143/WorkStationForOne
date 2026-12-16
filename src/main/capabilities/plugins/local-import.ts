@@ -99,6 +99,15 @@ export async function importLocal(
   return outcome
 }
 
+/** 本地扫描来的标识会拼进落点路径：只保留安全字符，`..` 段落折成目录名。 */
+function safeSegment(value: string, fallback: string): string {
+  const clean = value
+    .replace(/[^A-Za-z0-9._+-]+/g, '-')
+    .replace(/\.{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return clean && clean !== '.' ? clean : fallback
+}
+
 /**
  * 离线导入的落点：把本机插件目录快照复制到应用私有位置。
  * 返回复制后的目录，供索引记录。
@@ -113,7 +122,13 @@ export function copyPluginSnapshot(
     agent === 'claude'
       ? join(target.agentDir, 'claude-plugins', 'imported')
       : join(target.codexHome, 'plugins', 'imported')
-  const dir = join(base, plugin.market, plugin.name, plugin.version || 'local')
+  const market = plugin.market ? safeSegment(plugin.market, 'market') : ''
+  const dir = join(
+    base,
+    ...(market ? [market] : []),
+    safeSegment(plugin.name, 'plugin'),
+    safeSegment(plugin.version, 'local')
+  )
   mkdirSync(dir, { recursive: true })
   cpSync(source, dir, { recursive: true, force: true })
   return dir

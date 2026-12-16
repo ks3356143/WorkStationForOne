@@ -11,7 +11,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import type { Dirent } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import type { AgentCli } from '../agent/cli'
 import { resolveCommand, resolvePluginCli } from '../agent/cli'
 import type { CapabilityRepository, StoredPlugin } from '../db/capabilities'
@@ -175,7 +175,9 @@ export class ClaudePluginService {
   /** 路径必须落在私有根内；市场缓存与本地导入共用同一判定。 */
   private contains(target: string): boolean {
     const rel = relative(this.root, resolve(target))
-    return rel === '' || (!rel.startsWith('..') && !rel.includes('..'))
+    if (rel === '') return true
+    if (isAbsolute(rel) || rel.includes(':')) return false
+    return !rel.split(/[\\/]/).includes('..')
   }
 
   list(): SkillRecord[] {
@@ -362,9 +364,9 @@ export class ClaudePluginService {
   async remove(pluginId: string): Promise<void> {
     const plugin = this.repository.findPlugin(pluginId)
     if (plugin?.marketplace === 'local' || pluginId.startsWith('local:')) {
-      if (plugin) {
+      if (plugin && this.contains(plugin.installPath)) {
         try {
-          rmSync(plugin.installPath, { recursive: true, force: true })
+          rmSync(resolve(plugin.installPath), { recursive: true, force: true })
         } catch {
           // 目录可能已被手动删除
         }
