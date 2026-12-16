@@ -548,6 +548,24 @@ describe('AgentRepository · 会话', () => {
     db.close()
   })
 
+  it('检查点字节预算按 UTF-8 字节而不是字符数计算', () => {
+    const { db } = seedDb()
+    const repo = new AgentRepository(db, { maxCheckpointBytes: 1000 })
+    repo.createSession({ id: 's1', agent: 'claude', title: '检查点' })
+    for (let index = 0; index < 2; index += 1) {
+      repo.saveCheckpoint({
+        id: `c${index}`,
+        sessionId: 's1',
+        runId: `run-${index}`,
+        summary: 'Write',
+        files: [{ path: `f${index}.txt`, existed: true, content: '中'.repeat(400) }],
+        createdAt: index
+      })
+    }
+    expect(repo.listCheckpoints('s1').map((item) => item.id)).toEqual(['c1'])
+    db.close()
+  })
+
   it('按会话读取图片引用并去重', () => {
     const { db, repo } = seedDb()
     repo.createSession({ id: 's1', agent: 'claude', title: '一' })
@@ -689,6 +707,22 @@ describe('AgentRepository · 会话', () => {
     expect(repo.listSessions().map((session) => session.id)).toEqual(['s2'])
     expect(repo.listMessagesForSession('s2')).toHaveLength(1)
     expect(repo.removeSession('s1')).toBe(false)
+    db.close()
+  })
+
+  it('删除会话时清理它的团队黑板记录', () => {
+    const { db, repo } = seedDb()
+    repo.createSession({ id: 's1', agent: 'claude', title: '成员' })
+    repo.postTeamNote({
+      teamId: 't1',
+      sessionId: 's1',
+      role: 'user',
+      text: '黑板留言',
+      at: 1
+    })
+    expect(repo.listTeamNotes('t1')).toHaveLength(1)
+    repo.removeSession('s1')
+    expect(repo.listTeamNotes('t1')).toEqual([])
     db.close()
   })
 

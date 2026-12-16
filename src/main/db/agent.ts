@@ -476,6 +476,8 @@ export class AgentRepository {
   /** 消息由外键 ON DELETE CASCADE 一并清理；agent_runs 保留为用量历史。 */
   removeSession(id: string): boolean {
     const result = this.db.prepare('DELETE FROM agent_sessions WHERE id = ?').run(id)
+    // 黑板记录没有外键，会话删了要显式清掉，避免悬挂引用
+    this.db.prepare('DELETE FROM agent_team_notes WHERE session_id = ?').run(id)
     return Number(result.changes) > 0
   }
 
@@ -698,7 +700,7 @@ export class AgentRepository {
         )
       const rows = this.db
         .prepare(
-          `SELECT id, LENGTH(files_json) AS bytes FROM agent_checkpoints
+          `SELECT id, OCTET_LENGTH(files_json) AS bytes FROM agent_checkpoints
            WHERE session_id = ? ORDER BY created_at DESC, rowid DESC`
         )
         .all(input.sessionId) as unknown as { id: string; bytes: number }[]

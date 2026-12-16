@@ -378,6 +378,24 @@ describe('软删除', () => {
     db.close()
   })
 
+  it('撤销父任务会一起恢复同次删除的子任务', () => {
+    const db = tempDb()
+    migrate(db)
+    const repo = new TaskRepository(db)
+    repo.bootstrap(seed)
+    const parent = repo.create({ title: '父任务', time: '—' })
+    const child = repo.create({ title: '子任务', time: '—', parentId: parent.id })
+
+    repo.remove(parent.id)
+    expect(repo.list().map((task) => task.id)).not.toContain(child.id)
+
+    repo.restore(parent.id)
+    expect(repo.list().map((task) => task.id)).toEqual(
+      expect.arrayContaining([parent.id, child.id])
+    )
+    db.close()
+  })
+
   it('只清掉超过保留期的已删任务，不碰存活任务', () => {
     const db = tempDb()
     migrate(db)

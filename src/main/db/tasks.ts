@@ -238,7 +238,19 @@ export class TaskRepository {
 
   restore(id: string): void {
     const at = Date.now()
-    this.sql(RESTORE_SQL).run(at, id)
+    const row = this.sql('SELECT deleted_at FROM tasks WHERE id = ?').get(id) as
+      | { deleted_at: number | null }
+      | undefined
+    const deletedAt = typeof row?.deleted_at === 'number' ? row.deleted_at : null
+    this.transaction(() => {
+      this.sql(RESTORE_SQL).run(at, id)
+      // 删除父任务时子任务是同一时间戳软删的；撤销要一起恢复
+      if (deletedAt !== null) {
+        this.sql(
+          'UPDATE tasks SET deleted_at = NULL, updated_at = ? WHERE parent_id = ? AND deleted_at = ?'
+        ).run(at, id, deletedAt)
+      }
+    })
     this.audit?.record({ at, domain: 'task', action: 'restore', targetId: id })
   }
 

@@ -275,6 +275,11 @@ describe('planSearch', () => {
   it('空白输入返回 null', () => {
     expect(planSearch('  ')).toBeNull()
   })
+
+  it('关键词超过上限时只取前 8 个，避免拼出超长 LIKE', () => {
+    const raw = Array.from({ length: 20 }, (_, index) => `w${index}`).join(' ')
+    expect(planSearch(raw)?.terms).toHaveLength(8)
+  })
 })
 
 describe('NoteRepository 链接', () => {
@@ -326,6 +331,21 @@ describe('NoteRepository 链接', () => {
       title: '不存在的笔记',
       status: 'missing'
     })
+    db.close()
+  })
+
+  it('先写链接再新建同名目标时补建链接', () => {
+    const { db, repo } = seedDb()
+    const source = repo.create('来源\n[[后建目标]]')
+    expect(repo.links(source.id).outgoing[0]).toMatchObject({ status: 'missing' })
+
+    const target = repo.create('后建目标\n正文')
+    expect(repo.links(source.id).outgoing[0]).toMatchObject({
+      title: '后建目标',
+      status: 'ok',
+      targetId: target.id
+    })
+    expect(repo.links(target.id).backlinks.map((note) => note.id)).toEqual([source.id])
     db.close()
   })
 

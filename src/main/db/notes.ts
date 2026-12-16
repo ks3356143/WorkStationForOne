@@ -109,8 +109,10 @@ export interface SearchPlan {
   terms: string[]
 }
 
+const MAX_SEARCH_TERMS = 8
+
 export function planSearch(raw: string): SearchPlan | null {
-  const terms = raw.trim().split(/\s+/).filter(Boolean)
+  const terms = raw.trim().split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_TERMS)
   if (terms.length === 0) return null
   const usesTrigram = terms.every((term) => [...term].length >= TRIGRAM_MIN)
   if (usesTrigram) {
@@ -255,6 +257,7 @@ export class NoteRepository {
     const record = this.transaction(() => {
       const created = this.insert(text, tag, false, now)
       this.rewriteLinks(created.id, text, now)
+      this.relinkIncoming(now)
       return created
     })
     this.audit?.record({
@@ -411,6 +414,17 @@ export class NoteRepository {
       else names.set(name, [row.id])
     }
     return names
+  }
+
+  /** 新笔记可能出现后，把其它笔记里此前缺失的 [[标题]] 入链补上。 */
+  private relinkIncoming(at: number): void {
+    const rows = this.sql('SELECT id, body FROM notes WHERE body LIKE ?').all(
+      '%[[%'
+    ) as unknown as {
+      id: string
+      body: string
+    }[]
+    for (const row of rows) this.rewriteLinks(row.id, row.body, at)
   }
 
   /** 先删后建：保存后的正文就是当前真相，不保留历史边。 */
