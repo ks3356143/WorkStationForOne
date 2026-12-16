@@ -25,6 +25,27 @@ describe('Provider 保存参数', () => {
     })
   })
 
+  it('非回环地址必须使用 HTTPS', () => {
+    expect(() =>
+      providerValidators.assertSaveInput({
+        name: 'a',
+        target: 'claude',
+        wireApi: 'responses',
+        baseUrl: 'http://api.example.com',
+        model: 'm'
+      })
+    ).toThrow(/HTTPS/)
+    expect(
+      providerValidators.assertSaveInput({
+        name: 'a',
+        target: 'claude',
+        wireApi: 'responses',
+        baseUrl: 'https://api.example.com',
+        model: 'm'
+      }).baseUrl
+    ).toBe('https://api.example.com')
+  })
+
   it('拒绝非 http(s) 地址、空字段与超长值', () => {
     expect(() =>
       providerValidators.assertSaveInput({

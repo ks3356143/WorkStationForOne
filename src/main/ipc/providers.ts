@@ -54,6 +54,13 @@ function assertConnectionBase(input: Record<string, unknown>): Omit<ProviderTest
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new TypeError('Base URL 只支持 http(s)')
   }
+  const loopback =
+    parsed.hostname === '127.0.0.1' ||
+    parsed.hostname === 'localhost' ||
+    parsed.hostname === '[::1]'
+  if (parsed.protocol === 'http:' && !loopback) {
+    throw new TypeError('Base URL 必须使用 HTTPS（本机回环地址除外）')
+  }
 
   const target = assertTarget(input.target)
   const wireApi = assertWireApi(input.wireApi)

@@ -43,8 +43,8 @@ export const createTasksSlice: StateCreator<WorkstationState, [], [], TasksActio
         `tasks:${taskId}`,
         async () => {
           const next = await taskPersistence.setDone(taskId, done)
-          // 重复任务完成时会带回下一条，直接并进列表，省掉一次全量刷新
-          if (next) set((state) => ({ tasks: [...state.tasks, next] }))
+          // 重复任务完成时会带回新生成的下一条；已完成任务原样返回自身，不能再追加一次
+          if (next && next.id !== taskId) set((state) => ({ tasks: [...state.tasks, next] }))
         },
         {
           rollback: () =>

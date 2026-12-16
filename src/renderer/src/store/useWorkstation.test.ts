@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { TaskRecord } from '@shared/ipc'
 import { dateKey } from '@shared/date-key'
 import { createInitialData } from '../data/mock'
 import { registerDomainRefresher } from './domain-refresh'
@@ -44,6 +45,32 @@ describe('任务', () => {
       true
     )
     expect(update).toHaveBeenCalledWith('t1', { title: '等待保存' })
+  })
+
+  it('完成已完成任务返回自身时不重复追加', async () => {
+    const task = { id: 't-dup', title: '已完成', time: '—', done: false, notes: '' }
+    useWorkstation.setState({ tasks: [task] } as never)
+    let resolveDone: (value: TaskRecord) => void = () => {}
+    const setDone = vi.fn(
+      (_id: string, _done: boolean) =>
+        new Promise<TaskRecord>((resolve) => {
+          resolveDone = resolve
+        })
+    )
+    bindTaskPersistence({
+      create: vi.fn(),
+      setDone,
+      applySchedule: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn(),
+      restore: vi.fn(),
+      renameList: vi.fn()
+    })
+    useWorkstation.getState().toggleTask('t-dup')
+    await vi.waitFor(() => expect(setDone).toHaveBeenCalled())
+    resolveDone({ ...task, done: true })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(useWorkstation.getState().tasks.filter((item) => item.id === 't-dup')).toHaveLength(1)
   })
 
   it('任务交接创建专属关联会话、继承 Agent 并只预填不发送', async () => {

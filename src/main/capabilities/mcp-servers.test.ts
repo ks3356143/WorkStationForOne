@@ -198,6 +198,23 @@ describe('McpServerService', () => {
     db.close()
   })
 
+  it('密钥解密失败时跳过该 Server 而不拖垮整轮会话', async () => {
+    const { db, service } = setup()
+    const created = service.add({
+      name: 'Broken',
+      transport: 'stdio',
+      command: 'node',
+      args: ['s.js'],
+      env: { API_KEY: 'secret' }
+    })
+    service.setEnabled(created.id, true, true)
+    vi.mocked(safeStorage.decryptString).mockImplementationOnce(() => {
+      throw new Error('dpapi broken')
+    })
+    expect(await service.runtimeServers()).toEqual([])
+    db.close()
+  })
+
   it('HTTP Server 保存 header 加密值，列表不回传值', async () => {
     const { db, service } = setup()
     const created = service.add({

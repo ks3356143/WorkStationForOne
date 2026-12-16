@@ -44,49 +44,76 @@ export class ProviderService {
     this.repository.setActive(target, id)
   }
 
-  async testConnection(input: ProviderTestInput): Promise<ProviderTestResult> {
-    let token = input.apiKey?.trim()
-    if (!token && input.id) {
-      if (!safeStorage.isEncryptionAvailable()) {
-        return { ok: false, latencyMs: 0, message: '系统加密不可用，无法读取 Provider API Key' }
-      }
-      const encrypted = this.repository.secretFor(input.id, input.target)
-      if (encrypted) token = safeStorage.decryptString(encrypted)
+  /** 取本次测试 / 列模型用的 Key：显式填写优先，复用库内 Key 时要求 Base URL 与存档一致。 */
+  private resolveToken(input: {
+    id?: string
+    target: ProviderTarget
+    baseUrl: string
+    apiKey?: string
+  }): { token?: string; message?: string } {
+    const typed = input.apiKey?.trim()
+    if (typed) return { token: typed }
+    if (!input.id) return { message: '没有可用的 API Key，请先填写' }
+    const profile = this.repository
+      .list()
+      .find((item) => item.id === input.id && item.target === input.target)
+    if (!profile) return { message: '找不到这个 Provider 配置' }
+    let storedHost = ''
+    let inputHost = ''
+    try {
+      storedHost = new URL(profile.baseUrl).hostname
+      inputHost = new URL(input.baseUrl).hostname
+    } catch {
+      return { message: 'Base URL 无效' }
     }
-    if (!token) {
-      return { ok: false, latencyMs: 0, message: '没有可用的 API Key，请先填写' }
+    if (storedHost !== inputHost) {
+      return { message: 'Base URL 与已保存的 Provider 主机不一致，请重新填写 API Key' }
+    }
+    if (!safeStorage.isEncryptionAvailable()) {
+      return { message: '系统加密不可用，无法读取 Provider API Key' }
+    }
+    const encrypted = this.repository.secretFor(input.id, input.target)
+    if (!encrypted) return { message: '没有可用的 API Key，请先填写' }
+    try {
+      return { token: safeStorage.decryptString(encrypted) }
+    } catch {
+      return { message: '凭据无法解密，请重新填写 API Key' }
+    }
+  }
+
+  async testConnection(input: ProviderTestInput): Promise<ProviderTestResult> {
+    const resolved = this.resolveToken(input)
+    if (!resolved.token) {
+      return {
+        ok: false,
+        latencyMs: 0,
+        message: resolved.message ?? '没有可用的 API Key，请先填写'
+      }
     }
     return testProviderConnection({
       target: input.target,
       wireApi: input.wireApi,
       baseUrl: input.baseUrl,
       model: input.model,
-      token
+      token: resolved.token
     })
   }
 
   async listModels(input: ProviderModelsInput): Promise<ProviderModelsResult> {
-    let token = input.apiKey?.trim()
-    if (!token && input.id) {
-      if (!safeStorage.isEncryptionAvailable()) {
-        return {
-          ok: false,
-          models: [],
-          latencyMs: 0,
-          message: '系统加密不可用，无法读取 Provider API Key'
-        }
+    const resolved = this.resolveToken(input)
+    if (!resolved.token) {
+      return {
+        ok: false,
+        models: [],
+        latencyMs: 0,
+        message: resolved.message ?? '没有可用的 API Key，请先填写'
       }
-      const encrypted = this.repository.secretFor(input.id, input.target)
-      if (encrypted) token = safeStorage.decryptString(encrypted)
-    }
-    if (!token) {
-      return { ok: false, models: [], latencyMs: 0, message: '没有可用的 API Key，请先填写' }
     }
     return listProviderModels({
       target: input.target,
       wireApi: input.wireApi,
       baseUrl: input.baseUrl,
-      token
+      token: resolved.token
     })
   }
 
@@ -100,10 +127,16 @@ export class ProviderService {
     if (!safeStorage.isEncryptionAvailable()) {
       throw new Error('系统加密不可用，无法读取 Provider API Key')
     }
+    let token: string
+    try {
+      token = safeStorage.decryptString(active.token)
+    } catch {
+      throw new Error('Provider 凭据无法解密，请重新填写 API Key')
+    }
     return {
       baseUrl: active.profile.baseUrl,
       model: active.profile.model,
-      token: safeStorage.decryptString(active.token),
+      token,
       target: active.profile.target,
       // Codex CLI 0.166 起移除了 Chat，历史 chat 配置按 Responses 运行。
       wireApi: active.profile.target === 'codex' ? 'responses' : active.profile.wireApi

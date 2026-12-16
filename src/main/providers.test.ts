@@ -165,4 +165,67 @@ describe('ProviderService', () => {
     expect(result.message).toContain('API Key')
     db.close()
   })
+
+  it('复用已保存 Key 时要求 Base URL 主机与存档一致', async () => {
+    const { db, service } = setup()
+    const saved = service.save({
+      name: '代理',
+      target: 'claude',
+      wireApi: 'responses',
+      baseUrl: 'http://127.0.0.1:23333',
+      model: 'm',
+      apiKey: 'keep'
+    })
+    const result = await service.listModels({
+      id: saved.id,
+      target: 'claude',
+      wireApi: 'responses',
+      baseUrl: 'https://attacker.example/v1'
+    })
+    expect(result).toMatchObject({ ok: false, models: [] })
+    expect(result.message).toContain('不一致')
+    db.close()
+  })
+
+  it('凭据解密失败时给出可读提示而不是抛原始异常', async () => {
+    const { db, service } = setup()
+    const saved = service.save({
+      name: '代理',
+      target: 'claude',
+      wireApi: 'responses',
+      baseUrl: 'http://127.0.0.1:23333',
+      model: 'm',
+      apiKey: 'keep'
+    })
+    vi.mocked(safeStorage.decryptString).mockImplementationOnce(() => {
+      throw new Error('dpapi broken')
+    })
+    const result = await service.testConnection({
+      id: saved.id,
+      target: 'claude',
+      wireApi: 'responses',
+      baseUrl: 'http://127.0.0.1:23333',
+      model: 'm'
+    })
+    expect(result).toMatchObject({ ok: false })
+    expect(result.message).toContain('无法解密')
+    db.close()
+  })
+
+  it('runtime 解密失败抛出可读错误', () => {
+    const { db, service } = setup()
+    service.save({
+      name: '代理',
+      target: 'claude',
+      wireApi: 'responses',
+      baseUrl: 'http://127.0.0.1:23333',
+      model: 'm',
+      apiKey: 'keep'
+    })
+    vi.mocked(safeStorage.decryptString).mockImplementationOnce(() => {
+      throw new Error('dpapi broken')
+    })
+    expect(() => service.runtime('claude')).toThrow(/无法解密/)
+    db.close()
+  })
 })

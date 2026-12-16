@@ -690,7 +690,15 @@ export class McpServerService {
     const result: McpServerRuntime[] = []
     for (const server of servers) {
       if (server.transport === 'stdio') {
-        const env = decryptSecrets(this.repository.secretsFor(server.id).env)
+        let env: Record<string, string>
+        try {
+          env = decryptSecrets(this.repository.secretsFor(server.id).env)
+        } catch (error) {
+          console.warn(
+            `[mcp] ${server.name} 凭据解密失败，本轮跳过：${error instanceof Error ? error.message : '未知原因'}`
+          )
+          continue
+        }
         const rewritten = this.runtimes?.rewrite(server.command, [...server.args]) ?? {
           command: server.command,
           args: [...server.args]
@@ -704,7 +712,15 @@ export class McpServerService {
         })
         continue
       }
-      const headers = { ...decryptSecrets(this.repository.secretsFor(server.id).headers) }
+      let headers: Record<string, string>
+      try {
+        headers = { ...decryptSecrets(this.repository.secretsFor(server.id).headers) }
+      } catch (error) {
+        console.warn(
+          `[mcp] ${server.name} 凭据解密失败，本轮跳过：${error instanceof Error ? error.message : '未知原因'}`
+        )
+        continue
+      }
       if (server.auth === 'oauth') {
         try {
           headers.Authorization = `Bearer ${await this.ensureOAuthToken(server.id, false)}`

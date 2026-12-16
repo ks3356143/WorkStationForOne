@@ -18,7 +18,11 @@ function assertLogInput(value: unknown): FocusLogInput {
     throw new TypeError('任务 id 无效')
   }
   const completedAt = input.completedAt
-  if (completedAt !== undefined && completedAt !== null && typeof completedAt !== 'number') {
+  if (
+    completedAt !== undefined &&
+    completedAt !== null &&
+    (typeof completedAt !== 'number' || !Number.isFinite(completedAt))
+  ) {
     throw new TypeError('完成时间无效')
   }
   return {
