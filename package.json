@@ -1,6 +1,6 @@
 {
   "name": "workstation-for-one",
-  "version": "0.97.43",
+  "version": "0.97.44",
   "private": true,
   "description": "WorkStationForOne — 个人 AI 工作站",
   "main": "./out/main/index.js",

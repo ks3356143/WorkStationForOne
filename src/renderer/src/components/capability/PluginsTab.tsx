@@ -237,6 +237,15 @@ export function PluginsTab({
       .then((updated) => {
         onSkillsChanged()
         notify(`${updated.name} 已更新到 ${updated.version || '最新版本'}`)
+        // 已打开该技能详情时重新读取文件，避免继续展示旧 SKILL.md
+        if (detailIdRef.current === skill.id) {
+          void api.skills.inspect(skill.id).then(
+            (result) => {
+              if (aliveRef.current && detailIdRef.current === skill.id) setInspection(result)
+            },
+            () => undefined
+          )
+        }
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '插件更新失败')))
       .finally(() => setSkillsBusy(null))

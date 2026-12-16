@@ -72,21 +72,34 @@ function setup(options: {
   })
 
   const onAvailable = vi.fn()
+  const refresh = options.refreshError
+    ? vi.fn(async () => {
+        throw new Error('源不可达')
+      })
+    : vi.fn(async (id: string) => {
+        const source = repository.findSource(id)!
+        return {
+          source,
+          plugins: [{ name: 'demo', source: './plugins/demo', description: '' }]
+        }
+      })
+  const pluginsOf = vi.fn(() => ({
+    plugins: [
+      {
+        name: 'demo',
+        source: './plugins/demo',
+        description: '',
+        sourceKind: 'local' as const,
+        subdir: ''
+      }
+    ],
+    error: ''
+  }))
   const checker = new UpdateChecker({
     repository,
-    sources: {
-      refresh: options.refreshError
-        ? async () => {
-            throw new Error('源不可达')
-          }
-        : async (id: string) => {
-            const source = repository.findSource(id)!
-            return {
-              source,
-              plugins: [{ name: 'demo', source: './plugins/demo', description: '' }]
-            }
-          }
-    } as unknown as ConstructorParameters<typeof UpdateChecker>[0]['sources'],
+    sources: { refresh, pluginsOf } as unknown as ConstructorParameters<
+      typeof UpdateChecker
+    >[0]['sources'],
     mcp: {
       checkUpdates: async () =>
         options.mcpLatest
@@ -106,7 +119,7 @@ function setup(options: {
     onAvailable
   })
 
-  return { base, db, repository, checker, onAvailable }
+  return { base, db, repository, checker, onAvailable, refresh, pluginsOf }
 }
 
 describe('UpdateChecker', () => {
@@ -150,6 +163,29 @@ describe('UpdateChecker', () => {
     // 复用同一次结果：不会返回空数组让「检查更新」误报已是最新。
     expect(first).toBe(second)
     expect(first.length).toBe(1)
+    db.close()
+  })
+
+  it('自动检查只读本地快照，不触发源刷新', async () => {
+    const { db, checker, refresh, pluginsOf } = setup({
+      pluginLatestVersion: '1.2.0',
+      installedVersion: '1.1.0'
+    })
+    const candidates = await checker.check()
+    expect(refresh).not.toHaveBeenCalled()
+    expect(pluginsOf).toHaveBeenCalled()
+    expect(candidates).toHaveLength(1)
+    db.close()
+  })
+
+  it('手动检查会刷新源再比对版本', async () => {
+    const { db, checker, refresh, pluginsOf } = setup({
+      pluginLatestVersion: '1.2.0',
+      installedVersion: '1.1.0'
+    })
+    await checker.check({ includeCli: true })
+    expect(refresh).toHaveBeenCalledWith('src-1')
+    expect(pluginsOf).not.toHaveBeenCalled()
     db.close()
   })
 })

@@ -154,6 +154,12 @@ export function NotesView() {
     [api, activeTag]
   )
 
+  const retryLoad = useCallback(() => {
+    setError(null)
+    if (query.trim()) setSearchRefresh((value) => value + 1)
+    else if (api) void loadPage(true)
+  }, [api, query, loadPage])
+
   const loadTags = useCallback(async () => {
     if (!api) return
     try {
@@ -525,7 +531,14 @@ export function NotesView() {
           ) : null}
         </AnimatePresence>
 
-        {error ? <div className="w1-nverror">{error}</div> : null}
+        {error ? (
+          <div className="w1-nverror" role="alert">
+            <span>{error}</span>
+            <button type="button" className="w1-capmini" onClick={retryLoad}>
+              重试
+            </button>
+          </div>
+        ) : null}
         {notice ? <div className="w1-nvnotice">{notice}</div> : null}
 
         <AnimatePresence initial={false} mode="popLayout">

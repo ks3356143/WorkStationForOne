@@ -81,7 +81,7 @@ export class UpdateChecker {
     if (this.running) return []
     this.running = true
     try {
-      const plugins = await this.collectPluginVersions()
+      const plugins = await this.collectPluginVersions(options.includeCli === true)
       const mcp = await this.collectMcpVersions()
       const candidates = collectCandidates(plugins, mcp)
       if (options.includeCli && this.deps.checkCli) {
@@ -100,17 +100,26 @@ export class UpdateChecker {
     }
   }
 
-  private async collectPluginVersions(): Promise<Parameters<typeof collectCandidates>[0]> {
+  private async collectPluginVersions(
+    refreshSources: boolean
+  ): Promise<Parameters<typeof collectCandidates>[0]> {
     const result: Parameters<typeof collectCandidates>[0] = []
     const sources = this.deps.repository.listSources()
 
     for (const source of sources) {
-      // 源刷新失败不影响其它源；错误已写进 last_error
       let manifest: MarketplacePlugin[]
-      try {
-        manifest = (await this.deps.sources.refresh(source.id)).plugins
-      } catch {
-        continue
+      if (refreshSources) {
+        // 手动检查才拉网刷新；失败不影响其它源，错误已写进 last_error
+        try {
+          manifest = (await this.deps.sources.refresh(source.id)).plugins
+        } catch {
+          continue
+        }
+      } else {
+        // 启动自动检查只读本地快照，避免启动 6 秒后就 git fetch 与 CLI 注册
+        const cached = this.deps.sources.pluginsOf(source)
+        if (cached.error) continue
+        manifest = cached.plugins
       }
       const byName = new Map(manifest.map((plugin) => [plugin.name, plugin]))
       for (const agent of ['claude', 'codex'] as PluginAgent[]) {

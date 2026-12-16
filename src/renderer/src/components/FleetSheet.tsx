@@ -203,14 +203,21 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
       .finally(() => setPresetBusy(false))
   }
 
+  const closeUsage = () => {
+    usageSeq.current += 1
+    setUsageOpen(false)
+    setUsageBusy(false)
+  }
+
   const toggleUsage = () => {
     if (!api) return
     if (usageOpen) {
-      usageSeq.current += 1
-      setUsageOpen(false)
-      setUsageBusy(false)
+      closeUsage()
       return
     }
+    setTimelineOpen(false)
+    setTeamsOpen(false)
+    setExpertsOpen(false)
     setUsageOpen(true)
     setUsageBusy(true)
     const seq = usageSeq.current + 1
@@ -236,7 +243,7 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
       return
     }
     setTimelineOpen(true)
-    setUsageOpen(false)
+    closeUsage()
     setTeamsOpen(false)
     setExpertsOpen(false)
   }
@@ -338,6 +345,8 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
               onClick={() => {
                 setTeamsOpen((open) => !open)
                 setExpertsOpen(false)
+                closeUsage()
+                setTimelineOpen(false)
               }}
             >
               团队
@@ -348,6 +357,8 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
               onClick={() => {
                 setExpertsOpen((open) => !open)
                 setTeamsOpen(false)
+                closeUsage()
+                setTimelineOpen(false)
               }}
             >
               专家

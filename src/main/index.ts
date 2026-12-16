@@ -91,9 +91,8 @@ function runPendingMigration(): void {
 
 /** 设置页读取迁移结果；读取即清除，避免反复提示同一次迁移。 */
 export function takeMigrationResult(): typeof lastMigration {
-  const value = lastMigration
-  lastMigration = null
-  return value
+  // 保留到本次进程结束：设置页可能在加载中途关闭，读一次就清会把迁移失败原因永久吞掉
+  return lastMigration
 }
 
 function isExternalUrl(url: string): boolean {

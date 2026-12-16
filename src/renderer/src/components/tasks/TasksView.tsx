@@ -450,7 +450,9 @@ export function TasksView({ notify }: TasksViewProps) {
         setDragTarget(null)
         const taskId = event.dataTransfer.getData(TASK_DRAG_TYPE)
         if (!taskId) return
-        withViewTransition(() => updateTask(taskId, patch))
+        void updateTask(taskId, patch).then((ok) => {
+          if (!ok) notify('任务移动失败，已恢复原位置')
+        })
       }
     }
   }
@@ -983,11 +985,19 @@ export function TasksView({ notify }: TasksViewProps) {
             today={today}
             nowMinutes={nowMinutes}
             onAccept={(changes) => {
-              for (const change of changes) {
-                updateTask(change.taskId, { time: change.time, plannedFor: today })
-              }
               setScheduleOpen(false)
-              notify(`已排入 ${changes.length} 项时间`)
+              void Promise.all(
+                changes.map((change) =>
+                  updateTask(change.taskId, { time: change.time, plannedFor: today })
+                )
+              ).then((results) => {
+                const okCount = results.filter(Boolean).length
+                notify(
+                  okCount === changes.length
+                    ? `已排入 ${changes.length} 项时间`
+                    : `已排入 ${okCount} / ${changes.length} 项，其余保存失败`
+                )
+              })
             }}
             onClose={() => setScheduleOpen(false)}
           />
