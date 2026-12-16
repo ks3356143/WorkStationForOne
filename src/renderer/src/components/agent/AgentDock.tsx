@@ -119,9 +119,9 @@ export function AgentDock({ notify }: AgentDockProps) {
   // 从会话栏直接打开关联会话同样要清掉任务追踪的「新结果」徽标。
   const latestAssistantId = useMemo(() => latestAssistantMessageId(thread), [thread])
   useEffect(() => {
-    if (!sourceTaskId || !latestAssistantId) return
+    if (!sourceTaskId || !latestAssistantId || streamHere) return
     markTaskAgentSeen(sourceTaskId, activeId, latestAssistantId)
-  }, [sourceTaskId, activeId, latestAssistantId])
+  }, [sourceTaskId, activeId, latestAssistantId, streamHere])
   const sendMessage = useWorkstation((state) => state.sendMessage)
   const retryMessage = useWorkstation((state) => state.retryMessage)
   const resolvePermission = useWorkstation((state) => state.resolvePermission)
@@ -141,10 +141,12 @@ export function AgentDock({ notify }: AgentDockProps) {
   const notifyRef = useRef(notify)
   notifyRef.current = notify
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时收起删除二次确认并复位停止状态
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换会话时收起删除二次确认并复位本会话态
   useEffect(() => {
     setDeleteState('idle')
     setStopRequested(false)
+    setWorkspaceError(null)
+    setExportState('idle')
     if (deleteTimer.current) window.clearTimeout(deleteTimer.current)
   }, [activeId])
 
@@ -329,8 +331,8 @@ export function AgentDock({ notify }: AgentDockProps) {
       .then((list) => {
         if (alive) setCheckpoints(list)
       })
-      .catch(() => {
-        if (alive) setCheckpoints([])
+      .catch((error: unknown) => {
+        if (alive) console.error('[agent] 读取检查点失败', error)
       })
     return () => {
       alive = false
@@ -519,7 +521,10 @@ export function AgentDock({ notify }: AgentDockProps) {
             4200
           )
         })
-        .catch((error: unknown) => console.error('[agent] 分叉会话失败', error))
+        .catch((error: unknown) => {
+          console.error('[agent] 分叉会话失败', error)
+          notify(friendlyMessage(error, '分叉会话失败'))
+        })
         .finally(() => setForkingId(null))
     },
     [activeId, addForkedSession, forkingId, notify]
@@ -652,7 +657,16 @@ export function AgentDock({ notify }: AgentDockProps) {
     clearMcpPermission(sessionId)
     void window.ws?.mcp
       ?.respondPermission({ requestId, decision })
-      .catch((error) => console.error('[agent] MCP 审批回写失败', error))
+      .then((ok) => {
+        if (!ok) console.error('[agent] MCP 审批请求已失效')
+      })
+      .catch((error) => {
+        console.error('[agent] MCP 审批回写失败', error)
+        if (!useWorkstation.getState().mcpPermissions[sessionId]) {
+          // 回写失败要把卡片找回来，否则主进程审批一直挂到超时被拒
+          useWorkstation.getState().setMcpPermission({ ...mcpPermission })
+        }
+      })
   }
 
   const resolveQuestion = (answers: Record<string, string> | null) => {

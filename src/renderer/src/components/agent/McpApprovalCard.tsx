@@ -1,5 +1,5 @@
 import { BeamLayer } from '../effects/BeamLayer'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { m } from 'motion/react'
 import {
   MCP_PERMISSION_TIMEOUT_MS,
@@ -29,6 +29,11 @@ export function McpApprovalCard({ request, onResolve }: McpApprovalCardProps) {
   const [expiresAt] = useState(
     () => readMcpApprovalDeadline(request.requestId) ?? Date.now() + MCP_PERMISSION_TIMEOUT_MS
   )
+  // 卡片因回写失败被复位（新对象、同 requestId 复用实例）时把 busy 解锁
+  // biome-ignore lint/correctness/useExhaustiveDependencies: request 对象身份变化即为复位信号
+  useEffect(() => {
+    setBusy(false)
+  }, [request])
 
   const resolve = (decision: McpPermissionDecision) => {
     if (busy) return

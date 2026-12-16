@@ -69,6 +69,7 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
   const [presets, setPresets] = useState<AgentPresetRecord[]>([])
   const [presetBusy, setPresetBusy] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
+  const usageSeq = useRef(0)
   const [expertsOpen, setExpertsOpen] = useState(false)
   const [teamsOpen, setTeamsOpen] = useState(false)
   const [usage, setUsage] = useState<AgentRunRecord[] | null>(null)
@@ -205,19 +206,28 @@ export function FleetSheet({ onClose, notify }: FleetSheetProps) {
   const toggleUsage = () => {
     if (!api) return
     if (usageOpen) {
+      usageSeq.current += 1
       setUsageOpen(false)
+      setUsageBusy(false)
       return
     }
     setUsageOpen(true)
     setUsageBusy(true)
+    const seq = usageSeq.current + 1
+    usageSeq.current = seq
     void api
       .usage(7)
-      .then(setUsage)
+      .then((value) => {
+        if (seq === usageSeq.current) setUsage(value)
+      })
       .catch((error: unknown) => {
+        if (seq !== usageSeq.current) return
         setUsageOpen(false)
         notify(error instanceof Error ? error.message : '用量读取失败')
       })
-      .finally(() => setUsageBusy(false))
+      .finally(() => {
+        if (seq === usageSeq.current) setUsageBusy(false)
+      })
   }
 
   const toggleTimeline = () => {

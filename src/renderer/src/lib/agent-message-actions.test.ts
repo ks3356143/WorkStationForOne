@@ -82,4 +82,11 @@ describe('latestAssistantMessageId', () => {
     expect(latestAssistantMessageId([])).toBeUndefined()
     expect(latestAssistantMessageId([message('u', { role: 'user' })])).toBeUndefined()
   })
+
+  it('跳过空的流式占位消息，工具调用仍算真实回复', () => {
+    const placeholder = [message('a1'), message('a2', { text: '' })]
+    expect(latestAssistantMessageId(placeholder)).toBe('a1')
+    const withTools = message('a3', { text: '', tools: [{ name: 'W', meta: '', status: '' }] })
+    expect(latestAssistantMessageId([withTools])).toBe('a3')
+  })
 })

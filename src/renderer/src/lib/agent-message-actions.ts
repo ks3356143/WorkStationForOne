@@ -34,7 +34,13 @@ export function previousUserMessage(
 export function latestAssistantMessageId(thread: ChatMessage[]): string | undefined {
   for (let cursor = thread.length - 1; cursor >= 0; cursor -= 1) {
     const entry = thread[cursor]
-    if (entry?.role === 'assistant' && !entry.imported) return entry.id
+    if (
+      entry?.role === 'assistant' &&
+      !entry.imported &&
+      (entry.text.trim().length > 0 || (entry.tools?.length ?? 0) > 0 || entry.error === true)
+    ) {
+      return entry.id
+    }
   }
   return undefined
 }
