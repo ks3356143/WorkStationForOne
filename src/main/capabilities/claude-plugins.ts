@@ -16,6 +16,7 @@ import type { AgentCli } from '../agent/cli'
 import { resolveCommand, resolvePluginCli } from '../agent/cli'
 import type { CapabilityRepository, StoredPlugin } from '../db/capabilities'
 import { detectComponents as inspectPlugin, splitPluginId } from './plugins/components'
+import { killProcessTree } from './process-tree'
 import type {
   SkillInspection,
   SkillMarketEntry,
@@ -147,6 +148,7 @@ export class ClaudePluginService {
   private readonly cachePath: string
   private readonly marketSourceDir: string
   private marketPromise: Promise<SkillMarketEntry[]> | null = null
+  private marketGeneration = 0
   private cliPromise: AgentCli | null | undefined
 
   constructor(
@@ -165,6 +167,8 @@ export class ClaudePluginService {
 
   /** 源增删 / 刷新后调用，丢弃市场缓存，下次读取重新列清单。 */
   invalidateMarketCache(): void {
+    // 让在途拉取的结果作废，避免旧清单在源变更后回写缓存
+    this.marketGeneration += 1
     try {
       rmSync(this.cachePath, { force: true })
     } catch {
@@ -312,10 +316,11 @@ export class ClaudePluginService {
         console.error('[capability] 刷新 Claude 市场源失败，继续使用本地缓存', error)
       })
     }
+    const generation = this.marketGeneration
     try {
       const entries = await this.fetchMarketOnce()
       const fetchedAt = Date.now()
-      this.writeCache({ fetchedAt, entries })
+      if (generation === this.marketGeneration) this.writeCache({ fetchedAt, entries })
       return { entries: this.withInstalled(entries), fetchedAt, stale: false }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Claude 市场读取失败'
@@ -553,7 +558,7 @@ export class ClaudePluginService {
       const timer = setTimeout(() => {
         if (settled) return
         settled = true
-        child.kill()
+        killProcessTree(child)
         reject(new Error('拉取官方市场超时'))
       }, timeoutMs)
       const finish = (error?: Error) => {
@@ -662,7 +667,7 @@ export class ClaudePluginService {
       const timer = setTimeout(() => {
         if (settled) return
         settled = true
-        child.kill()
+        killProcessTree(child)
         reject(new Error('Claude 插件命令超时'))
       }, timeoutMs)
       const finish = (error?: Error) => {

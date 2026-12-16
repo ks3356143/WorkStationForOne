@@ -1,6 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain } from 'electron'
 import { IPC_CHANNELS, type StorageInfo, type Theme } from '@shared/ipc'
 import { assertText } from '../validate'
+import type { AuditLog } from '../db/audit'
+import { recordSettings } from './settings-audit'
 import { backupEntries, backupSize, createBackup, listBackups } from '../db/backup'
 import { readRestoreInfo, requestRestore } from '../db/restore'
 import {
@@ -38,6 +40,7 @@ export interface BackupTarget {
   root: string
   /** 上一次启动迁移的结果，读一次即清 */
   takeMigration?: () => { ok: boolean; error: string; oldRoot: string; removedOld: boolean } | null
+  audit?: AuditLog
 }
 
 export function registerAppHandlers(backup: BackupTarget): void {
@@ -53,12 +56,14 @@ export function registerAppHandlers(backup: BackupTarget): void {
 
   ipcMain.handle(IPC_CHANNELS.appRestoreBackup, (_event, name: unknown) => {
     // 合法备份名由 BACKUP_NAME_RE 限定长度，这里的上限只是拦住离谱入参。
+    const target = assertText(name, '备份文件名', 120)
     const result = requestRestore({
       db: backup.db,
       backupDir: backup.dir,
       dataDir: backup.dataDir,
-      name: assertText(name, '备份文件名', 120)
+      name: target
     })
+    recordSettings(backup.audit, '备份恢复', `${target} · 安全快照 ${result.safety} · 重启后生效`)
     return { ...result, restartRequired: true as const }
   })
 
@@ -133,6 +138,7 @@ export function registerAppHandlers(backup: BackupTarget): void {
       pending: target,
       previous: location.previous
     })
+    recordSettings(backup.audit, '存储位置', `迁移到 ${target} · 下次启动生效`)
     return storageInfo()
   })
 

@@ -39,9 +39,14 @@ function assertCandidates(value: unknown): UpdateCandidate[] {
     if (!kind) throw new TypeError('更新类型无效')
     const agent = item.agent === 'codex' ? 'codex' : item.agent === 'claude' ? 'claude' : undefined
     if (kind === 'plugin' && !agent) throw new TypeError('插件更新缺少 Agent 归属')
+    const id = assertLongId(item.id, '更新 id')
+    // id 会拼进 CLI 参数：拒绝以 - 开头的选项注入形状
+    if (id.startsWith('-') || !/^[A-Za-z0-9._@:-]+$/.test(id)) {
+      throw new TypeError('更新 id 无效')
+    }
     return {
       kind,
-      id: assertLongId(item.id, '更新 id'),
+      id,
       name: typeof item.name === 'string' ? item.name.slice(0, 80) : '',
       current: typeof item.current === 'string' ? item.current.slice(0, 40) : '',
       latest: typeof item.latest === 'string' ? item.latest.slice(0, 40) : '',
@@ -282,7 +287,8 @@ export function registerPluginHandlers(
     const agent = input.agent === 'codex' ? 'codex' : 'claude'
     if (agent === 'codex') {
       const { name, market } = splitPluginId(id)
-      await sources.removeCodexPlugin(name, market).catch(() => undefined)
+      // 卸载失败要抛给界面，否则数据库删了磁盘还在、下次列表又收养回来
+      await sources.removeCodexPlugin(name, market)
       removeSyncedSkills(center.codexHome, id)
     }
     center.repository.removePlugin(id, agent)

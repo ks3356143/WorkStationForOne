@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveCodexCli, resolvePluginCli, type AgentCli } from '../../agent/cli'
+import { killProcessTree } from '../process-tree'
 import type { CapabilityRepository, PluginSourceInput } from '../../db/capabilities'
 import type { PluginAgent, PluginSourceRecord } from '@shared/ipc'
 import { assertSourceName } from '@shared/plugin-source-name'
@@ -51,6 +52,7 @@ export interface SourceRefreshResult {
  */
 export class PluginSourceService {
   private readonly sourceRoot: string
+  private readonly adding = new Set<string>()
 
   constructor(private readonly options: PluginSourceServiceOptions) {
     this.sourceRoot = join(options.appDataDir, 'agent', 'plugin-sources')
@@ -71,6 +73,23 @@ export class PluginSourceService {
   }
 
   async add(input: {
+    name: string
+    url: string
+    ref?: string
+    kind?: 'git' | 'official'
+  }): Promise<PluginSourceRecord> {
+    // 同 slug 的添加有 clone 的 await 窗口，并发进入会互删目录
+    const lockKey = sourceSlug(input.name)
+    if (this.adding.has(lockKey)) throw new Error('这个源正在添加，请稍候再试')
+    this.adding.add(lockKey)
+    try {
+      return await this.addLocked(input)
+    } finally {
+      this.adding.delete(lockKey)
+    }
+  }
+
+  private async addLocked(input: {
     name: string
     url: string
     ref?: string
@@ -267,8 +286,11 @@ export class PluginSourceService {
       })
       let stdout = ''
       let stderr = ''
+      let settled = false
       const timer = setTimeout(() => {
-        child.kill()
+        if (settled) return
+        settled = true
+        killProcessTree(child)
         reject(new Error(`${agent} CLI 超时`))
       }, CLI_TIMEOUT)
       child.stdout.setEncoding('utf8')
@@ -280,10 +302,14 @@ export class PluginSourceService {
         if (stderr.length < 8_000) stderr += chunk
       })
       child.on('error', (error) => {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
         reject(error)
       })
       child.on('close', (code) => {
+        if (settled) return
+        settled = true
         clearTimeout(timer)
         if (code === 0) resolvePromise(stdout)
         else reject(new Error(stderr.trim().split(/\r?\n/).at(-1) || `${agent} CLI 退出码 ${code}`))

@@ -374,6 +374,13 @@ export function createRuntimeService(deps: RuntimeServiceDeps) {
     )
   }
 
+  const installing = new Set<string>()
+  const install = (id: string): Promise<ManagedRuntime> => {
+    if (installing.has(id)) return Promise.reject(new Error('这个运行时正在安装，请稍候'))
+    installing.add(id)
+    return installRuntime(deps.dataDir, id).finally(() => installing.delete(id))
+  }
+
   return {
     states,
     updates,
@@ -381,7 +388,7 @@ export function createRuntimeService(deps: RuntimeServiceDeps) {
     pathPrefix,
     preferences,
     setSource: (id: string, source: CliSource) => deps.repository.setCliSource(id, source),
-    install: (id: string) => installRuntime(deps.dataDir, id),
+    install,
     uninstall: (id: string) => uninstallRuntime(deps.dataDir, id)
   }
 }

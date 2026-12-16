@@ -273,7 +273,8 @@ if (!gotTheLock) {
         dir: database.layout.backupDir,
         dataDir: database.layout.dataDir,
         root: database.layout.root,
-        takeMigration: takeMigrationResult
+        takeMigration: takeMigrationResult,
+        audit: database.audit
       })
       registerTaskHandlers(database.tasks)
       registerReminderHandlers(database.tasks, database.reminders)
@@ -281,7 +282,7 @@ if (!gotTheLock) {
       registerLearningHandlers(database.learning)
       registerHabitHandlers(database.habits)
       registerProviderHandlers(providers)
-      registerPromptHandlers(database.prompts)
+      registerPromptHandlers(database.prompts, database.audit)
       registerMoodHandlers(database.mood)
       registerFocusHandlers(database.focus)
       const approvalRules = new ApprovalRuleService({

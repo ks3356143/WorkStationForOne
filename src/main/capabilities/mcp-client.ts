@@ -1,7 +1,8 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { resolveCommand } from '../agent/cli'
 import { isLoopbackHost } from './oauth/endpoint'
+import { killProcessTree } from './process-tree'
 
 const PROTOCOL_VERSION = '2025-06-18'
 const DEFAULT_TIMEOUT = 10_000
@@ -107,36 +108,6 @@ function httpFailure(status: number, body: string, headers: Record<string, strin
   return new Error(`MCP ${httpStatusLabel(status)}（${status}）${detail ? `：${detail}` : ''}`)
 }
 
-/**
- * npx / uvx 会再拉子进程；只 kill 包装进程会留下真正运行 MCP Server 的 node。
- * Windows 用 taskkill /T 杀掉整棵树，避免测试连接后残留后台进程。
- */
-function killTree(child: ChildProcessWithoutNullStreams): void {
-  if (!child.pid) {
-    child.kill()
-    return
-  }
-  // 进程已退出时 PID 可能被系统复用，再 taskkill 会误杀无关进程树
-  if (child.exitCode !== null || child.signalCode !== null) return
-  if (process.platform === 'win32') {
-    try {
-      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-        stdio: 'ignore',
-        windowsHide: true,
-        timeout: 5000
-      })
-      return
-    } catch {
-      // 回退到普通 kill
-    }
-  }
-  try {
-    child.kill()
-  } catch {
-    // 进程可能已退出
-  }
-}
-
 function initializeParams(version: string): Record<string, unknown> {
   return {
     protocolVersion: PROTOCOL_VERSION,
@@ -184,7 +155,7 @@ function probeStdio(input: McpProbeInput): Promise<McpProbeResult> {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      killTree(child)
+      killProcessTree(child)
       if (error) reject(error)
       else resolve(result ?? { tools: [] })
     }

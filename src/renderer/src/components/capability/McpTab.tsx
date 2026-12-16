@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { describeMcpSource } from '@shared/tool-update'
 import { useListAnimate } from '../../lib/use-list-animate'
 import type {
@@ -81,23 +81,55 @@ export function McpTab({
   const [jsonMessage, setJsonMessage] = useState<string | null>(null)
   const [jsonBusy, setJsonBusy] = useState(false)
   const [mcpBusy, setMcpBusy] = useState<string | null>(null)
+  const [mcpLoading, setMcpLoading] = useState(true)
   const [updates, setUpdates] = useState<ExternalMcpUpdateInfo[]>([])
   const [updatesBusy, setUpdatesBusy] = useState(false)
   const [form, setForm] = useState<McpFormState | null>(null)
   const [confirmKey, setConfirmKey] = useState('')
+  const jsonSeq = useRef(0)
+  const confirmTimer = useRef<number | null>(null)
+
+  const armConfirm = (key: string) => {
+    setConfirmKey(key)
+    if (confirmTimer.current) window.clearTimeout(confirmTimer.current)
+    // 二次确认只在点击后几秒内有效，避免之后无意单击直接移除 / 启用
+    confirmTimer.current = window.setTimeout(() => {
+      setConfirmKey('')
+      confirmTimer.current = null
+    }, 4000)
+  }
+
+  useEffect(
+    () => () => {
+      if (confirmTimer.current) window.clearTimeout(confirmTimer.current)
+    },
+    []
+  )
 
   useEffect(() => {
     if (!api) return
     let alive = true
-    void Promise.all([api.mcp.list(), api.mcp.catalog()])
-      .then(([nextMcp, nextCatalog]) => {
-        if (!alive) return
-        setMcp(nextMcp)
-        setCatalog(nextCatalog)
-      })
-      .catch((reason: unknown) => {
+    setMcpLoading(true)
+    const listTask = api.mcp.list().then(
+      (next) => {
+        if (alive) setMcp(next)
+      },
+      (reason: unknown) => {
         if (alive) notify(friendlyMessage(reason, 'MCP 列表读取失败'))
-      })
+      }
+    )
+    const catalogTask = api.mcp.catalog().then(
+      (next) => {
+        if (alive) setCatalog(next)
+      },
+      (reason: unknown) => {
+        if (alive) notify(friendlyMessage(reason, 'MCP 目录读取失败'))
+      }
+    )
+    // 列表与目录分开容错：目录失败不能连带丢弃已读到的 Server 列表
+    void Promise.allSettled([listTask, catalogTask]).finally(() => {
+      if (alive) setMcpLoading(false)
+    })
     return () => {
       alive = false
     }
@@ -127,7 +159,8 @@ export function McpTab({
   }
 
   const openImport = () => {
-    if (!api) return
+    if (!api || jsonBusy) return
+    jsonSeq.current += 1
     setJsonMode('import')
     setJsonMessage(null)
     setJsonText(
@@ -137,14 +170,19 @@ export function McpTab({
 
   const openExport = () => {
     if (!api || jsonBusy) return
+    const seq = jsonSeq.current + 1
+    jsonSeq.current = seq
     setJsonBusy(true)
     setJsonMode('export')
     setJsonMessage(null)
     setJsonText('')
     void api.mcp
       .exportConfig()
-      .then((text) => setJsonText(text))
+      .then((text) => {
+        if (seq === jsonSeq.current) setJsonText(text)
+      })
       .catch((reason: unknown) => {
+        if (seq !== jsonSeq.current) return
         setJsonMode(null)
         notify(friendlyMessage(reason, '导出 MCP 配置失败'))
       })
@@ -157,14 +195,17 @@ export function McpTab({
     setJsonMessage(null)
     void api.mcp
       .importConfig(jsonText)
-      .then(async (result) => {
-        const next = await api.mcp.list()
-        setMcp(next)
-        onSurfaceDirty()
+      .then((result) => {
         const summary = mcpImportSummary(result)
         setJsonMessage(summary)
         notify(summary)
         if (result.added.length > 0) setJsonMode(null)
+        onSurfaceDirty()
+        // 导入已成功；列表刷新失败单独提示，不能误报成导入失败
+        return api.mcp.list().then(
+          (next) => setMcp(next),
+          (reason: unknown) => notify(friendlyMessage(reason, 'MCP 列表刷新失败'))
+        )
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '导入 MCP 配置失败')))
       .finally(() => setJsonBusy(false))
@@ -179,7 +220,7 @@ export function McpTab({
   const toggleMcp = (server: ExternalMcpServerRecord, enable: boolean) => {
     if (!api || mcpBusy) return
     if (enable && !server.trusted && confirmKey !== mcpTrustConfirmKey(server.id)) {
-      setConfirmKey(mcpTrustConfirmKey(server.id))
+      armConfirm(mcpTrustConfirmKey(server.id))
       notify(`再次点击确认信任 ${server.name} 的命令与参数`)
       return
     }
@@ -203,9 +244,11 @@ export function McpTab({
       .login(server.id)
       .then((result) => {
         notify(result.message)
-        return api.mcp.list()
+        return api.mcp.list().then(
+          (list) => setMcp(list),
+          (reason: unknown) => notify(friendlyMessage(reason, 'MCP 列表刷新失败'))
+        )
       })
-      .then((list) => setMcp(list))
       .catch((reason: unknown) => notify(friendlyMessage(reason, 'OAuth 登录失败')))
       .finally(() => setMcpBusy(null))
   }
@@ -215,10 +258,12 @@ export function McpTab({
     setMcpBusy(server.id)
     void api.mcp
       .logout(server.id)
-      .then(() => api.mcp.list())
-      .then((list) => {
-        setMcp(list)
+      .then(() => {
         notify(`已退出 ${server.name} 的 OAuth 登录`)
+        return api.mcp.list().then(
+          (list) => setMcp(list),
+          (reason: unknown) => notify(friendlyMessage(reason, 'MCP 列表刷新失败'))
+        )
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '退出 OAuth 登录失败')))
       .finally(() => setMcpBusy(null))
@@ -272,7 +317,7 @@ export function McpTab({
   const removeMcp = (server: ExternalMcpServerRecord) => {
     if (!api || mcpBusy) return
     if (confirmKey !== mcpRemoveConfirmKey(server.id)) {
-      setConfirmKey(mcpRemoveConfirmKey(server.id))
+      armConfirm(mcpRemoveConfirmKey(server.id))
       return
     }
     setConfirmKey('')
@@ -348,7 +393,7 @@ export function McpTab({
           >
             {updatesBusy ? '检查中…' : '检查更新'}
           </button>
-          <button type="button" className="w1-capmini" onClick={openImport}>
+          <button type="button" className="w1-capmini" disabled={jsonBusy} onClick={openImport}>
             导入
           </button>
           <button type="button" className="w1-capmini" disabled={jsonBusy} onClick={openExport}>
@@ -531,7 +576,7 @@ export function McpTab({
             <button
               type="button"
               className="w1-capmini"
-              disabled={mcpBusy === 'form'}
+              disabled={Boolean(mcpBusy)}
               onClick={() => setForm(null)}
             >
               取消
@@ -539,7 +584,7 @@ export function McpTab({
             <button
               type="button"
               className="w1-capmini pri"
-              disabled={mcpBusy === 'form'}
+              disabled={Boolean(mcpBusy)}
               onClick={saveForm}
             >
               {form.id ? '保存修改' : '添加 Server'}
@@ -548,7 +593,11 @@ export function McpTab({
         </div>
       ) : null}
 
-      {mcp.length === 0 ? (
+      {mcpLoading && mcp.length === 0 ? (
+        <div className="w1-capemptycard">
+          <b>正在读取 MCP 配置…</b>
+        </div>
+      ) : mcp.length === 0 ? (
         <div className="w1-capemptycard">
           <b>还没有外部 MCP Server。</b>
           <p>先从内置目录添加，或自定义 stdio / HTTP 服务。新装默认停用，确认命令后才会启用。</p>
@@ -660,7 +709,7 @@ export function McpTab({
                       <button
                         type="button"
                         className={`w1-setbtn${server.enabled ? ' on' : ''}`}
-                        disabled={mcpBusy === server.id}
+                        disabled={Boolean(mcpBusy)}
                         onClick={() => toggleMcp(server, !server.enabled)}
                       >
                         {mcpToggleLabel(server, confirmKey)}
@@ -669,7 +718,7 @@ export function McpTab({
                         <button
                           type="button"
                           className="w1-capmini"
-                          disabled={mcpBusy === server.id}
+                          disabled={Boolean(mcpBusy)}
                           onClick={() => toggleTools(server)}
                         >
                           {toolsOpen ? '收起工具' : `工具 ${server.tools.length}`}
@@ -679,7 +728,7 @@ export function McpTab({
                         <button
                           type="button"
                           className="w1-capmini"
-                          disabled={mcpBusy === server.id}
+                          disabled={Boolean(mcpBusy)}
                           onClick={() => loginMcp(server)}
                         >
                           {server.oauth ? '重新登录' : '登录'}
@@ -689,7 +738,7 @@ export function McpTab({
                         <button
                           type="button"
                           className="w1-capmini"
-                          disabled={mcpBusy === server.id}
+                          disabled={Boolean(mcpBusy)}
                           onClick={() => logoutMcp(server)}
                         >
                           退出登录
@@ -699,7 +748,7 @@ export function McpTab({
                         <button
                           type="button"
                           className="w1-capmini"
-                          disabled={mcpBusy === server.id}
+                          disabled={Boolean(mcpBusy)}
                           onClick={() => testMcp(server)}
                         >
                           {server.lastTestAt ? '重测' : '测试'}
@@ -709,7 +758,7 @@ export function McpTab({
                         <button
                           type="button"
                           className="w1-capmini"
-                          disabled={mcpBusy === server.id}
+                          disabled={Boolean(mcpBusy)}
                           onClick={() => applyUpdate(server)}
                         >
                           更新
@@ -718,7 +767,7 @@ export function McpTab({
                       <button
                         type="button"
                         className="w1-capmini"
-                        disabled={mcpBusy === server.id}
+                        disabled={Boolean(mcpBusy)}
                         onClick={() => setForm(mcpFormFromServer(server))}
                       >
                         编辑
@@ -726,7 +775,7 @@ export function McpTab({
                       <button
                         type="button"
                         className={`w1-capmini${confirmKey === mcpRemoveConfirmKey(server.id) ? ' danger' : ''}`}
-                        disabled={mcpBusy === server.id}
+                        disabled={Boolean(mcpBusy)}
                         onClick={() => removeMcp(server)}
                       >
                         {mcpRemoveLabel(server, confirmKey)}
@@ -774,7 +823,7 @@ export function McpTab({
                                 type="button"
                                 className={tool.approval === value ? `on ${value}` : ''}
                                 aria-pressed={tool.approval === value}
-                                disabled={mcpBusy === server.id}
+                                disabled={Boolean(mcpBusy)}
                                 title={
                                   value === 'allow' && !tool.readOnly
                                     ? '可写工具自动批准有副作用风险'
@@ -814,7 +863,7 @@ export function McpTab({
                 <button
                   type="button"
                   className="w1-capmini pri"
-                  disabled={mcpBusy === entry.id}
+                  disabled={Boolean(mcpBusy)}
                   onClick={() => addCatalogServer(entry)}
                 >
                   {mcpBusy === entry.id ? '添加中…' : '添加'}

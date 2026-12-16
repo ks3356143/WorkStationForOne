@@ -31,6 +31,7 @@ const STARTUP_DELAY = 6_000
 export class UpdateChecker {
   private running = false
   private inFlight: Promise<UpdateCandidate[]> | null = null
+  private inFlightCli = false
   private timer: NodeJS.Timeout | null = null
 
   constructor(private readonly deps: UpdateCheckDeps) {}
@@ -55,14 +56,24 @@ export class UpdateChecker {
 
   /** 并发检查所有源与 MCP；includeCli 只用于手动检查。 */
   async check(options: { includeCli?: boolean } = {}): Promise<UpdateCandidate[]> {
-    // 已有检查在跑时直接复用其结果，避免同一时刻跑两遍（启动检查会挡住重复手动点击）。
-    if (this.inFlight) return this.inFlight
+    // 已有检查在跑时直接复用其结果；但手动检查要带 CLI 候选，启动检查没带时等它完再补跑一次
+    if (this.inFlight) {
+      if (options.includeCli && !this.inFlightCli) {
+        await this.inFlight.catch(() => [])
+        return this.check(options)
+      }
+      return this.inFlight
+    }
     const run = this.runCheck(options)
     this.inFlight = run
+    this.inFlightCli = options.includeCli === true
     try {
       return await run
     } finally {
-      if (this.inFlight === run) this.inFlight = null
+      if (this.inFlight === run) {
+        this.inFlight = null
+        this.inFlightCli = false
+      }
     }
   }
 

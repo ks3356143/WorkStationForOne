@@ -35,6 +35,9 @@ import {
 } from '../../lib/plugin-messages'
 import { StatePlaceholder } from '../StatePlaceholder'
 
+// 切页签会卸载插件页：把最近一次市场快照留在模块级，回来时不必重新拉取
+let cachedMarket: SkillMarketSnapshot | null = null
+
 interface PluginsTabProps {
   notify: (text: string) => void
   loading: boolean
@@ -63,7 +66,7 @@ export function PluginsTab({
   const api = typeof window === 'undefined' ? undefined : window.ws?.capability
   const codexPluginAnim = useListAnimate<HTMLDivElement>()
   const [skillTab, setSkillTab] = useState<'installed' | 'market'>('installed')
-  const [market, setMarket] = useState<SkillMarketSnapshot | null>(null)
+  const [market, setMarket] = useState<SkillMarketSnapshot | null>(() => cachedMarket)
   const [marketBusy, setMarketBusy] = useState(false)
   const [marketQuery, setMarketQuery] = useState('')
   const [marketSort, setMarketSort] = useState<'popular' | 'name'>('popular')
@@ -82,6 +85,36 @@ export function PluginsTab({
   const [pluginOpsBusy, setPluginOpsBusy] = useState<string | null>(null)
   const [confirmKey, setConfirmKey] = useState('')
   const lastMarketToken = useRef(0)
+  const aliveRef = useRef(true)
+  const detailIdRef = useRef('')
+  detailIdRef.current = detailId
+  const confirmTimer = useRef<number | null>(null)
+
+  const armConfirm = (key: string) => {
+    setConfirmKey(key)
+    if (confirmTimer.current) window.clearTimeout(confirmTimer.current)
+    // 二次确认只在点击后几秒内有效，避免之后无意单击直接移除
+    confirmTimer.current = window.setTimeout(() => {
+      setConfirmKey('')
+      confirmTimer.current = null
+    }, 4000)
+  }
+
+  const clearConfirm = () => {
+    setConfirmKey('')
+    if (confirmTimer.current) {
+      window.clearTimeout(confirmTimer.current)
+      confirmTimer.current = null
+    }
+  }
+
+  useEffect(
+    () => () => {
+      aliveRef.current = false
+      if (confirmTimer.current) window.clearTimeout(confirmTimer.current)
+    },
+    []
+  )
 
   useEffect(() => {
     if (!marketToken || marketToken === lastMarketToken.current) return
@@ -98,13 +131,13 @@ export function PluginsTab({
       .then((list) => {
         if (alive) setSources(list)
       })
-      .catch(() => {
-        if (alive) setSources([])
+      .catch((reason: unknown) => {
+        if (alive) notify(friendlyMessage(reason, '读取插件源失败'))
       })
     return () => {
       alive = false
     }
-  }, [api])
+  }, [api, notify])
 
   const filteredMarket = useMemo(
     () => sortMarket(filterMarket(market?.entries ?? [], marketQuery), marketSort),
@@ -118,12 +151,18 @@ export function PluginsTab({
     void api.skills
       .market(force)
       .then((snapshot) => {
+        cachedMarket = snapshot
+        if (!aliveRef.current) return
         setMarket(snapshot)
         setMarketLimit(48)
         if (snapshot.error) notify(friendlyMessage(snapshot.error, '市场刷新失败'))
       })
-      .catch((reason: unknown) => notify(friendlyMessage(reason, 'Claude 市场读取失败')))
-      .finally(() => setMarketBusy(false))
+      .catch((reason: unknown) => {
+        if (aliveRef.current) notify(friendlyMessage(reason, 'Claude 市场读取失败'))
+      })
+      .finally(() => {
+        if (aliveRef.current) setMarketBusy(false)
+      })
   }
 
   const installSkill = (pluginId: string) => {
@@ -159,20 +198,28 @@ export function PluginsTab({
     if (!api || detailBusy) return
     if (detailId === skill.id) {
       setDetailId('')
+      detailIdRef.current = ''
       setInspection(null)
       return
     }
+    detailIdRef.current = skill.id
     setDetailId(skill.id)
     setInspection(null)
     setDetailBusy(true)
     void api.skills
       .inspect(skill.id)
-      .then(setInspection)
+      .then((result) => {
+        if (aliveRef.current && detailIdRef.current === skill.id) setInspection(result)
+      })
       .catch((reason: unknown) => {
+        if (!aliveRef.current || detailIdRef.current !== skill.id) return
         setDetailId('')
+        detailIdRef.current = ''
         notify(friendlyMessage(reason, '读取技能文件失败'))
       })
-      .finally(() => setDetailBusy(false))
+      .finally(() => {
+        if (aliveRef.current) setDetailBusy(false)
+      })
   }
 
   const openFolder = (skill: SkillRecord) => {
@@ -198,16 +245,17 @@ export function PluginsTab({
   const removeSkill = (skill: SkillRecord) => {
     if (!api || skillsBusy) return
     if (confirmKey !== skillRemoveConfirmKey(skill.id)) {
-      setConfirmKey(skillRemoveConfirmKey(skill.id))
+      armConfirm(skillRemoveConfirmKey(skill.id))
       return
     }
-    setConfirmKey('')
+    clearConfirm()
     setSkillsBusy(skill.id)
     void api.skills
       .remove(skill.id)
       .then(() => {
-        if (detailId === skill.id) {
+        if (detailIdRef.current === skill.id) {
           setDetailId('')
+          detailIdRef.current = ''
           setInspection(null)
         }
         setMarket((snapshot) => markMarketInstalled(snapshot, skill.id, false))
@@ -221,10 +269,10 @@ export function PluginsTab({
   const removeCodexPlugin = (plugin: InstalledPluginRecord) => {
     if (!api || pluginOpsBusy) return
     if (confirmKey !== pluginRemoveConfirmKey(plugin.id)) {
-      setConfirmKey(pluginRemoveConfirmKey(plugin.id))
+      armConfirm(pluginRemoveConfirmKey(plugin.id))
       return
     }
-    setConfirmKey('')
+    clearConfirm()
     setPluginOpsBusy(plugin.id)
     void api
       .removePlugin({ id: plugin.id, agent: 'codex' })
@@ -310,7 +358,14 @@ export function PluginsTab({
       .importLocalPlugins({ agent, markets, plugins })
       .then((outcome) => {
         notify(localImportSummary(outcome))
-        void api.pluginSources().then(setSources)
+        void api.pluginSources().then(
+          (list) => {
+            if (aliveRef.current) setSources(list)
+          },
+          (reason: unknown) => {
+            if (aliveRef.current) notify(friendlyMessage(reason, '读取插件源失败'))
+          }
+        )
         onSkillsChanged()
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, '导入失败')))
@@ -403,7 +458,7 @@ export function PluginsTab({
                   <button
                     type="button"
                     className="w1-capmini"
-                    disabled={sourceBusy === source.id}
+                    disabled={Boolean(sourceBusy)}
                     onClick={() => refreshSource(source)}
                   >
                     刷新
@@ -412,7 +467,7 @@ export function PluginsTab({
                     <button
                       type="button"
                       className="w1-capmini danger"
-                      disabled={sourceBusy === source.id}
+                      disabled={Boolean(sourceBusy)}
                       onClick={() => removeSource(source)}
                     >
                       移除
@@ -594,7 +649,7 @@ export function PluginsTab({
                       <button
                         type="button"
                         className={`w1-capmini${confirmKey === pluginRemoveConfirmKey(plugin.id) ? ' danger' : ''}`}
-                        disabled={pluginOpsBusy === plugin.id}
+                        disabled={Boolean(pluginOpsBusy)}
                         onClick={() => removeCodexPlugin(plugin)}
                       >
                         {pluginRemoveLabel(plugin.id, confirmKey)}
@@ -664,7 +719,7 @@ export function PluginsTab({
                         <button
                           type="button"
                           className="w1-capmini"
-                          disabled={skillsBusy === skill.id}
+                          disabled={Boolean(skillsBusy)}
                           onClick={() => updateSkill(skill)}
                         >
                           更新
@@ -673,7 +728,7 @@ export function PluginsTab({
                       <button
                         type="button"
                         className={`w1-capmini${confirmKey === skillRemoveConfirmKey(skill.id) ? ' danger' : ''}`}
-                        disabled={skillsBusy === skill.id}
+                        disabled={Boolean(skillsBusy)}
                         onClick={() => removeSkill(skill)}
                       >
                         {skillRemoveLabel(skill.id, confirmKey)}
@@ -805,7 +860,7 @@ export function PluginsTab({
                         <button
                           type="button"
                           className="w1-capmini pri"
-                          disabled={skillsBusy === entry.pluginId}
+                          disabled={Boolean(skillsBusy)}
                           onClick={() => installSkill(entry.pluginId)}
                         >
                           {skillsBusy === entry.pluginId ? '安装中…' : '安装'}
