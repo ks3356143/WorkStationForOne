@@ -29,4 +29,15 @@ describe('回环回调', () => {
     const server = await startLoopbackCallback([0], 30)
     await expect(server.wait).rejects.toThrow(/超时/)
   })
+
+  it('错误页转义 error 参数并带 CSP', async () => {
+    const server = await startLoopbackCallback([0], 2000)
+    const payload = '<img src=x onerror=alert(1)>'
+    const response = await fetch(`${server.redirectUri}?error=${encodeURIComponent(payload)}`)
+    const html = await response.text()
+    expect(html).not.toContain('<img')
+    expect(html).toContain('&lt;img')
+    expect(response.headers.get('content-security-policy')).toContain("default-src 'none'")
+    await expect(server.wait).resolves.toMatchObject({ error: payload })
+  })
 })

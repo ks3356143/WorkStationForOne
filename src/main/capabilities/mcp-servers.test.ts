@@ -326,6 +326,62 @@ describe('McpServerService', () => {
     expect(() => service.add({ name: 'Bad', transport: 'stdio', command: '' })).toThrow()
     db.close()
   })
+
+  it('非回环 HTTP 地址必须使用 HTTPS，回环 http 仍可用', () => {
+    const { db, service } = setup()
+    expect(() =>
+      service.add({ name: 'Plain', transport: 'http', url: 'http://example.com/mcp' })
+    ).toThrow(/HTTPS/)
+    expect(() =>
+      service.add({ name: 'Cred', transport: 'http', url: 'https://user:pass@example.com/mcp' })
+    ).toThrow(/账号密码/)
+    const local = service.add({
+      name: 'Local',
+      transport: 'http',
+      url: 'http://127.0.0.1:3000/mcp'
+    })
+    expect(local.url).toBe('http://127.0.0.1:3000/mcp')
+    db.close()
+  })
+
+  it('测试失败的报错文本脱敏后才落库', async () => {
+    const { db, service } = setup()
+    const created = service.add({
+      name: 'Leaky',
+      transport: 'stdio',
+      command: process.execPath,
+      args: ['-e', "console.error('invalid token: sk-abcdefgh12345678'); process.exit(1)"]
+    })
+    service.setEnabled(created.id, true, true)
+    const tested = await service.test(created.id)
+    expect(tested.lastError).toContain('[已隐藏]')
+    expect(tested.lastError).not.toContain('sk-abcdefgh12345678')
+    db.close()
+  })
+
+  it('应用更新时保留已有工具审批策略', async () => {
+    const { db, service } = setup()
+    const created = service.add({ name: 'Memory', transport: 'stdio', catalogId: 'memory' })
+    service.setEnabled(created.id, true, true)
+    const repo = new CapabilityRepository(db)
+    repo.syncTools(created.id, [
+      { name: 'echo', description: '', readOnly: true },
+      { name: 'write', description: '', readOnly: false }
+    ])
+    repo.setToolApproval(created.id, 'echo', 'allow')
+    repo.setToolApproval(created.id, 'write', 'deny')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, json: async () => ({ version: '9.9.9' }) }))
+    )
+    const updated = await service.applyUpdate(created.id)
+    expect(updated.version).toBe('9.9.9')
+    expect(updated.tools.map((tool) => [tool.name, tool.approval])).toEqual([
+      ['echo', 'allow'],
+      ['write', 'deny']
+    ])
+    db.close()
+  })
 })
 
 describe('McpServerService OAuth', () => {
@@ -337,7 +393,12 @@ describe('McpServerService OAuth', () => {
       headers: { 'content-type': 'application/json' }
     })
 
-  function oauthSetup(refresh?: () => Response) {
+  function oauthSetup(
+    refresh?: () => Response | Promise<Response>,
+    hooks?: {
+      duringAuthorize?: (server: ReturnType<McpServerService['add']>) => void
+    }
+  ) {
     const dir = mkdtempSync(join(tmpdir(), 'wsfo-mcp-oauth-'))
     dirs.push(dir)
     const db = openDatabase(join(dir, 'workstation.db'))
@@ -372,7 +433,10 @@ describe('McpServerService OAuth', () => {
         })
       }
       if (url === 'https://auth.example.com/register') {
-        return json({ client_id: 'client-1', token_endpoint_auth_method: 'none' }, 201)
+        return json(
+          { client_id: 'client-1', client_secret: 'secret-1', token_endpoint_auth_method: 'none' },
+          201
+        )
       }
       if (url === 'https://auth.example.com/token') {
         const form = new URLSearchParams(String(init?.body ?? ''))
@@ -394,6 +458,7 @@ describe('McpServerService OAuth', () => {
         const authorize = new URL(url)
         const state = authorize.searchParams.get('state') ?? ''
         const redirect = authorize.searchParams.get('redirect_uri') ?? ''
+        hooks?.duringAuthorize?.(server)
         await fetch(`${redirect}?code=code-1&state=${encodeURIComponent(state)}`)
       },
       now: () => now,
@@ -461,6 +526,58 @@ describe('McpServerService OAuth', () => {
     service.logout(server.id)
     expect(service.list().find((item) => item.id === server.id)?.oauth).toBeNull()
     expect(await service.runtimeServers()).toHaveLength(0)
+    db.close()
+  })
+
+  it('并发过期时只发一次 refresh_token 请求', async () => {
+    let refreshCalls = 0
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { db, service, server, advance } = oauthSetup(async () => {
+      refreshCalls += 1
+      await gate
+      return json({ access_token: 'access-2', expires_in: 3600 })
+    })
+    await service.login(server.id)
+    advance(3_600_000)
+    const pending = Promise.all([service.runtimeServers(), service.runtimeServers()])
+    release()
+    const [first, second] = await pending
+    expect(refreshCalls).toBe(1)
+    expect(first[0]).toMatchObject({ headers: { Authorization: 'Bearer access-2' } })
+    expect(second[0]).toMatchObject({ headers: { Authorization: 'Bearer access-2' } })
+    db.close()
+  })
+
+  it('登录期间配置被改动时丢弃旧回调结果', async () => {
+    const ctx = oauthSetup(undefined, {
+      duringAuthorize: (server) => {
+        ctx.service.update(server.id, {
+          name: 'Notion',
+          transport: 'http',
+          url: 'https://other.example/mcp',
+          auth: 'oauth'
+        })
+      }
+    })
+    const result = await ctx.service.login(ctx.server.id)
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain('配置已变化')
+    expect(ctx.service.list().find((item) => item.id === ctx.server.id)?.oauth).toBeNull()
+    ctx.db.close()
+  })
+
+  it('旧凭据解密失败时返回可读错误而不抛出', async () => {
+    const { db, service, server } = oauthSetup()
+    await service.login(server.id)
+    vi.mocked(safeStorage.decryptString).mockImplementationOnce(() => {
+      throw new Error('decrypt failed')
+    })
+    const result = await service.login(server.id)
+    expect(result.ok).toBe(false)
+    expect(result.message).toContain('decrypt failed')
     db.close()
   })
 })

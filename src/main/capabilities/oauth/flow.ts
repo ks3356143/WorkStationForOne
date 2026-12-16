@@ -6,6 +6,18 @@ import { assertSecureOAuthEndpoint } from './endpoint'
 import { redactSensitiveText } from '@shared/redact'
 
 const REQUEST_TIMEOUT = 20_000
+// 合规服务器应当返回 expires_in；缺失时按保守默认有效期刷新，避免把 Token 当永不过期。
+const DEFAULT_TOKEN_TTL_SECONDS = 3600
+
+function expiresInSeconds(value: unknown): number {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim()
+        ? Number(value)
+        : Number.NaN
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TOKEN_TTL_SECONDS
+}
 
 export interface OAuthRegistration {
   issuer: string
@@ -172,14 +184,13 @@ function toTokenSet(
   if (typeof body.access_token !== 'string' || !body.access_token) {
     throw new Error('Token 响应缺少 access_token')
   }
-  const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : null
   return {
     accessToken: body.access_token,
     refreshToken:
       typeof body.refresh_token === 'string' && body.refresh_token
         ? body.refresh_token
         : fallbackRefresh,
-    expiresAt: expiresIn !== null ? now + expiresIn * 1000 : null,
+    expiresAt: now + expiresInSeconds(body.expires_in) * 1000,
     scope: typeof body.scope === 'string' ? body.scope : ''
   }
 }
@@ -280,5 +291,5 @@ export async function refreshOAuthToken(input: {
 }
 
 export function describeLoginError(error: unknown): string {
-  return readable(error, 'OAuth 登录失败')
+  return redactSensitiveText(readable(error, 'OAuth 登录失败'), 300)
 }

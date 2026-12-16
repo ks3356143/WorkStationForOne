@@ -9,10 +9,12 @@ import type {
   McpImportResult,
   McpToolApproval
 } from '@shared/ipc'
+import { redactSensitiveText } from '@shared/redact'
 import type { CapabilityRepository } from '../db/capabilities'
+import type { StoredOAuth } from '../db/capabilities-rows'
 import { catalogEntry, MCP_CATALOG } from './catalog'
 import { buildCodexMcpRuntime, type CodexMcpRuntime } from './codex-mcp'
-import { probeMcpServer } from './mcp-client'
+import { assertMcpHttpEndpoint, probeMcpServer } from './mcp-client'
 import { exportMcpConfig, parseMcpConfig } from './mcp-config'
 import { decryptSecrets } from './mcp-secrets'
 import { describeLoginError, loginOAuth, refreshOAuthToken, type ExistingOAuth } from './oauth/flow'
@@ -168,6 +170,7 @@ async function latestVersion(entry: ExternalMcpCatalogEntry): Promise<string> {
  */
 export class McpServerService {
   private readonly logins = new Map<string, Promise<{ ok: boolean; message: string }>>()
+  private readonly refreshes = new Map<string, Promise<string>>()
 
   constructor(
     private readonly repository: CapabilityRepository,
@@ -203,7 +206,7 @@ export class McpServerService {
     const args = normalizeArgs(catalog?.args ?? input.args)
     const url = trimmed(catalog?.url ?? input.url, 2000)
     if (transport === 'stdio' && !command) throw new Error('stdio 服务器必须填写命令')
-    if (transport === 'http' && !/^https?:\/\//i.test(url)) throw new Error('HTTP 地址无效')
+    if (transport === 'http') assertMcpHttpEndpoint(url)
     const id = `mcp-${randomUUID()}`
     const env = secretMap(input.env, 'env')
     const headers = secretMap(input.headers, 'header')
@@ -246,7 +249,7 @@ export class McpServerService {
     const args = input.args === undefined ? existing.args : normalizeArgs(input.args)
     const url = trimmed(input.url ?? existing.url, 2000)
     if (transport === 'stdio' && !command) throw new Error('stdio 服务器必须填写命令')
-    if (transport === 'http' && !/^https?:\/\//i.test(url)) throw new Error('HTTP 地址无效')
+    if (transport === 'http') assertMcpHttpEndpoint(url)
     const endpointChanged =
       transport !== existing.transport ||
       command !== existing.command ||
@@ -316,8 +319,8 @@ export class McpServerService {
     const deps = this.oauth
     if (!deps) return { ok: false, message: 'OAuth 登录仅在桌面应用可用' }
     const stored = this.repository.oauthFor(server.id)
-    const existing: ExistingOAuth | null = stored ? registrationFromStored(stored) : null
     try {
+      const existing: ExistingOAuth | null = stored ? registrationFromStored(stored) : null
       const result = await loginOAuth({
         resourceUrl: server.url,
         ports: deps.ports ?? DEFAULT_OAUTH_PORTS,
@@ -329,6 +332,16 @@ export class McpServerService {
           now: deps.now ?? Date.now
         }
       })
+      // 登录期间用户可能改了地址、切走 OAuth 或删掉 Server：旧回调结果不能再写回
+      const current = this.repository.findMcpServer(server.id)
+      if (
+        !current ||
+        current.url !== server.url ||
+        current.transport !== 'http' ||
+        current.auth !== 'oauth'
+      ) {
+        return { ok: false, message: '登录期间 Server 配置已变化，请重新登录' }
+      }
       this.repository.saveOAuthRegistration(server.id, {
         ...result.registration,
         clientSecret: result.registration.clientSecret
@@ -354,7 +367,7 @@ export class McpServerService {
     this.repository.clearOAuth(id)
   }
 
-  /** 提前 60 秒刷新；失败时记错误并抛出可读原因。 */
+  /** 提前 60 秒刷新；失败时记错误并抛出可读原因。并发调用共享同一次刷新。 */
   private async ensureOAuthToken(serverId: string, force: boolean): Promise<string> {
     const deps = this.oauth
     if (!deps) throw new Error('OAuth 登录仅在桌面应用可用')
@@ -362,9 +375,24 @@ export class McpServerService {
     if (!stored) throw new Error('还没有完成 OAuth 登录')
     const now = (deps.now ?? Date.now)()
     const access = accessTokenFromStored(stored)
-    const fresh = stored.expiresAt === null || stored.expiresAt - 60_000 > now
+    const fresh = stored.expiresAt !== null && stored.expiresAt - 60_000 > now
     if (!force && access && fresh) return access
 
+    // 直接在当前调用里再调一次会撞上 refresh_token 轮换
+    const pending = this.refreshes.get(serverId)
+    if (pending) return pending
+    const task = this.refreshToken(serverId, stored, deps).finally(() =>
+      this.refreshes.delete(serverId)
+    )
+    this.refreshes.set(serverId, task)
+    return task
+  }
+
+  private async refreshToken(
+    serverId: string,
+    stored: StoredOAuth,
+    deps: McpOAuthDeps
+  ): Promise<string> {
     const refresh = refreshTokenFromStored(stored)
     if (!refresh) {
       this.repository.setOAuthError(serverId, '登录已过期，请重新登录')
@@ -428,7 +456,11 @@ export class McpServerService {
         ) ?? server
       )
     } catch (error) {
-      const message = error instanceof Error ? error.message : '连接测试失败'
+      // 子进程 stderr 与远端错误体可能回显密钥，落库 / 审计前统一脱敏
+      const message = redactSensitiveText(
+        error instanceof Error ? error.message : '连接测试失败',
+        300
+      )
       if (server.auth === 'oauth' && /401|403|凭据被拒绝/.test(message)) {
         try {
           const token = await this.ensureOAuthToken(id, true)
@@ -603,20 +635,24 @@ export class McpServerService {
     const latest = await latestVersion(entry)
     if (!latest) throw new Error('没有查到新版本')
     const args = latestArgs(entry, latest)
-    const updated = this.repository.updateMcpServer(id, {
-      name: server.name,
-      description: server.description,
-      transport: server.transport,
-      command: entry.command,
-      args,
-      url: server.url,
-      source: server.source,
-      catalogId: server.catalogId,
-      version: latest,
-      enabled: server.enabled,
-      trusted: server.trusted,
-      targets: server.targets
-    })
+    const updated = this.repository.updateMcpServer(
+      id,
+      {
+        name: server.name,
+        description: server.description,
+        transport: server.transport,
+        command: entry.command,
+        args,
+        url: server.url,
+        source: server.source,
+        catalogId: server.catalogId,
+        version: latest,
+        enabled: server.enabled,
+        trusted: server.trusted,
+        targets: server.targets
+      },
+      { preserveTools: true }
+    )
     if (!updated) throw new Error('MCP Server 更新失败')
     return updated
   }
@@ -648,8 +684,11 @@ export class McpServerService {
       if (server.auth === 'oauth') {
         try {
           headers.Authorization = `Bearer ${await this.ensureOAuthToken(server.id, false)}`
-        } catch {
+        } catch (error) {
           // 刷新失败：跳过这个 Server，不让一轮会话整体起不来
+          console.warn(
+            `[mcp] ${server.name} OAuth 刷新失败，本轮跳过：${error instanceof Error ? error.message : '未知原因'}`
+          )
           continue
         }
       }

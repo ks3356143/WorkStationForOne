@@ -141,4 +141,32 @@ describe('MCP 连接探测', () => {
     expect(message).toContain('Authentication required')
     expect(message).not.toContain('super-secret-token')
   })
+
+  it('http：拒绝非回环的明文地址', async () => {
+    await expect(
+      probeMcpServer({ transport: 'http', url: 'http://example.com/mcp', version: 'test' })
+    ).rejects.toThrow(/HTTPS/)
+  })
+
+  it('http：不跟随重定向', async () => {
+    const hits: string[] = []
+    const server = createServer((req, res) => {
+      hits.push(req.url ?? '')
+      res.writeHead(302, { location: '/elsewhere' })
+      res.end()
+    })
+    servers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('测试服务器没有端口')
+
+    await expect(
+      probeMcpServer({
+        transport: 'http',
+        url: `http://127.0.0.1:${address.port}/mcp`,
+        version: 'test'
+      })
+    ).rejects.toThrow()
+    expect(hits).toEqual(['/mcp'])
+  })
 })

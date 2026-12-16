@@ -78,11 +78,39 @@ describe('OAuth 发现', () => {
     await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: fetchImpl })).rejects.toThrow(/PKCE/)
   })
 
-  it('允许本机回环 http 授权端点，拒绝公网 http', async () => {
-    const fetchImpl = routeFetch({
+  it('远端资源拒绝回环 http 元数据与授权端点，本机回环资源允许', async () => {
+    // 被劫持的远端 Server 把 metadata 指向本机端口：不能去访问
+    const metadataHijack = routeFetch({
+      [RESOURCE]: () =>
+        json({}, 401, {
+          'www-authenticate': 'Bearer resource_metadata="http://127.0.0.1:43110/meta"'
+        })
+    })
+    await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: metadataHijack })).rejects.toThrow()
+
+    const loopbackAs = routeFetch({
       [RESOURCE]: () =>
         json({}, 401, { 'www-authenticate': `Bearer resource_metadata="${PRM_URL}"` }),
-      [PRM_URL]: () => json({ ...PRM, authorization_servers: ['http://127.0.0.1:43110'] }),
+      [PRM_URL]: () => json({ ...PRM, authorization_servers: ['http://127.0.0.1:43110'] })
+    })
+    await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: loopbackAs })).rejects.toThrow()
+
+    const publicHttp = routeFetch({
+      [RESOURCE]: () =>
+        json({}, 401, { 'www-authenticate': `Bearer resource_metadata="${PRM_URL}"` }),
+      [PRM_URL]: () => json({ ...PRM, authorization_servers: ['http://auth.example.com'] })
+    })
+    await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: publicHttp })).rejects.toThrow()
+
+    const local = 'http://127.0.0.1:43110/mcp'
+    const localFetch = routeFetch({
+      [local]: () =>
+        json({}, 401, {
+          'www-authenticate':
+            'Bearer resource_metadata="http://127.0.0.1:43110/.well-known/oauth-protected-resource"'
+        }),
+      'http://127.0.0.1:43110/.well-known/oauth-protected-resource': () =>
+        json({ ...PRM, resource: local, authorization_servers: ['http://127.0.0.1:43110'] }),
       'http://127.0.0.1:43110/.well-known/oauth-authorization-server': () =>
         json({
           ...AS,
@@ -91,15 +119,8 @@ describe('OAuth 发现', () => {
           token_endpoint: 'http://127.0.0.1:43110/token'
         })
     })
-    const result = await discoverOAuth({ resourceUrl: RESOURCE, fetch: fetchImpl })
+    const result = await discoverOAuth({ resourceUrl: local, fetch: localFetch })
     expect(result.server.issuer).toBe('http://127.0.0.1:43110')
-
-    const publicHttp = routeFetch({
-      [RESOURCE]: () =>
-        json({}, 401, { 'www-authenticate': `Bearer resource_metadata="${PRM_URL}"` }),
-      [PRM_URL]: () => json({ ...PRM, authorization_servers: ['http://auth.example.com'] })
-    })
-    await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: publicHttp })).rejects.toThrow()
   })
 
   it('Server 不要求鉴权时给出明确说明', async () => {

@@ -375,14 +375,16 @@ export class CapabilityRepository {
 
   updateMcpServer(
     id: string,
-    input: Omit<McpServerInput, 'id' | 'key'>
+    input: Omit<McpServerInput, 'id' | 'key'>,
+    options: { preserveTools?: boolean } = {}
   ): ExternalMcpServerRecord | undefined {
+    const preserveTools = options.preserveTools === true
     this.db
       .prepare(
         `UPDATE mcp_servers SET
            name = ?, description = ?, transport = ?, command = ?, args_json = ?, url = ?,
            source = ?, catalog_id = ?, version = ?, enabled = ?, trusted = ?, targets = ?,
-           auth = ?, tools_json = '[]', last_test_at = NULL, last_error = '', updated_at = ?
+           auth = ?, ${preserveTools ? '' : "tools_json = '[]', "}last_test_at = NULL, last_error = '', updated_at = ?
          WHERE id = ?`
       )
       .run(
@@ -402,7 +404,8 @@ export class CapabilityRepository {
         Date.now(),
         id
       )
-    this.clearTools(id)
+    // 版本更新只换命令与版本号：工具审批策略（allow / deny）必须保留，否则会悄悄退回逐条询问
+    if (!preserveTools) this.clearTools(id)
     return this.findMcpServer(id)
   }
 

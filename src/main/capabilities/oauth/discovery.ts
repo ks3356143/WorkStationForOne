@@ -4,14 +4,14 @@ import type {
   OAuthFetch,
   ProtectedResourceMetadata
 } from './types'
-import { assertSecureOAuthEndpoint } from './endpoint'
+import { assertSecureOAuthEndpoint, isLoopbackUrl } from './endpoint'
 
 const MCP_PROTOCOL_VERSION = '2025-06-18'
 const DISCOVERY_TIMEOUT = 10_000
 
-function isSecureEndpoint(value: string): boolean {
+function isSecureEndpoint(value: string, allowLoopback: boolean): boolean {
   try {
-    assertSecureOAuthEndpoint(value)
+    assertSecureOAuthEndpoint(value, { allowLoopback })
     return true
   } catch {
     return false
@@ -79,10 +79,17 @@ async function probeProtectedResource(
     throw new Error(`MCP Server 返回 ${response.status}，无法开始 OAuth 登录`)
   }
   const url = resourceMetadataFromHeader(response.headers.get('www-authenticate'))
-  const metadataUrl = assertSecureOAuthEndpoint(url || fallbackResourceMetadata(resourceUrl))
+  // 只有用户自己配置的回环资源才允许元数据 / 授权端点走回环 http，
+  // 否则被劫持的远端 Server 可以把请求引向本机任意端口。
+  const allowLoopback = isLoopbackUrl(resourceUrl)
+  const metadataUrl = assertSecureOAuthEndpoint(url || fallbackResourceMetadata(resourceUrl), {
+    allowLoopback
+  })
   const metadata = await getJson(deps, metadataUrl)
-  const servers = stringArray(metadata.authorization_servers).filter(isSecureEndpoint)
-  if (servers.length === 0) throw new Error('OAuth 元数据里没有 https 授权服务器')
+  const servers = stringArray(metadata.authorization_servers).filter((value) =>
+    isSecureEndpoint(value, allowLoopback)
+  )
+  if (servers.length === 0) throw new Error('OAuth 元数据里没有可用的授权服务器')
   return {
     resource: typeof metadata.resource === 'string' ? metadata.resource : resourceUrl,
     authorizationServers: servers,
@@ -118,21 +125,21 @@ async function fetchServerMetadata(
 
 function toServerMetadata(
   issuer: string,
-  raw: Record<string, unknown>
+  raw: Record<string, unknown>,
+  allowLoopback: boolean
 ): AuthorizationServerMetadata {
-  const normalizedIssuer = assertSecureOAuthEndpoint(issuer)
-  const authorizationEndpoint = assertSecureOAuthEndpoint(
+  const secure = (value: string) => assertSecureOAuthEndpoint(value, { allowLoopback })
+  const normalizedIssuer = secure(issuer)
+  const authorizationEndpoint = secure(
     typeof raw.authorization_endpoint === 'string' ? raw.authorization_endpoint : ''
   )
-  const tokenEndpoint = assertSecureOAuthEndpoint(
-    typeof raw.token_endpoint === 'string' ? raw.token_endpoint : ''
-  )
+  const tokenEndpoint = secure(typeof raw.token_endpoint === 'string' ? raw.token_endpoint : '')
   const registrationEndpoint =
     typeof raw.registration_endpoint === 'string' && raw.registration_endpoint
-      ? assertSecureOAuthEndpoint(raw.registration_endpoint)
+      ? secure(raw.registration_endpoint)
       : ''
   if (typeof raw.issuer === 'string' && raw.issuer) {
-    if (assertSecureOAuthEndpoint(raw.issuer) !== normalizedIssuer) {
+    if (secure(raw.issuer) !== normalizedIssuer) {
       throw new Error('授权服务器元数据 issuer 与发现地址不一致')
     }
   }
@@ -154,13 +161,14 @@ export async function discoverOAuth(input: {
   resourceUrl: string
   fetch: OAuthFetch
 }): Promise<DiscoveryResult> {
+  const allowLoopback = isLoopbackUrl(input.resourceUrl)
   const resource = await probeProtectedResource(input, input.resourceUrl)
   let lastError: Error | null = null
   for (const issuer of resource.authorizationServers) {
     const raw = await fetchServerMetadata(input, issuer)
     if (!raw) continue
     try {
-      return { resource, server: toServerMetadata(issuer, raw) }
+      return { resource, server: toServerMetadata(issuer, raw, allowLoopback) }
     } catch (error) {
       lastError = error instanceof Error ? error : new Error('授权服务器元数据无效')
     }

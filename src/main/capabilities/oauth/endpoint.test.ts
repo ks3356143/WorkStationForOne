@@ -19,4 +19,13 @@ describe('assertSecureOAuthEndpoint', () => {
       'http://127.0.0.1:43110/token'
     )
   })
+
+  it('关掉 allowLoopback 后拒绝回环 HTTP，但 HTTPS 仍放行', () => {
+    expect(() =>
+      assertSecureOAuthEndpoint('http://127.0.0.1:43110/token', { allowLoopback: false })
+    ).toThrow(/端点/)
+    expect(
+      assertSecureOAuthEndpoint('https://127.0.0.1:43110/token', { allowLoopback: false })
+    ).toBe('https://127.0.0.1:43110/token')
+  })
 })

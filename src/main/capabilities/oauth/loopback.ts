@@ -33,10 +33,27 @@ function listen(server: Server, port: number): Promise<void> {
   })
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => {
+    switch (char) {
+      case '&':
+        return '&amp;'
+      case '<':
+        return '&lt;'
+      case '>':
+        return '&gt;'
+      case '"':
+        return '&quot;'
+      default:
+        return '&#39;'
+    }
+  })
+}
+
 function page(title: string, body: string): string {
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${title}</title>
+  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>${escapeHtml(title)}</title>
 <body style="font:15px/1.6 system-ui;background:#0b0c16;color:#e8f2fd;padding:48px">
-<h1 style="font-size:20px">${title}</h1><p>${body}</p></body></html>`
+<h1 style="font-size:20px">${escapeHtml(title)}</h1><p>${escapeHtml(body)}</p></body></html>`
 }
 
 /**
@@ -103,7 +120,10 @@ export async function startLoopbackCallback(
             ? { errorDescription: params.get('error_description') ?? undefined }
             : {})
         }
-        response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        response.writeHead(200, {
+          'content-type': 'text/html; charset=utf-8',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'"
+        })
         response.end(
           error
             ? page('授权未完成', `浏览器返回：${error}。可以关闭此页面并回到应用重试。`)

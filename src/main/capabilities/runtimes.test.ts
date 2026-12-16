@@ -1,4 +1,12 @@
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync
+} from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -112,6 +120,33 @@ describe('托管运行时', () => {
       expect(readManaged(dataDir, 'uv')?.version).toBe('0.13.7')
     } finally {
       globalThis.fetch = origFetch
+      server.close()
+    }
+  }, 30000)
+
+  it('拒绝带路径穿越的版本号', async () => {
+    const bun = RECOMMENDED_CLI_TOOLS.find((tool) => tool.id === 'bun')!.runtime!
+    const evil = await fetchLatestVersion(
+      bun,
+      async () =>
+        new Response(JSON.stringify({ tag_name: 'bun-v../../../../evil' }), { status: 200 })
+    )
+    expect(evil).toBeNull()
+    await expect(
+      installRuntime(tempDir(), 'uv', { version: '../../evil', assetUrl: 'http://127.0.0.1:1/x' })
+    ).rejects.toThrow(/版本/)
+  })
+
+  it('安装成功后清理遗留的 staging 目录', async () => {
+    const dataDir = tempDir()
+    const zip = fixtureZip()
+    const server = await serveFile(zip)
+    try {
+      const root = join(dataDir, 'runtimes', 'uv')
+      mkdirSync(join(root, '.staging-old'), { recursive: true })
+      await installRuntime(dataDir, 'uv', { version: '9.9.9', assetUrl: server.url })
+      expect(readdirSync(root).filter((entry) => entry.startsWith('.staging-'))).toEqual([])
+    } finally {
       server.close()
     }
   }, 30000)

@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { codeChallenge } from './pkce'
-import { loginOAuth, refreshOAuthToken, type ExistingOAuth, type LoginDeps } from './flow'
+import {
+  describeLoginError,
+  loginOAuth,
+  refreshOAuthToken,
+  type ExistingOAuth,
+  type LoginDeps
+} from './flow'
 import type { CallbackResult } from './loopback'
 import type { OAuthFetch } from './types'
 
@@ -285,6 +291,35 @@ describe('OAuth 刷新', () => {
         deps: { fetch: fetchImpl, now: () => 1 }
       })
     ).rejects.toThrow(/\[已隐藏\]/)
+  })
+
+  it('响应没有 expires_in 时按保守默认有效期计算', async () => {
+    const fetchImpl = makeFetch({
+      [TOKEN]: () => json({ access_token: 'access-2' })
+    })
+    const tokens = await refreshOAuthToken({
+      registration,
+      refreshToken: 'refresh-1',
+      deps: { fetch: fetchImpl, now: () => 1_700_000_000_000 }
+    })
+    expect(tokens.expiresAt).toBe(1_700_000_000_000 + 3_600_000)
+  })
+
+  it('expires_in 为数字字符串时也解析为有效期', async () => {
+    const fetchImpl = makeFetch({
+      [TOKEN]: () => json({ access_token: 'access-2', expires_in: '600' })
+    })
+    const tokens = await refreshOAuthToken({
+      registration,
+      refreshToken: 'refresh-1',
+      deps: { fetch: fetchImpl, now: () => 1_700_000_000_000 }
+    })
+    expect(tokens.expiresAt).toBe(1_700_000_600_000)
+  })
+
+  it('describeLoginError 输出脱敏后的可读原因', () => {
+    expect(describeLoginError(new Error('授权失败：client_secret=abc123'))).not.toContain('abc123')
+    expect(describeLoginError(new Error('授权失败：client_secret=abc123'))).toContain('[已隐藏]')
   })
 
   it('invalid_grant 提示重新登录', async () => {

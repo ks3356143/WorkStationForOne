@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { resolveCommand } from '../agent/cli'
+import { isLoopbackHost } from './oauth/endpoint'
 
 const PROTOCOL_VERSION = '2025-06-18'
 const DEFAULT_TIMEOUT = 10_000
@@ -115,6 +116,8 @@ function killTree(child: ChildProcessWithoutNullStreams): void {
     child.kill()
     return
   }
+  // 进程已退出时 PID 可能被系统复用，再 taskkill 会误杀无关进程树
+  if (child.exitCode !== null || child.signalCode !== null) return
   if (process.platform === 'win32') {
     try {
       spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
@@ -274,6 +277,22 @@ function parseRpcText(text: string, id: number, contentType: string): JsonRpcRes
   return parsed
 }
 
+/** 外部 MCP 地址：允许 HTTPS，或用户显式配置的本机回环 http；其它明文地址一律拒绝。 */
+export function assertMcpHttpEndpoint(value: string): string {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('HTTP 地址无效')
+  }
+  const loopback = isLoopbackHost(url.hostname)
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new Error('HTTP 地址必须使用 HTTPS（本机回环地址除外）')
+  }
+  if (url.username || url.password) throw new Error('HTTP 地址不能包含账号密码')
+  return value
+}
+
 async function postJson(
   url: string,
   headers: Record<string, string>,
@@ -284,13 +303,13 @@ async function postJson(
     method: 'POST',
     headers: { ...headers, 'content-type': 'application/json' },
     body: JSON.stringify(body),
+    redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs)
   })
 }
 
 async function probeHttp(input: McpProbeInput): Promise<McpProbeResult> {
-  const url = input.url ?? ''
-  if (!/^https?:\/\//i.test(url)) throw new Error('MCP URL 无效')
+  const url = assertMcpHttpEndpoint(input.url ?? '')
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT
   const baseHeaders: Record<string, string> = {
     accept: 'application/json, text/event-stream',

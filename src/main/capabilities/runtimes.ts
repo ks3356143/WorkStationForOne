@@ -33,6 +33,12 @@ export interface ManagedRuntime {
 export type RuntimePreferences = Record<string, CliSource>
 
 const RUNTIME_IDS = ['uv', 'bun', 'node'] as const
+// 版本号直接拼进数据目录路径，远端返回值必须先过白名单（禁止分隔符与 ..）
+const SAFE_VERSION = /^[0-9A-Za-z][0-9A-Za-z._+-]{0,40}$/
+
+function safeVersion(value: string): string | null {
+  return SAFE_VERSION.test(value) ? value : null
+}
 
 function runtimeMeta(id: string) {
   return RECOMMENDED_CLI_TOOLS.find((tool) => tool.id === id)?.runtime
@@ -51,7 +57,7 @@ export function readManaged(dataDir: string, id: string): ManagedRuntime | null 
     const marker = JSON.parse(readFileSync(join(root, 'current.json'), 'utf8')) as {
       version?: string
     }
-    if (!marker.version) return null
+    if (!marker.version || !SAFE_VERSION.test(marker.version)) return null
     const binDir = join(root, marker.version)
     if (!meta.binaries.every((name) => existsSync(join(binDir, name)))) return null
     return { version: marker.version, binDir }
@@ -79,10 +85,10 @@ export async function fetchLatestVersion(
       const first = (body as { version?: string }[]).find(
         (entry) => typeof entry.version === 'string' && !entry.version.includes('-')
       )
-      return first?.version ? versionFromTag(first.version, 'v') : null
+      return first?.version ? safeVersion(versionFromTag(first.version, 'v')) : null
     }
     const tag = (body as { tag_name?: string }).tag_name
-    return tag ? versionFromTag(tag, meta.tagPrefix) : null
+    return tag ? safeVersion(versionFromTag(tag, meta.tagPrefix)) : null
   } catch {
     return null
   }
@@ -129,9 +135,11 @@ export async function installRuntime(
   const version =
     options.version ?? (await fetchLatestVersion(meta)) ?? meta.fallbackVersion ?? null
   if (!version) throw new Error('拿不到最新版本号：网络不可达或接口变更，可手动下载后放置')
+  if (!SAFE_VERSION.test(version)) throw new Error('版本号无效，已拒绝安装')
   const root = runtimeRoot(dataDir, id)
   mkdirSync(root, { recursive: true })
-  const staging = join(root, `.staging-${version}`)
+  const stagingName = `.staging-${version}`
+  const staging = join(root, stagingName)
   rmSync(staging, { recursive: true, force: true })
   mkdirSync(staging, { recursive: true })
   const zipPath = join(staging, 'package.zip')
@@ -196,8 +204,9 @@ export async function installRuntime(
     throw new Error('安装后校验失败：二进制无法运行')
   }
   writeFileSync(join(root, 'current.json'), JSON.stringify({ version }))
+  // 旧版本与历史残留 staging（上次安装失败留下的）一起清掉
   for (const entry of readdirSync(root)) {
-    if (entry !== version && entry !== 'current.json' && !entry.startsWith('.staging-')) {
+    if (entry !== version && entry !== 'current.json' && entry !== stagingName) {
       rmSync(join(root, entry), { recursive: true, force: true })
     }
   }
