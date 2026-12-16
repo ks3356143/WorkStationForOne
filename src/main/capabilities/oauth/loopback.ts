@@ -62,7 +62,8 @@ function page(title: string, body: string): string {
  */
 export async function startLoopbackCallback(
   ports: number[],
-  timeoutMs = 300_000
+  timeoutMs = 300_000,
+  expectedState = ''
 ): Promise<CallbackServer> {
   let lastError: Error | null = null
   for (const port of ports) {
@@ -103,17 +104,36 @@ export async function startLoopbackCallback(
       }, timeoutMs)
 
       server.on('request', (request, response) => {
-        const url = new URL(request.url ?? '/', `http://127.0.0.1:${boundPort}`)
+        let url: URL
+        try {
+          url = new URL(request.url ?? '/', `http://127.0.0.1:${boundPort}`)
+        } catch {
+          response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+          response.end('bad request')
+          return
+        }
         if (url.pathname !== CALLBACK_PATH) {
           response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
           response.end('not found')
           return
         }
+        if (request.method !== 'GET') {
+          response.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' })
+          response.end('method not allowed')
+          return
+        }
         const params = url.searchParams
+        const state = params.get('state') ?? ''
+        // 只有带正确 state 的回调才能结束等待：本机别的页面随便请求一下不能把登录打失败
+        if (expectedState && state !== expectedState) {
+          response.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
+          response.end('state mismatch')
+          return
+        }
         const error = params.get('error') ?? undefined
         const result: CallbackResult = {
           code: params.get('code') ?? '',
-          state: params.get('state') ?? '',
+          state,
           ...(params.get('iss') ? { iss: params.get('iss') ?? undefined } : {}),
           ...(error ? { error } : {}),
           ...(params.get('error_description')

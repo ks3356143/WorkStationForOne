@@ -100,10 +100,13 @@ async function probeProtectedResource(
 function wellKnownCandidates(issuer: string, suffix: string): string[] {
   const url = new URL(issuer)
   const path = url.pathname.replace(/\/+$/, '')
+  // 根路径 issuer 的三个候选完全相同：去重，避免不可达时把同一地址重试 3 遍
   return [
-    `${url.origin}/.well-known/${suffix}${path}`,
-    `${url.origin}/.well-known/${suffix}`,
-    `${url.origin}${path}/.well-known/${suffix}`
+    ...new Set([
+      `${url.origin}/.well-known/${suffix}${path}`,
+      `${url.origin}/.well-known/${suffix}`,
+      `${url.origin}${path}/.well-known/${suffix}`
+    ])
   ]
 }
 

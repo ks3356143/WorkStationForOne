@@ -4,6 +4,7 @@ import { scanRecommended } from '../capabilities/recommend'
 import type { AuditLog } from '../db/audit'
 import type { ExternalMcpSaveInput, McpToolApproval } from '@shared/ipc'
 import { EXTERNAL_MCP_TARGETS, IPC_CHANNELS } from '@shared/ipc'
+import { redactSensitiveText } from '@shared/redact'
 import { assertBoolean, assertId, assertRecord, assertText } from '../validate'
 import { recordSettings } from './settings-audit'
 
@@ -46,7 +47,8 @@ function describe(input: ExternalMcpSaveInput): string {
   if (input.catalogId) return `catalog:${input.catalogId}`
   const base =
     input.transport === 'http' ? `http:${input.url ?? ''}` : `stdio:${input.command ?? ''}`
-  return input.targets && input.targets !== 'both' ? `${base} for=${input.targets}` : base
+  const detail = input.targets && input.targets !== 'both' ? `${base} for=${input.targets}` : base
+  return redactSensitiveText(detail, 200)
 }
 
 function assertAgentKind(value: unknown): 'claude' | 'codex' {

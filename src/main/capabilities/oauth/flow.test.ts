@@ -220,6 +220,25 @@ describe('OAuth 登录', () => {
     ).rejects.toThrow(/state/)
   })
 
+  it('回调 iss 与发现 issuer 规范化后再比较', async () => {
+    const setup = deps()
+    const fetchImpl = makeFetch(routes(() => json({ access_token: 'a', expires_in: 3600 })))
+    const result = await loginOAuth({
+      resourceUrl: RESOURCE,
+      ports: [43110],
+      existing: null,
+      deps: {
+        ...setup.deps,
+        fetch: fetchImpl,
+        openExternal: async (url) => {
+          const state = new URL(url).searchParams.get('state') ?? ''
+          setup.resolve({ code: 'auth-code', state, iss: `${ISSUER}/` })
+        }
+      }
+    })
+    expect(result.registration.clientId).toBe('client-1')
+  })
+
   it('授权服务器不支持 DCR 时给出可读错误', async () => {
     const fetchImpl = makeFetch({
       [RESOURCE]: () =>

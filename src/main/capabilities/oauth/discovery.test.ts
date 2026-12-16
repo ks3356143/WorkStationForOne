@@ -123,6 +123,30 @@ describe('OAuth 发现', () => {
     expect(result.server.issuer).toBe('http://127.0.0.1:43110')
   })
 
+  it('根路径 issuer 的 well-known 候选去重，不重复请求同一地址', async () => {
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const key = typeof input === 'string' ? input : input.toString()
+      if (key === RESOURCE) {
+        return json({}, 401, { 'www-authenticate': `Bearer resource_metadata="${PRM_URL}"` })
+      }
+      if (key === PRM_URL) {
+        return json({ ...PRM, authorization_servers: ['https://auth.example.com'] })
+      }
+      throw new Error('unreachable')
+    }) as unknown as OAuthFetch
+    await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: fetchImpl })).rejects.toThrow(
+      /找不到授权服务器元数据/
+    )
+    const asAttempts = vi
+      .mocked(fetchImpl)
+      .mock.calls.filter(
+        ([url]) =>
+          String(url).includes('.well-known/oauth-authorization-server') ||
+          String(url).includes('openid-configuration')
+      )
+    expect(asAttempts).toHaveLength(2)
+  })
+
   it('Server 不要求鉴权时给出明确说明', async () => {
     const fetchImpl = routeFetch({ [RESOURCE]: () => json({ result: {} }) })
     await expect(discoverOAuth({ resourceUrl: RESOURCE, fetch: fetchImpl })).rejects.toThrow(

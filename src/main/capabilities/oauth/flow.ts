@@ -41,7 +41,7 @@ export interface OAuthTokenSet {
 export interface LoginDeps {
   fetch: OAuthFetch
   openExternal: (url: string) => Promise<void>
-  startCallback: (ports: number[]) => Promise<CallbackServer>
+  startCallback: (ports: number[], state: string) => Promise<CallbackServer>
   now: () => number
 }
 
@@ -225,10 +225,10 @@ export async function loginOAuth(input: LoginInput): Promise<LoginOutput> {
         }
       : await registerClient(input, discovery)
 
-  const callback = await input.deps.startCallback(input.ports)
+  const verifier = createCodeVerifier()
+  const state = createState()
+  const callback = await input.deps.startCallback(input.ports, state)
   try {
-    const verifier = createCodeVerifier()
-    const state = createState()
     const authorize = new URL(registration.authorizationEndpoint)
     authorize.searchParams.set('response_type', 'code')
     authorize.searchParams.set('client_id', registration.clientId)
@@ -249,8 +249,18 @@ export async function loginOAuth(input: LoginInput): Promise<LoginOutput> {
       )
     }
     if (result.state !== state) throw new Error('OAuth 回调 state 不匹配，已拒绝本次登录')
-    if (result.iss && result.iss !== discovery.server.issuer) {
-      throw new Error('OAuth 回调的签发方与发现结果不一致，已拒绝本次登录')
+    if (result.iss) {
+      let matches = false
+      try {
+        matches =
+          assertSecureOAuthEndpoint(result.iss) ===
+          assertSecureOAuthEndpoint(discovery.server.issuer)
+      } catch {
+        matches = false
+      }
+      if (!matches) {
+        throw new Error('OAuth 回调的签发方与发现结果不一致，已拒绝本次登录')
+      }
     }
     if (!result.code) throw new Error('授权回调缺少 code')
 

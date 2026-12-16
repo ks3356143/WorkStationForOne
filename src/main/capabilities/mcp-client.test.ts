@@ -40,6 +40,17 @@ describe('MCP 连接探测', () => {
     ).rejects.toThrow(/找不到 MCP 命令/)
   })
 
+  it('stdio：子进程立即退出不产生未捕获的 stdin 错误', async () => {
+    const error = await probeMcpServer({
+      transport: 'stdio',
+      command: process.execPath,
+      args: ['-e', 'process.exit(1)'],
+      version: 'test',
+      timeoutMs: 3000
+    }).catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(Error)
+  })
+
   it('http：携带 session id 完成 initialize 与 tools/list', async () => {
     const received: string[] = []
     const server = createServer((req, res) => {

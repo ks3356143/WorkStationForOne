@@ -359,6 +359,22 @@ describe('McpServerService', () => {
     db.close()
   })
 
+  it('测试失败的报错文本不回显已配置的密钥值', async () => {
+    const { db, service } = setup()
+    const created = service.add({
+      name: 'LeakyEnv',
+      transport: 'stdio',
+      command: process.execPath,
+      args: ['-e', "console.error('bad key: ' + process.env.MY_SECRET); process.exit(1)"],
+      env: { MY_SECRET: 'super-secret-value-123' }
+    })
+    service.setEnabled(created.id, true, true)
+    const tested = await service.test(created.id)
+    expect(tested.lastError).not.toContain('super-secret-value-123')
+    expect(tested.lastError).toContain('[已隐藏]')
+    db.close()
+  })
+
   it('应用更新时保留已有工具审批策略', async () => {
     const { db, service } = setup()
     const created = service.add({ name: 'Memory', transport: 'stdio', catalogId: 'memory' })
@@ -578,6 +594,51 @@ describe('McpServerService OAuth', () => {
     const result = await service.login(server.id)
     expect(result.ok).toBe(false)
     expect(result.message).toContain('decrypt failed')
+    db.close()
+  })
+
+  it('测试连接 401 后强制刷新失败时展示刷新失败原因', async () => {
+    const { db, service, server } = oauthSetup(() => json({ error: 'invalid_grant' }, 400))
+    await service.login(server.id)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ error: 'invalid_token' }), {
+            status: 401,
+            headers: { 'content-type': 'application/json' }
+          })
+      )
+    )
+    const tested = await service.test(server.id)
+    expect(tested.lastError).toContain('重新登录')
+    db.close()
+  })
+
+  it('刷新在途时退出登录，不把旧 Token 当成功返回', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { db, service, server, advance } = oauthSetup(async () => {
+      await gate
+      return json({ access_token: 'access-2', expires_in: 3600 })
+    })
+    await service.login(server.id)
+    advance(3_600_000)
+    const pending = service.runtimeServers()
+    service.logout(server.id)
+    release()
+    expect(await pending).toHaveLength(0)
+    db.close()
+  })
+
+  it('Codex 运行时不下发刷新失败且无鉴权的 OAuth Server', async () => {
+    const { db, service, server, advance } = oauthSetup(() => json({ error: 'invalid_grant' }, 400))
+    await service.login(server.id)
+    advance(3_600_000)
+    const runtime = await service.codexRuntime()
+    expect(runtime.servers).toHaveLength(0)
     db.close()
   })
 })

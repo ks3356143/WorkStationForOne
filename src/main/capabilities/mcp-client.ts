@@ -236,6 +236,8 @@ function probeStdio(input: McpProbeInput): Promise<McpProbeResult> {
       if (stderr.length < 2000) stderr += chunk.slice(0, 2000 - stderr.length)
     })
     child.on('error', (error) => finish(error))
+    // 子进程提前退出时 stdin 会异步触发 EPIPE；不监听就是主进程未捕获异常
+    child.stdin.on('error', () => finish(new Error('MCP Server 已关闭输入')))
     child.on('close', (code) => {
       if (!settled) {
         const detail = stderr.trim().split(/\r?\n/).at(-1) ?? ''

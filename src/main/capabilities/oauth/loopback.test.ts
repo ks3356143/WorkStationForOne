@@ -40,4 +40,14 @@ describe('回环回调', () => {
     expect(response.headers.get('content-security-policy')).toContain("default-src 'none'")
     await expect(server.wait).resolves.toMatchObject({ error: payload })
   })
+
+  it('state 不匹配的请求只回 400，不结束等待', async () => {
+    const server = await startLoopbackCallback([0], 2000, 'expected-state')
+    const wrong = await fetch(`${server.redirectUri}?code=code-1&state=wrong`)
+    expect(wrong.status).toBe(400)
+    const right = await fetch(`${server.redirectUri}?code=code-1&state=expected-state`)
+    expect(right.status).toBe(200)
+    await expect(server.wait).resolves.toMatchObject({ code: 'code-1', state: 'expected-state' })
+    server.close()
+  })
 })

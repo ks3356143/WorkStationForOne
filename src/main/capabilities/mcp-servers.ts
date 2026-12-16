@@ -58,6 +58,15 @@ function trimmed(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : ''
 }
 
+/** 抹掉报错里回显的已配置密钥值（env / header 明文）。 */
+function redactSecretValues(message: string, values: Iterable<string>): string {
+  let result = message
+  for (const value of values) {
+    if (value.length >= 4) result = result.split(value).join('[已隐藏]')
+  }
+  return result
+}
+
 function keyName(value: string, kind: 'env' | 'header'): string {
   const pattern = kind === 'env' ? /^[A-Za-z_][A-Za-z0-9_]*$/ : /^[A-Za-z0-9-]+$/
   if (!pattern.test(value)) throw new Error(kind === 'env' ? '环境变量名无效' : 'Header 名无效')
@@ -328,7 +337,7 @@ export class McpServerService {
         deps: {
           fetch: deps.fetch,
           openExternal: deps.openExternal,
-          startCallback: (ports) => startLoopbackCallback(ports),
+          startCallback: (ports, state) => startLoopbackCallback(ports, undefined, state),
           now: deps.now ?? Date.now
         }
       })
@@ -404,6 +413,11 @@ export class McpServerService {
         refreshToken: refresh,
         deps: { fetch: deps.fetch, now: deps.now ?? Date.now }
       })
+      // 刷新在途时用户可能重新登录（换了客户端注册）或退出：旧客户端的结果不能写回
+      const current = this.repository.oauthFor(serverId)
+      if (!current || current.clientId !== stored.clientId || current.issuer !== stored.issuer) {
+        throw new Error('登录状态已变化，请重新登录')
+      }
       this.repository.saveOAuthTokens(serverId, {
         accessToken: encryptSecret(tokens.accessToken),
         refreshToken: tokens.refreshToken
@@ -414,7 +428,10 @@ export class McpServerService {
       return tokens.accessToken
     } catch (error) {
       const message = describeLoginError(error)
-      this.repository.setOAuthError(serverId, message)
+      const current = this.repository.oauthFor(serverId)
+      if (current && current.clientId === stored.clientId && current.issuer === stored.issuer) {
+        this.repository.setOAuthError(serverId, message)
+      }
       throw new Error(message)
     }
   }
@@ -423,10 +440,12 @@ export class McpServerService {
     const server = this.repository.findMcpServer(id)
     if (!server) throw new Error('MCP Server 不存在')
     if (!server.trusted) throw new Error('先确认信任这个 MCP Server，再测试连接')
+    const secretValues: string[] = []
     try {
       const secrets = this.repository.secretsFor(id)
       const env = decryptSecrets(secrets.env)
       const headers = { ...decryptSecrets(secrets.headers) }
+      secretValues.push(...Object.values(env), ...Object.values(headers))
       if (server.auth === 'oauth') {
         const token = await this.ensureOAuthToken(id, false)
         headers.Authorization = `Bearer ${token}`
@@ -457,10 +476,10 @@ export class McpServerService {
       )
     } catch (error) {
       // 子进程 stderr 与远端错误体可能回显密钥，落库 / 审计前统一脱敏
-      const message = redactSensitiveText(
-        error instanceof Error ? error.message : '连接测试失败',
-        300
-      )
+      const clean = (text: string) =>
+        redactSecretValues(redactSensitiveText(text, 300), secretValues)
+      const message = clean(error instanceof Error ? error.message : '连接测试失败')
+      let retryMessage: string | null = null
       if (server.auth === 'oauth' && /401|403|凭据被拒绝/.test(message)) {
         try {
           const token = await this.ensureOAuthToken(id, true)
@@ -486,12 +505,15 @@ export class McpServerService {
               ''
             ) ?? server
           )
-        } catch {
-          // 落到下面的错误分支
+        } catch (retryError) {
+          // 刷新失败（如登录已过期）才是用户真正要看到的原因
+          retryMessage = clean(
+            retryError instanceof Error ? retryError.message : '刷新 Token 后重试仍失败'
+          )
         }
       }
       // 测试失败保留已知工具与既有审批策略，改配置时才清空
-      return this.repository.setMcpTest(id, server.toolNames, message) ?? server
+      return this.repository.setMcpTest(id, server.toolNames, retryMessage ?? message) ?? server
     }
   }
 
@@ -550,6 +572,8 @@ export class McpServerService {
         .listMcpServers()
         .filter((server) => server.enabled && server.trusted)
         .filter((server) => targetsAgent(server.targets, 'codex'))
+        // OAuth 刷新失败被 runtimeServers 跳过的 Server 不能以无鉴权形式下发
+        .filter((server) => server.auth !== 'oauth' || live.has(server.key))
         .map((server) => {
           const runtime = live.get(server.key)
           const rewritten = this.runtimes?.rewrite(server.command, [...server.args]) ?? {
