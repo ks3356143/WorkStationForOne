@@ -78,6 +78,7 @@ export function TasksView({ notify }: TasksViewProps) {
   const [query, setQuery] = useState('')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const jumpBusy = useRef(false)
+  const jumpTimer = useRef<number | null>(null)
   const [planningOpen, setPlanningOpen] = useState(false)
   const [triageOpen, setTriageOpen] = useState(false)
   const triageButtonRef = useRef<HTMLButtonElement>(null)
@@ -277,15 +278,25 @@ export function TasksView({ notify }: TasksViewProps) {
       row?.focus()
     }
     const frame = requestAnimationFrame(focus)
-    const timer = window.setTimeout(() => {
+    // 定时器放 ref：clearTaskJump() 会让本 effect 立刻清理重跑，清掉定时器就永远解不了 jumpBusy
+    if (jumpTimer.current) window.clearTimeout(jumpTimer.current)
+    jumpTimer.current = window.setTimeout(() => {
       focus()
       jumpBusy.current = false
+      jumpTimer.current = null
     }, 180)
     return () => {
       cancelAnimationFrame(frame)
-      window.clearTimeout(timer)
     }
   }, [taskJumpId, clearTaskJump, changeViewMode])
+
+  useEffect(
+    () => () => {
+      if (jumpTimer.current) window.clearTimeout(jumpTimer.current)
+      jumpBusy.current = false
+    },
+    []
+  )
 
   const finishListTransition = useCallback(
     (token: number, taskId: string) => {

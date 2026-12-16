@@ -1042,6 +1042,35 @@ describe('持久化', () => {
 })
 
 describe('领域写库一致性', () => {
+  it('清单重命名失败回滚任务与当前清单范围', async () => {
+    const task = {
+      id: 'rename-rb',
+      title: '清单任务',
+      time: '—',
+      done: false,
+      notes: '',
+      list: '工作'
+    }
+    useWorkstation.setState({ tasks: [task], taskScope: 'list:工作' } as never)
+    bindTaskPersistence({
+      setDone: vi.fn(),
+      applySchedule: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      remove: vi.fn(),
+      restore: vi.fn(),
+      renameList: vi.fn().mockRejectedValue(new Error('locked'))
+    })
+    registerDomainRefresher('tasks', async () => {})
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    useWorkstation.getState().renameTaskList('工作', '生活')
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled())
+    expect(useWorkstation.getState().tasks[0]?.list).toBe('工作')
+    expect(useWorkstation.getState().taskScope).toBe('list:工作')
+    spy.mockRestore()
+    registerDomainRefresher('tasks', async () => {})
+  })
+
   it('清单重命名失败后用数据库真相覆盖并发任务编辑', async () => {
     const task = {
       id: 'rename-1',

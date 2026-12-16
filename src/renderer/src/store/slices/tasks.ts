@@ -242,6 +242,12 @@ export const createTasksSlice: StateCreator<WorkstationState, [], [], TasksActio
     if (!taskPersistence) return
     void mutations
       .mutate(`tasks:list:${from}`, () => taskPersistence.renameList(from, next), {
+        rollback: () =>
+          set((state) => ({
+            tasks: state.tasks.map((task) => (task.list === next ? { ...task, list: from } : task)),
+            taskScope:
+              state.taskScope === `list:${next}` ? (`list:${from}` as const) : state.taskScope
+          })),
         refresh: () => refreshDomain('tasks')
       })
       .catch(reportPersistenceError)

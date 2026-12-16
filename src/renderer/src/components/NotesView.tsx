@@ -99,6 +99,8 @@ export function NotesView() {
   // 用 ref 而不是 state 做互斥：清空搜索时要在同一次提交里取消在途加载，
   // 闭包里的 loading 永远是旧值，会把 loadPage 挡在门外并卡住载入态。
   const loadingRef = useRef(false)
+  // 分页请求代次：切标签 / 开始搜索 / 再次重置时让旧响应作废，避免迟到结果覆盖新列表
+  const requestSeq = useRef(0)
 
   const flash = useCallback((text: string) => {
     setNotice(text)
@@ -120,13 +122,18 @@ export function NotesView() {
 
   const loadPage = useCallback(
     async (reset: boolean) => {
-      if (!api || loadingRef.current) return
+      if (!api) return
+      // 增量加载保持互斥；重置可由切标签 / 清空搜索强制发起，旧请求按代次作废
+      if (!reset && loadingRef.current) return
+      const seq = requestSeq.current + 1
+      requestSeq.current = seq
       loadingRef.current = true
       setLoading(true)
       setError(null)
       try {
         const offset = reset ? 0 : offsetRef.current
         const page = await api.page(offset, PAGE_SIZE, activeTag ?? undefined)
+        if (seq !== requestSeq.current) return
         offsetRef.current = offset + page.items.length
         setRows((current) =>
           reset ? notesToRows(page.items) : [...current, ...notesToRows(page.items)]
@@ -134,11 +141,14 @@ export function NotesView() {
         setTotal(page.total)
         setMode('browse')
       } catch (cause) {
+        if (seq !== requestSeq.current) return
         console.error('[notes] 读取失败', cause)
         setError('读取笔记失败')
       } finally {
-        loadingRef.current = false
-        setLoading(false)
+        if (seq === requestSeq.current) {
+          loadingRef.current = false
+          setLoading(false)
+        }
       }
     },
     [api, activeTag]
@@ -174,12 +184,6 @@ export function NotesView() {
     setPinningId(null)
   }, [noteRevision])
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: api 与 loadPage 在挂载后不变，只在挂载时拉第一页
-  useEffect(() => {
-    if (!api) return
-    void loadPage(true)
-  }, [])
-
   // 没有 preload 桥时页面拉不到数据，靠读取标记结束占位，避免骨架永远转下去
   useEffect(() => {
     if (notesReady && !api) setLoading(false)
@@ -203,7 +207,6 @@ export function NotesView() {
     if (plan.kind === 'browse') {
       // 清空查询同时作废在途搜索，否则迟到的搜索结果会盖掉浏览列表。
       searchSeq.invalidate()
-      loadingRef.current = false
       if (api) void loadPage(true)
       else {
         setRows(notesToRows(memoryNotes))
@@ -222,6 +225,8 @@ export function NotesView() {
     }
 
     const seq = searchSeq.next()
+    // 作废在途分页请求：否则迟到的一页会把搜索结果盖回浏览列表
+    requestSeq.current += 1
     loadingRef.current = true
     setLoading(true)
     setError(null)
