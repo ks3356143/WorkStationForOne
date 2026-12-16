@@ -1077,6 +1077,25 @@ describe('领域写库一致性', () => {
     spy.mockRestore()
   })
 
+  it('笔记不在内存列表时仍能更新、置顶与删除', async () => {
+    const update = vi.fn().mockResolvedValue({ id: 'n-out', text: '新正文', time: '刚刚' })
+    const remove = vi.fn().mockResolvedValue(true)
+    const togglePin = vi.fn().mockResolvedValue(undefined)
+    bindNotePersistence({ create: vi.fn(), update, remove, togglePin })
+    useWorkstation.setState({ notes: [], noteTotal: 5 } as never)
+
+    const saved = await useWorkstation.getState().updateNote('n-out', { text: '新正文' })
+    expect(saved).toBe(true)
+    expect(update).toHaveBeenCalledWith('n-out', { text: '新正文' })
+
+    useWorkstation.getState().toggleNotePin('n-out')
+    await vi.waitFor(() => expect(togglePin).toHaveBeenCalledWith('n-out'))
+
+    useWorkstation.getState().removeNote('n-out')
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith('n-out'))
+    expect(useWorkstation.getState().noteTotal).toBe(4)
+  })
+
   it('学习卡创建失败移除临时行，pending 评分无效', async () => {
     const create = vi.fn().mockRejectedValue(new Error('locked'))
     bindLearningPersistence({ create, update: vi.fn(), review: vi.fn() })

@@ -16,12 +16,13 @@ const CHECKS: { id: EnvironmentCheckRecord['id']; label: string; command: string
 
 let cached: { at: number; value: EnvironmentCheckRecord[] } | null = null
 
-function readVersion(bin: string, args: string[]): Promise<string> {
+function readVersion(bin: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((resolve) => {
     const child = spawn(bin, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: false,
-      windowsHide: true
+      windowsHide: true,
+      ...(env ? { env } : {})
     })
     let output = ''
     let settled = false
@@ -69,7 +70,11 @@ export async function probeCli(
   if (!resolved) {
     return { available: false, version: '', path: '' }
   }
-  const version = await readVersion(resolved.bin, [...resolved.prefixArgs, '--version'])
+  const version = await readVersion(resolved.bin, [...resolved.prefixArgs, '--version'], {
+    ...process.env,
+    // .js 包装的 CLI 用 Electron 可执行文件跑，不注入这个变量会拉起应用本体
+    ...(resolved.viaNode ? { ELECTRON_RUN_AS_NODE: '1' } : {})
+  })
   const path = resolved.viaNode ? (resolved.prefixArgs[0] ?? resolved.bin) : resolved.bin
   return { available: Boolean(version), version, path }
 }

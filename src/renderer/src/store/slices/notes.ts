@@ -106,13 +106,23 @@ export const createNotesSlice: StateCreator<WorkstationState, [], [], NotesActio
   toggleNotePin: (noteId) => {
     if (mutations.isPending(noteId)) return
     const note = get().notes.find((item) => item.id === noteId)
-    if (!note) return
+    const togglePin = notePersistence?.togglePin
+    if (!note) {
+      // 内存里只载入了前几条；笔记不在列表时直接写库再刷新
+      if (!togglePin) return
+      void mutations
+        .mutate(`notes:${noteId}`, () => togglePin(noteId), {
+          refresh: () => refreshDomain('notes')
+        })
+        .then(() => set((state) => ({ noteRevision: state.noteRevision + 1 })))
+        .catch(reportPersistenceError)
+      return
+    }
     const pinned = !note.pinned
     set((state) => ({
       notes: state.notes.map((item) => (item.id === noteId ? { ...item, pinned } : item))
     }))
 
-    const togglePin = notePersistence?.togglePin
     if (!togglePin) {
       set((state) => ({ noteRevision: state.noteRevision + 1 }))
       return
@@ -135,7 +145,6 @@ export const createNotesSlice: StateCreator<WorkstationState, [], [], NotesActio
   updateNote: async (noteId, patch) => {
     if (mutations.isPending(noteId)) return false
     const previous = get().notes.find((note) => note.id === noteId)
-    if (!previous) return false
     const next: NotePatch = {}
     if (patch.text !== undefined) {
       const text = patch.text.trim()
@@ -145,6 +154,24 @@ export const createNotesSlice: StateCreator<WorkstationState, [], [], NotesActio
     if (patch.tag !== undefined) next.tag = patch.tag.trim()
     if (patch.pinned !== undefined) next.pinned = patch.pinned
     if (Object.keys(next).length === 0) return false
+    const update = notePersistence?.update
+
+    // 笔记不在内存列表（只载入了前几条）时直接写库，不做内存乐观更新
+    if (!previous) {
+      if (!update) return false
+      return mutations
+        .mutate(`notes:${noteId}`, () => update(noteId, next), {
+          refresh: () => refreshDomain('notes')
+        })
+        .then(() => {
+          set((state) => ({ noteRevision: state.noteRevision + 1 }))
+          return true
+        })
+        .catch((error) => {
+          reportPersistenceError(error)
+          return false
+        })
+    }
 
     // 先改内存副本让面板立刻反映，等写库成功再 bump revision——
     // 反过来的话笔记页会抢在 IPC 落库前重读，读回的还是旧正文。
@@ -161,7 +188,6 @@ export const createNotesSlice: StateCreator<WorkstationState, [], [], NotesActio
       )
     }))
 
-    const update = notePersistence?.update
     if (!update) {
       set((state) => ({ noteRevision: state.noteRevision + 1 }))
       return true
@@ -191,7 +217,26 @@ export const createNotesSlice: StateCreator<WorkstationState, [], [], NotesActio
       notes: state.notes.filter((note) => note.id !== noteId),
       noteTotal: Math.max(0, state.noteTotal - 1)
     }))
-    if (!removed) return
+    const remove = notePersistence?.remove
+    if (!removed) {
+      // 笔记不在内存前几条里时没有可回滚的内存行，只清计数并写库
+      if (!remove) return
+      void mutations
+        .mutate(
+          `notes:${noteId}`,
+          async () => {
+            const ok = await remove(noteId)
+            if (!ok) throw new Error('笔记删除失败')
+          },
+          {
+            rollback: () => set((state) => ({ noteTotal: state.noteTotal + 1 })),
+            refresh: () => refreshDomain('notes')
+          }
+        )
+        .then(() => set((state) => ({ noteRevision: state.noteRevision + 1 })))
+        .catch(reportPersistenceError)
+      return
+    }
 
     const restore = () =>
       set((state) => ({
@@ -200,7 +245,6 @@ export const createNotesSlice: StateCreator<WorkstationState, [], [], NotesActio
         noteRevision: state.noteRevision + 1
       }))
 
-    const remove = notePersistence?.remove
     if (!remove) {
       set((state) => ({ noteRevision: state.noteRevision + 1 }))
       return

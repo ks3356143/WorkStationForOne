@@ -114,7 +114,8 @@ export function friendlyError(
   target?: AgentKind
 ): FriendlyError {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
-  const detail = raw.trim().slice(0, 600)
+  // 未知错误会把原文直接当标题与详情，落盘 / 远端消息里可能带密钥，统一先脱敏
+  const detail = redactSensitiveText(raw, 600)
   const probe = stripWrappers(detail)
 
   // 供应商 / 模型错误优先：同一句 404 在模型名、协议、地址上的处理完全不同。

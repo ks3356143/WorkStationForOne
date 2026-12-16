@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { redactSensitiveText } from '@shared/redact'
 import type {
   ExternalMcpAuthMode,
   ExternalMcpServerRecord,
@@ -228,7 +229,7 @@ export class CapabilityRepository {
         `UPDATE plugin_sources SET last_synced_at = ?, last_error = ?, plugin_count = ?,
            updated_at = ? WHERE id = ?`
       )
-      .run(Date.now(), error.slice(0, 300), pluginCount, Date.now(), id)
+      .run(Date.now(), redactSensitiveText(error, 300), pluginCount, Date.now(), id)
   }
 
   removeSource(id: string): void {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  selectActiveSession,
   selectPendingElsewhereCount,
   selectPendingElsewhereId,
   useWorkstation
@@ -57,5 +58,14 @@ describe('其它会话的待处理入口', () => {
     const state = useWorkstation.getState()
     expect(selectPendingElsewhereId(state)).toBe('s2')
     expect(selectPendingElsewhereCount(state)).toBe(2)
+  })
+})
+
+describe('selectActiveSession', () => {
+  it('activeSessionId 失效时不再回退到第一条会话', () => {
+    useWorkstation.setState({ activeSessionId: '' } as never)
+    expect(selectActiveSession(useWorkstation.getState())).toBeUndefined()
+    useWorkstation.setState({ activeSessionId: 's2' } as never)
+    expect(selectActiveSession(useWorkstation.getState())?.id).toBe('s2')
   })
 })

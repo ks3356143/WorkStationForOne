@@ -773,6 +773,25 @@ describe('回合中途错误', () => {
   })
 })
 
+describe('runId', () => {
+  it('每次发送都用随机 runId，不会随重启与旧运行记录或检查点相撞', async () => {
+    const h = agentHarness()
+    try {
+      h.release()
+      const started = (await h.send({} as never, {
+        sessionId: 's1',
+        agent: 'claude',
+        prompt: '生成 runId'
+      })) as { runId: string }
+      await h.settled
+      expect(started.runId).toMatch(/^run-[0-9a-f-]{36}$/)
+      expect(h.repository.listRuns(0)[0]).toMatchObject({ id: started.runId, ok: true })
+    } finally {
+      h.close()
+    }
+  })
+})
+
 describe('入参形状校验', () => {
   it('本地模型配置拒绝非对象入参，不把它当配置保存', async () => {
     const h = agentHarness({ localModel: true })

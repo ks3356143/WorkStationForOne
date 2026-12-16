@@ -175,7 +175,6 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
   const questionRuns = new Map<string, QuestionOwner>()
   // 只有配置了外部 MCP 的 Claude 会话才暴露桥内审批中继
   const bridgeRelaySessions = new Set<string>()
-  let seq = 0
   // 评估落痕的每运行序号；运行结束即清理，避免长会话累积
   const toolSeqByRun = new Map<string, number>()
   const nextToolSeq = (runId: string): number => {
@@ -708,8 +707,8 @@ export function registerAgentHandlers(options: AgentHandlerOptions): AgentBridge
         input.agent === 'codex'
           ? (input.images ?? []).map((image) => imagePath(imagesDir, image))
           : undefined
-      seq += 1
-      const runId = `run-${seq}`
+      // 不能用进程内自增序号：应用重启后 run-1 会撞上旧的 agent_runs 行与检查点
+      const runId = `run-${randomUUID()}`
       let checkpoints = new CheckpointAccumulator(workspace)
       const onWriteIntent = (paths: string[], toolName: string) => {
         checkpoints.capture(paths, toolName)

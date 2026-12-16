@@ -73,6 +73,20 @@ describe('插件源（DB v30）', () => {
     db.close()
   })
 
+  it('刷新错误落库前脱敏', () => {
+    const { db, repo } = seed()
+    repo.createSource(source)
+    repo.markSourceSynced(
+      'src-1',
+      'fatal: Authentication failed for https://user:secret123@github.com/a/b.git Bearer abcdefgh123456',
+      0
+    )
+    const stored = repo.findSource('src-1')?.lastError ?? ''
+    expect(stored).not.toMatch(/secret123|abcdefgh123456/)
+    expect(stored).toContain('[已隐藏]')
+    db.close()
+  })
+
   it('插件按 Agent 与来源区分，同一插件可在两边各装一次', () => {
     const { db, repo } = seed()
     const base = {

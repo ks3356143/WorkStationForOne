@@ -91,6 +91,18 @@ describe('friendlyError', () => {
     const e = friendlyError(new Error('x'.repeat(2000)))
     expect(e.detail.length).toBeLessThanOrEqual(600)
   })
+
+  it('未知错误的标题与详情都先脱敏', () => {
+    const e = friendlyError(
+      new Error(
+        'clone failed Bearer abcdefgh123456 token=secret123 https://user:pass123@example.com/x'
+      )
+    )
+    expect(e.kind).toBe('unknown')
+    expect(e.title).not.toMatch(/abcdefgh123456|secret123|pass123/)
+    expect(e.detail).not.toMatch(/abcdefgh123456|secret123|pass123/)
+    expect(e.title).toContain('[已隐藏]')
+  })
 })
 
 describe('friendlyMessage', () => {

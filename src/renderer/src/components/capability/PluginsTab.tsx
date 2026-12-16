@@ -8,6 +8,7 @@ import type {
   SkillRecord
 } from '@shared/ipc'
 import { friendlyMessage } from '../../lib/errors'
+import { redactSensitiveText } from '@shared/redact'
 import { useListAnimate } from '../../lib/use-list-animate'
 import { replaceById } from '../../lib/collections'
 import { filterMarket, formatCount, marketLabel, sortMarket } from '../../lib/capabilities'
@@ -119,7 +120,7 @@ export function PluginsTab({
       .then((snapshot) => {
         setMarket(snapshot)
         setMarketLimit(48)
-        if (snapshot.error) notify(`市场刷新失败：${snapshot.error}`)
+        if (snapshot.error) notify(friendlyMessage(snapshot.error, '市场刷新失败'))
       })
       .catch((reason: unknown) => notify(friendlyMessage(reason, 'Claude 市场读取失败')))
       .finally(() => setMarketBusy(false))
@@ -767,7 +768,9 @@ export function PluginsTab({
             </button>
           </div>
           {market?.stale ? (
-            <p className="w1-capnote">市场缓存较旧：{market.error ?? '刷新失败'}</p>
+            <p className="w1-capnote">
+              市场缓存较旧：{market.error ? redactSensitiveText(market.error, 120) : '刷新失败'}
+            </p>
           ) : null}
           {marketBusy && !market ? (
             <div className="w1-capemptycard">

@@ -28,4 +28,12 @@ describe('redactSensitiveText', () => {
     expect(redactSensitiveText('x'.repeat(1000)).length).toBeLessThanOrEqual(600)
     expect(redactSensitiveText('network timeout')).toBe('network timeout')
   })
+
+  it('抹掉 URL 里的账号密码段', () => {
+    const text = redactSensitiveText(
+      'fatal: could not read from https://user:secret123@github.com/a/b.git'
+    )
+    expect(text).not.toContain('secret123')
+    expect(text).toContain('https://[已隐藏]@github.com/a/b.git')
+  })
 })

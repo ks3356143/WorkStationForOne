@@ -12,7 +12,9 @@ export function selectVisibleTasks(state: WorkstationState): Task[] {
 }
 
 export function selectActiveSession(state: WorkstationState) {
-  return state.sessions.find((session) => session.id === state.activeSessionId) ?? state.sessions[0]
+  // 与 threads / streams / 审批表同样以 activeSessionId 为键：失效时返回 undefined，
+  // 不能回退成 sessions[0]，否则界面渲染 A、键却落在空串上（线程永远读不到、发送被静默丢弃）
+  return state.sessions.find((session) => session.id === state.activeSessionId)
 }
 
 function hasPendingApproval(state: WorkstationState, sessionId: string): boolean {
