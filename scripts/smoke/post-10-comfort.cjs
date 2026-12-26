@@ -15,9 +15,13 @@ module.exports = `(async () => {
         return false
       }
       const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
+      const navRoots = { 今日: '.w1-main', 任务: '.w1-todos' }
       const navTo = async (label) => {
         all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === label)?.click()
-        await sleep(600)
+        await waitFor(() => {
+          const activeLabel = document.querySelector('.w1-navitem.on .w1-navtext b')?.textContent?.trim()
+          return activeLabel === label && Boolean(one(navRoots[label] ?? '.w1-main'))
+        })
       }
 
       await navTo('今日')

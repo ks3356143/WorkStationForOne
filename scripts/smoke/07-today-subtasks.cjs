@@ -51,7 +51,7 @@ module.exports = `    // 完成动作要落库再重渲染，固定 sleep 会抢
 
     // 子任务：父任务行显示进度，勾选后更新，删父任务连带清理
     await navTo('任务')
-    await sleep(500)
+    await waitFor(() => Boolean(one('.w1-todoinput')), 3000)
     const topBefore = (await window.ws.tasks.list()).filter((task) => !task.parentId).length
     const subParent = one('.w1-todoinput')
     setValue(subParent, '整理季度复盘')
@@ -59,7 +59,6 @@ module.exports = `    // 完成动作要落库再重渲染，固定 sleep 会抢
     subParent.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
     )
-    await sleep(600)
     const subParentFound = await waitFor(
       () => all('.w1-todorowwrap').some((row) => row.textContent?.includes('整理季度复盘')),
       3000

@@ -81,7 +81,8 @@ module.exports = `    // 月视图（0.93.0）：42 格周一起始、点日切�
         !(active.style.viewTransitionName ?? '')
       )
     })()
-    await sleep(2500)
+    // 短稳定观察窗：确认返回后的延迟 effect 不再二次抢焦点（条件本身已在上面的 waitFor 满足）。
+    await sleep(600)
     const monthReturnDebugChipLate = one('.w1-mtask[data-task-id="' + spilloverTask.id + '"]')
     const monthReturnTaskRecord = (await window.ws.tasks.list()).find(
       (task) => task.id === spilloverTask.id

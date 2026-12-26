@@ -358,6 +358,17 @@ const mcpHttpProbeReady = listenEphemeralProbe(mcpHttpProbe, 'HTTP MCP', (url) =
 mcpHttpProbeReady.catch(() => {})
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+async function waitUntil(fn, timeout = 5000, interval = 100) {
+  const started = Date.now()
+  while (Date.now() - started < timeout) {
+    try {
+      const value = await fn()
+      if (value) return value
+    } catch {}
+    await sleep(interval)
+  }
+  return false
+}
 
 const consoleErrors = []
 const contextShot = process.env.WS_SMOKE_CONTEXT_SHOT?.trim()
@@ -554,7 +565,13 @@ async function run() {
   win.setSkipTaskbar(true)
   win.setOpacity(0)
   win.showInactive()
-  await sleep(1800)
+  await waitUntil(
+    () =>
+      win.webContents.executeJavaScript(
+        `document.readyState === 'complete' && document.querySelectorAll('.w1-navitem').length >= 5`
+      ),
+    15_000
+  )
 
   await win.webContents.executeJavaScript(
     `window.__WS_MCP_STUB__ = ${JSON.stringify(stubMcpServer)}; window.__WS_AGENT_WORKSPACE__ = ${JSON.stringify(agentWorkspace)}; window.__WS_UPDATE_SOURCE__ = ${JSON.stringify(updateSourceDir)}; window.__WS_SMOKE_SHOT__ = ${Boolean(contextShot)}; window.__WS_SMOKE_CHECKPOINT_SHOT__ = ${Boolean(checkpointShot)}; window.__WS_SMOKE_ERROR_SHOT__ = ${Boolean(errorShot)}; window.__WS_SMOKE_TOOLS_SHOT__ = ${Boolean(toolsShot)}; window.__WS_SMOKE_TOOLS_SHOT2__ = ${Boolean(toolsShot2)}; window.__WS_SMOKE_TOOLS_THEME__ = ${JSON.stringify(toolsTheme ?? '')}; window.__WS_SMOKE_REC_SHOT__ = ${Boolean(recShot)}; window.__WS_SMOKE_REVIEW_SHOT__ = ${Boolean(reviewShot)}; window.__WS_SMOKE_REVIEW_THEME__ = ${JSON.stringify(reviewTheme ?? '')}; window.__WS_SMOKE_TURN_SHOT__ = ${Boolean(turnShot)}; window.__WS_SMOKE_TURN_THEME__ = ${JSON.stringify(turnTheme ?? '')}; window.__WS_SMOKE_WEEKLY_SHOT__ = ${Boolean(weeklyShot)}; window.__WS_SMOKE_WEEKLY_THEME__ = ${JSON.stringify(weeklyTheme ?? '')}; window.__WS_SMOKE_TRIAGE_SHOT__ = ${Boolean(triageShot)}; window.__WS_SMOKE_TRIAGE_THEME__ = ${JSON.stringify(triageTheme ?? '')}; window.__WS_SMOKE_HABIT_SHOT__ = ${Boolean(habitStatsShot)}; window.__WS_SMOKE_HABIT_THEME__ = ${JSON.stringify(habitStatsTheme ?? '')}; window.__WS_SMOKE_FORCE_MONDAY__ = ${process.env.WS_SMOKE_FORCE_MONDAY === '1'}; window.__WS_SMOKE_UI_SIZE__ = ${JSON.stringify(uiSize)}; window.__WS_PROVIDER_PROBE_URL__ = ${JSON.stringify(providerProbeUrl)}; window.__WS_MCP_PROBE_URL__ = ${JSON.stringify(mcpProbeUrl)}`
@@ -925,7 +942,13 @@ async function run() {
     const reloaded = new Promise((resolve) => win.webContents.once('did-finish-load', resolve))
     win.webContents.reload()
     await reloaded
-    await sleep(2600)
+    await waitUntil(
+      () =>
+        win.webContents.executeJavaScript(
+          `[...document.querySelectorAll('.w1-navitem .w1-navtext b')].some((el) => el.textContent?.trim() === 'Agent')`
+        ),
+      15_000
+    )
     const longThread = await win.webContents.executeJavaScript(
       require('./smoke/post-02-long-thread.cjs')(
         threadShot ? "console.log('SMOKE_THREAD_SHOT'); await sleep(5000)" : ''
@@ -1098,25 +1121,42 @@ async function runCaptureChecks(mainWin) {
   const inboxCount = () => mainWin.webContents.executeJavaScript(inboxCountScript)
 
   await mainWin.webContents.executeJavaScript(gotoTasksScript)
-  await sleep(500)
+  const beforeReady = await waitUntil(async () => (await inboxCount()) >= 0, 5000)
+  const before = beforeReady ? await inboxCount() : -1
 
-  const before = await inboxCount()
   await mainWin.webContents.executeJavaScript('window.ws.capture.open()')
-  await sleep(900)
-
-  const captureWin = BrowserWindow.getAllWindows().find((window) =>
-    window.webContents.getURL().includes('#capture')
+  const captureReady = await waitUntil(
+    () =>
+      BrowserWindow.getAllWindows().some(
+        (window) =>
+          !window.isDestroyed() &&
+          window.webContents.getURL().includes('#capture') &&
+          window.webContents
+            .executeJavaScript(`Boolean(document.querySelector('.cap-input'))`)
+            .catch(() => false)
+      ),
+    8000
   )
-  check('捕获窗打开', Boolean(captureWin))
+  const captureWin = BrowserWindow.getAllWindows().find(
+    (window) => !window.isDestroyed() && window.webContents.getURL().includes('#capture')
+  )
+  check(
+    '捕获窗打开',
+    Boolean(captureReady && captureWin),
+    captureReady ? '' : 'capture input not ready'
+  )
 
   if (captureWin) {
     await captureWin.webContents.executeJavaScript(typeTaskScript)
-    await sleep(900)
-    check('捕获后窗口隐藏', !captureWin.isVisible())
-    captureWin.destroy()
+    const hidden = await waitUntil(() => !captureWin.isVisible(), 5000)
+    check('捕获后窗口隐藏', hidden, hidden ? '' : 'still visible after 5s')
+    if (!captureWin.isDestroyed()) captureWin.destroy()
   }
 
-  const after = await inboxCount()
+  const after = await waitUntil(async () => {
+    const count = await inboxCount()
+    return count === before + 1 ? count : false
+  }, 5000)
   check('捕获任务出现在主窗口', after === before + 1, `${before} -> ${after}`)
   return checks
 }
