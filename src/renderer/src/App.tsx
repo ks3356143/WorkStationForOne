@@ -14,6 +14,7 @@ import { QuickNoteModal } from './components/QuickNoteModal'
 import { ReminderSheet } from './components/ReminderSheet'
 import { ShortcutSheet } from './components/ShortcutSheet'
 import { ExtractTasksModal } from './components/agent/ExtractTasksModal'
+import { PendingInboxModal } from './components/agent/PendingInboxModal'
 import type { ExtractedTaskItem } from './lib/extract-tasks'
 import type { TaskDraft } from '@shared/ipc'
 import { StatePlaceholder } from './components/StatePlaceholder'
@@ -109,6 +110,8 @@ export default function App() {
   const [fleetOpen, setFleetOpen] = useState(false)
   const [remindersOpen, setRemindersOpen] = useState(false)
   const [extractItems, setExtractItems] = useState<ExtractedTaskItem[] | null>(null)
+  const [pendingInboxOpen, setPendingInboxOpen] = useState(false)
+  const focusAgentAttention = useWorkstation((state) => state.focusAgentAttention)
   const addTask = useWorkstation((state) => state.addTask)
   const shortcutsTriggerRef = useRef<HTMLElement | null>(null)
   const fleetTriggerRef = useRef<HTMLElement | null>(null)
@@ -189,13 +192,32 @@ export default function App() {
     return () => unsubscribe?.()
   }, [])
 
+  const modalGuardActive = Boolean(extractItems) || pendingInboxOpen
+
   const openPalette = useCallback(() => {
-    if (focusOverlayOpen || quickNoteOpen || commandOpen || extractItems) return
+    if (focusOverlayOpen || quickNoteOpen || commandOpen || modalGuardActive) return
     paletteTriggerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     setPaletteSeq((seq) => seq + 1)
     setCommandOpen(true)
-  }, [commandOpen, extractItems, focusOverlayOpen, quickNoteOpen])
+  }, [commandOpen, focusOverlayOpen, modalGuardActive, quickNoteOpen])
+
+  const openPendingInbox = useCallback(() => {
+    setExtractItems(null)
+    setPendingInboxOpen(true)
+  }, [])
+
+  const openCardFromInbox = useCallback(
+    (sessionId: string) => {
+      setPendingInboxOpen(false)
+      const requestId =
+        useWorkstation.getState().toolPermissions[sessionId]?.requestId ??
+        useWorkstation.getState().mcpPermissions[sessionId]?.requestId ??
+        `inbox-${sessionId}`
+      focusAgentAttention(sessionId, requestId)
+    },
+    [focusAgentAttention]
+  )
 
   const createExtractedTasks = useCallback(
     (drafts: TaskDraft[]) => {
@@ -247,14 +269,14 @@ export default function App() {
       const mod = event.ctrlKey || event.metaKey
       if (mod && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        if (focusOverlayOpen || quickNoteOpen || extractItems) return
+        if (focusOverlayOpen || quickNoteOpen || modalGuardActive) return
         if (commandOpen) closePalette()
         else openPalette()
         return
       }
       if (mod && event.key.toLowerCase() === 'n') {
         event.preventDefault()
-        if (!focusOverlayOpen && !commandOpen && !quickNoteOpen && !extractItems) {
+        if (!focusOverlayOpen && !commandOpen && !quickNoteOpen && !modalGuardActive) {
           if (event.shiftKey) composeTask()
           else openQuickNote()
         }
@@ -263,7 +285,7 @@ export default function App() {
       if (event.key === '?' && !mod && !event.altKey) {
         // 输入框里的问号是正文，不能抢走
         if (isTypingTarget(event.target)) return
-        if (commandOpen || quickNoteOpen || focusOverlayOpen || extractItems) return
+        if (commandOpen || quickNoteOpen || focusOverlayOpen || modalGuardActive) return
         if (shortcutsOpen) return
         event.preventDefault()
         shortcutsTriggerRef.current =
@@ -274,6 +296,7 @@ export default function App() {
       if (event.key === 'Escape') {
         if (event.isComposing || event.keyCode === 229) return
         if (extractItems) setExtractItems(null)
+        else if (pendingInboxOpen) setPendingInboxOpen(false)
         else if (fleetOpen) closeFleet()
         else if (remindersOpen) closeReminders()
         else if (settingsOpen) setSettingsOpen(false)
@@ -302,7 +325,9 @@ export default function App() {
     remindersOpen,
     shortcutsOpen,
     settingsOpen,
-    extractItems
+    extractItems,
+    modalGuardActive,
+    pendingInboxOpen
   ])
 
   return (
@@ -322,6 +347,7 @@ export default function App() {
               notify={notify}
               onOpenSettings={() => setSettingsOpen(true)}
               onOpenFleet={openFleet}
+              onOpenPendingInbox={openPendingInbox}
             />
             <main className="w1-stage">
               <m.div
@@ -366,6 +392,7 @@ export default function App() {
             onShortcuts={() => setShortcutsOpen(true)}
             onFleet={openFleet}
             onReminders={openReminders}
+            onOpenPendingInbox={openPendingInbox}
           />
 
           <AnimatePresence>
@@ -422,6 +449,16 @@ export default function App() {
                 items={extractItems}
                 onCreate={createExtractedTasks}
                 onClose={() => setExtractItems(null)}
+              />
+            ) : null}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {pendingInboxOpen ? (
+              <PendingInboxModal
+                notify={notify}
+                onClose={() => setPendingInboxOpen(false)}
+                onOpenCard={openCardFromInbox}
               />
             ) : null}
           </AnimatePresence>

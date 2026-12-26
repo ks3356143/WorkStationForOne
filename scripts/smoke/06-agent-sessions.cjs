@@ -372,6 +372,67 @@ module.exports = `    // 搜索框随会话栏挂载，切会话时可能还没�
       one('.w1-thread')?.textContent?.slice(-80) ?? 'missing'
     )
 
+    // 统一待确认收件箱：跨会话聚合、收件箱内直接处理一张、点「查看完整卡片」跨视图跳回另一张
+    const newInboxSession = async (title) => {
+      document.querySelector('[aria-label="新建 Claude 会话"]')?.click()
+      await waitFor(() => Boolean(one('.w1-aworkspacegate .w1-pb')), 3000)
+      one('.w1-aworkspacegate .w1-pb')?.click()
+      await waitFor(
+        () => !one('.w1-aworkspacegate') && one('#composer-input')?.disabled === false,
+        3000
+      )
+      await sendAgentPrompt(title)
+      await waitFor(() => Boolean(one('.w1-toolperm')), 3000)
+      await waitFor(async () => (await window.ws.agent.sessions()).sessions.some((s) => s.status === 'wait'), 2000)
+      const list = await window.ws.agent.sessions()
+      const target = list.sessions.find((s) => s.title.includes(title) && s.status === 'wait')
+      return target?.id ?? ''
+    }
+    await newInboxSession('并发审批收件箱甲')
+    await newInboxSession('并发审批收件箱乙')
+    // 切到今日视图测试跨视图入口与跳转
+    byText('.w1-navitem', '今日')?.click()
+    await waitFor(() => Boolean(one('.w1-tasks')), 3000)
+    await waitFor(() => (one('.w1-st-pending')?.textContent ?? '').includes('2'), 3000)
+    one('.w1-st-pending')?.click()
+    const inboxOpened = await waitFor(() => Boolean(one('.w1-inboxsheet')), 3000)
+    await waitFor(() => all('.w1-inboxrow').length === 2, 3000)
+    const inboxRowCountSnapshot = all('.w1-inboxrow').length
+    const inboxTwoRows = inboxRowCountSnapshot === 2
+    const inboxRowA = all('.w1-inboxrow').find((row) =>
+      (row.querySelector('.w1-inboxsession')?.textContent ?? '').includes('收件箱甲')
+    )
+    const inboxSessionA = inboxRowA?.getAttribute('data-session-id') ?? ''
+    ;[...(inboxRowA?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === '拒绝')?.click()
+    const inboxDeniedOne = await waitFor(() => all('.w1-inboxrow').length === 1, 4000)
+    const inboxSessionB = all('.w1-inboxrow')[0]?.getAttribute('data-session-id') ?? ''
+    const inboxRemainingIsB = Boolean(inboxSessionB) && inboxSessionB !== inboxSessionA
+    all('.w1-inboxrow .w1-inboxjump')[0]?.click()
+    const inboxJumpedToB = await waitFor(
+      () =>
+        !one('.w1-inboxsheet') &&
+        (one('.w1-sess.on')?.textContent ?? '').includes('并发审批收件箱乙') &&
+        Boolean(one('.w1-toolperm')),
+      5000
+    )
+    check(
+      '状态栏待审批按钮打开收件箱并聚合多会话审批',
+      inboxOpened && inboxTwoRows && Boolean(inboxSessionA) && Boolean(inboxSessionB),
+      'opened=' + String(inboxOpened) + ' ids=' + String(Boolean(inboxSessionA) && Boolean(inboxSessionB)) + ' rows=' + String(inboxRowCountSnapshot)
+    )
+    check(
+      '收件箱内直接拒绝后列表自动减少',
+      inboxDeniedOne && inboxRemainingIsB,
+      'remaining=' + all('.w1-inboxrow').length
+    )
+    check(
+      '收件箱查看完整卡片跨视图跳到对应会话',
+      inboxJumpedToB,
+      (one('.w1-sess.on')?.textContent ?? 'none') + ' card=' + String(Boolean(one('.w1-toolperm')))
+    )
+    byText('.w1-toolperm .w1-pb', '拒绝')?.click()
+    await waitFor(() => !one('.w1-toolperm'), 3000)
+
     const fleetButton = one('.w1-st-fleet')
     check(
       '状态栏有舰队入口',

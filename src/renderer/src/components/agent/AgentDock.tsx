@@ -17,7 +17,7 @@ import {
   selectPendingElsewhereId,
   useWorkstation
 } from '../../store/useWorkstation'
-import type { AgentId, ChatMessage, Task } from '../../types'
+import type { AgentId, ChatMessage } from '../../types'
 import type {
   AgentCheckpointView,
   AgentRollbackResult,
@@ -29,7 +29,6 @@ import { Composer } from './Composer'
 import { DockHeader } from './DockHeader'
 import { McpApprovalCard } from './McpApprovalCard'
 import { MessageRow } from './MessageRow'
-import { PermissionCard } from './PermissionCard'
 import { QuestionCard } from './QuestionCard'
 import { ToolApprovalCard } from './ToolApprovalCard'
 import { WorkspaceSheet } from './WorkspaceSheet'
@@ -37,6 +36,7 @@ import { CheckpointSheet } from './CheckpointSheet'
 import { friendlyMessage } from '../../lib/errors'
 import { activeProviderLabel } from '../../lib/provider-label'
 import { messageToNote, messageToTask } from '../../lib/agent-capture'
+import { respondMcpApproval, respondToolApproval } from '../../lib/permission-responders'
 import { extractTaskItems, type ExtractedTaskItem } from '../../lib/extract-tasks'
 import { markTaskAgentSeen } from '../../lib/task-agent-view'
 import { shouldShowStandaloneTyping } from '../../lib/agent-stream-ui'
@@ -50,8 +50,6 @@ import {
   threadWindowForMessage,
   threadWindowStart
 } from '../../lib/thread-window'
-
-const EMPTY_TASKS: Task[] = []
 
 interface AgentDockProps {
   notify: (text: string, action?: { label: string; run: () => void }, duration?: number) => void
@@ -81,11 +79,9 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
   const queuedHere = useWorkstation((state) =>
     state.pendingPrompts.some((prompt) => prompt.sessionId === state.activeSessionId)
   )
-  const permission = useWorkstation((state) => state.permission)
+
   const toolPermission = useWorkstation((state) => state.toolPermissions[state.activeSessionId])
-  const clearToolPermission = useWorkstation((state) => state.clearToolPermission)
   const mcpPermission = useWorkstation((state) => state.mcpPermissions[state.activeSessionId])
-  const clearMcpPermission = useWorkstation((state) => state.clearMcpPermission)
   const agentQuestion = useWorkstation((state) => state.agentQuestions[state.activeSessionId])
   const clearAgentQuestion = useWorkstation((state) => state.clearAgentQuestion)
   const agentJumpMessageId = useWorkstation((state) => state.agentJumpMessageId)
@@ -97,13 +93,10 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
   // 后台会话的审批不抢占当前聊天，但要在输入栏上方留一个入口
   const pendingElsewhereId = useWorkstation(selectPendingElsewhereId)
   const pendingElsewhereCount = useWorkstation(selectPendingElsewhereCount)
-  const resolution = useWorkstation((state) => state.resolution)
   const taskCount = useWorkstation((state) => state.tasks.length)
   const noteCount = useWorkstation((state) => state.noteTotal)
   const habitCount = useWorkstation((state) => state.habits.length)
-  const permissionTasks = useWorkstation((state) =>
-    state.permission?.sessionId === state.activeSessionId ? state.tasks : EMPTY_TASKS
-  )
+
   const openTask = useWorkstation((state) => state.openTask)
   const sourceTaskId = useWorkstation(
     (state) => state.sessions.find((item) => item.id === state.activeSessionId)?.taskId
@@ -126,7 +119,6 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
   }, [sourceTaskId, activeId, latestAssistantId, streamHere])
   const sendMessage = useWorkstation((state) => state.sendMessage)
   const retryMessage = useWorkstation((state) => state.retryMessage)
-  const resolvePermission = useWorkstation((state) => state.resolvePermission)
   const setAgentWorkspace = useWorkstation((state) => state.setAgentWorkspace)
   const [codexApproval, setCodexApproval] = useState(false)
   const [providers, setProviders] = useState<ProviderProfileRecord[]>([])
@@ -370,11 +362,7 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
   }, [activeId, thread.length])
 
   const approvalKey =
-    toolPermission?.requestId ??
-    mcpPermission?.requestId ??
-    agentQuestion?.requestId ??
-    permission?.id ??
-    ''
+    toolPermission?.requestId ?? mcpPermission?.requestId ?? agentQuestion?.requestId ?? ''
 
   // 有审批卡时窗口变窄也要把卡贴到可见区域，避免被输入栏盖住。
   useEffect(() => {
@@ -435,16 +423,33 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
     setApprovalAway(false)
   }
 
-  // 通知点击后即使线程此前停在更早的消息，也要把待处理卡带回视野。
+  // 通知 / 收件箱跳转后即使线程此前停在更早的消息或正文仍在异步加载，也把待处理卡带回视野。
   useEffect(() => {
     if (!agentAttentionRequestId) return
+    let attempts = 0
+    let timer = 0
+    let alive = true
     const frame = requestAnimationFrame(() => {
-      const card = threadRef.current?.querySelector('.w1-perm')
-      card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-      setApprovalAway(false)
-      useWorkstation.getState().clearAgentAttention()
+      const tick = () => {
+        if (!alive) return
+        const card = threadRef.current?.querySelector('.w1-perm')
+        if (card) {
+          card.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+          setApprovalAway(false)
+          useWorkstation.getState().clearAgentAttention()
+          return
+        }
+        attempts += 1
+        if (attempts < 20) timer = window.setTimeout(tick, 150)
+        else useWorkstation.getState().clearAgentAttention()
+      }
+      tick()
     })
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+      cancelAnimationFrame(frame)
+    }
   }, [agentAttentionRequestId])
 
   const switchAgent = (next: AgentId) => {
@@ -575,8 +580,6 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
   )
   const meta = AGENT_META[agent]
   const writeApproval = agent === 'claude' || codexApproval
-  const respondPermission =
-    typeof window === 'undefined' ? undefined : window.ws?.agent?.respondPermission
 
   const exportSession = () => {
     const bridge = typeof window === 'undefined' ? undefined : window.ws?.agent
@@ -660,20 +663,7 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
 
   const resolveMcpPermission = (decision: McpPermissionDecision) => {
     if (!mcpPermission) return
-    const { requestId, sessionId } = mcpPermission
-    clearMcpPermission(sessionId)
-    void window.ws?.mcp
-      ?.respondPermission({ requestId, decision })
-      .then((ok) => {
-        if (!ok) console.error('[agent] MCP 审批请求已失效')
-      })
-      .catch((error) => {
-        console.error('[agent] MCP 审批回写失败', error)
-        if (!useWorkstation.getState().mcpPermissions[sessionId]) {
-          // 回写失败要把卡片找回来，否则主进程审批一直挂到超时被拒
-          useWorkstation.getState().setMcpPermission({ ...mcpPermission })
-        }
-      })
+    void respondMcpApproval(mcpPermission, decision)
   }
 
   const resolveQuestion = (answers: Record<string, string> | null) => {
@@ -696,25 +686,7 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
 
   const resolveToolPermission = (decision: 'once' | 'session' | 'workspace' | 'deny') => {
     if (!toolPermission) return
-    const { requestId, sessionId } = toolPermission
-    const allow = decision !== 'deny'
-    clearToolPermission(sessionId)
-    void respondPermission?.({
-      requestId,
-      allow,
-      ...(allow ? { scope: decision } : { message: '用户拒绝' })
-    })
-      .then((ok) => {
-        if (!ok) console.error('[agent] 审批请求已失效')
-      })
-      .catch((error) => {
-        console.error('[agent] 回写审批失败', error)
-        if (!useWorkstation.getState().toolPermissions[sessionId]) {
-          // 必须换一个新对象：卡片 key 仍是同一个 requestId，AnimatePresence 会复用旧实例，
-          // 而 ToolApprovalCard 只在新 request 身份变化时把 busy 复位，否则恢复后的卡片会一直禁用。
-          useWorkstation.getState().setToolPermission(sessionId, { ...toolPermission })
-        }
-      })
+    void respondToolApproval(toolPermission, decision)
   }
 
   return (
@@ -930,29 +902,7 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
                 onResolve={resolveQuestion}
               />
             ) : null}
-            {permission && permission.sessionId === activeSession.id ? (
-              <PermissionCard
-                key={permission.id}
-                permission={permission}
-                tasks={permissionTasks}
-                onResolve={resolvePermission}
-              />
-            ) : null}
           </AnimatePresence>
-
-          {agent === 'claude' && resolution?.sessionId === activeSession.id ? (
-            <m.div
-              className={`w1-resolved ${resolution.decision === 'allowed' ? 'ok' : 'deny'}`}
-              initial={reduceMotion ? false : { opacity: 0, transform: 'translateY(6px)' }}
-              animate={{ opacity: 1, transform: 'translateY(0px)' }}
-              transition={{ duration: reduceMotion ? 0 : DURATION.view, ease: EASE_OUT }}
-            >
-              //{' '}
-              {resolution.decision === 'allowed'
-                ? '已允许 · 3 项任务已顺延'
-                : '已拒绝 · 任务保持原样'}
-            </m.div>
-          ) : null}
         </m.div>
       </div>
 

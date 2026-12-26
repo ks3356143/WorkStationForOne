@@ -1,9 +1,4 @@
-import {
-  selectActiveSession,
-  selectApprovalCount,
-  selectPendingSessionId,
-  useWorkstation
-} from '../store/useWorkstation'
+import { selectActiveSession, selectApprovalCount, useWorkstation } from '../store/useWorkstation'
 import { RollingNumber } from './RollingNumber'
 import { useNow } from '../lib/useNow'
 import { formatHM } from '../lib/date'
@@ -16,21 +11,26 @@ interface StatusBarProps {
   onShortcuts: () => void
   onFleet: () => void
   onReminders: () => void
+  onOpenPendingInbox: () => void
 }
 
-export function StatusBar({ notify, onShortcuts, onFleet, onReminders }: StatusBarProps) {
+export function StatusBar({
+  notify,
+  onShortcuts,
+  onFleet,
+  onReminders,
+  onOpenPendingInbox
+}: StatusBarProps) {
   const sessionCount = useWorkstation((state) => state.sessions.length)
   const session = useWorkstation(selectActiveSession)
-  // 审批卡按会话分开保存；状态栏汇总，点击跳到第一个有卡的会话
+  // 审批卡按会话分开保存；状态栏汇总，点击打开待确认收件箱集中处理
   const approvalCount = useWorkstation(selectApprovalCount)
-  const pendingSessionId = useWorkstation(selectPendingSessionId)
   const motionOn = useWorkstation((state) => state.motionOn)
   const theme = useWorkstation((state) => state.theme)
   const skin = useWorkstation((state) => state.skin)
   const toggleMotion = useWorkstation((state) => state.toggleMotion)
   const toggleTheme = useWorkstation((state) => state.toggleTheme)
   const toggleSkin = useWorkstation((state) => state.toggleSkin)
-  const openAgentSession = useWorkstation((state) => state.openAgentSession)
   const tasks = useWorkstation((state) => state.tasks)
   const reminderMutes = useWorkstation((state) => state.reminderMutes)
   const now = useNow(30_000)
@@ -84,9 +84,10 @@ export function StatusBar({ notify, onShortcuts, onFleet, onReminders }: StatusB
       </button>
       {approvalCount > 0 ? (
         <button
-          className="w1-sbtn pending"
+          className="w1-sbtn pending w1-st-pending"
           type="button"
-          onClick={() => openAgentSession(pendingSessionId)}
+          title="打开待确认收件箱集中处理所有会话的审批与提问"
+          onClick={onOpenPendingInbox}
         >
           待审批 <RollingNumber value={approvalCount} />
         </button>

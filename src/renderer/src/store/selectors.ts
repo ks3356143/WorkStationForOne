@@ -18,13 +18,10 @@ export function selectActiveSession(state: WorkstationState) {
 }
 
 function hasPendingApproval(state: WorkstationState, sessionId: string): boolean {
-  return (
-    state.permission?.sessionId === sessionId ||
-    Boolean(
-      state.toolPermissions[sessionId] ||
-        state.mcpPermissions[sessionId] ||
-        state.agentQuestions[sessionId]
-    )
+  return Boolean(
+    state.toolPermissions[sessionId] ||
+      state.mcpPermissions[sessionId] ||
+      state.agentQuestions[sessionId]
   )
 }
 
@@ -32,7 +29,6 @@ export function selectApprovalCount(state: WorkstationState): number {
   return state.sessions.reduce(
     (count, session) =>
       count +
-      (state.permission?.sessionId === session.id ? 1 : 0) +
       (state.toolPermissions[session.id] ? 1 : 0) +
       (state.toolPermissionQueues[session.id]?.length ?? 0) +
       (state.mcpPermissions[session.id] ? 1 : 0) +

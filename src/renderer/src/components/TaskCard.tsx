@@ -6,7 +6,7 @@ import { filterTasks, useWorkstation } from '../store/useWorkstation'
 import { tasksForTodayCard } from '../lib/todo'
 import { useNow } from '../lib/useNow'
 import type { TaskFilter } from '../types'
-import { CheckIcon, PlusIcon, SparkIcon } from './Glyphs'
+import { CheckIcon, PlusIcon } from './Glyphs'
 import { TaskAgentBadge } from './TaskAgentBadge'
 
 const FILTERS: { id: TaskFilter; label: string }[] = [
@@ -26,8 +26,6 @@ export function TaskCard({ nextTaskId }: TaskCardProps) {
   const setView = useWorkstation((state) => state.setView)
   const composeTask = useWorkstation((state) => state.composeTask)
   const toggleTask = useWorkstation((state) => state.toggleTask)
-  const resolution = useWorkstation((state) => state.resolution)
-  const permission = useWorkstation((state) => state.permission)
   const [celebrateId, setCelebrateId] = useState<string | null>(null)
   const celebrateTimer = useRef<number | null>(null)
   const now = useNow(60_000)
@@ -155,28 +153,6 @@ export function TaskCard({ nextTaskId }: TaskCardProps) {
           </div>
         ))}
       </div>
-
-      {permission || resolution ? (
-        <div className="w1-anote">
-          <SparkIcon width={12} height={12} />
-          {resolution?.decision === 'allowed' ? (
-            <>
-              <b>Claude</b> 已顺延 3 项任务，20:30 提醒你复习
-              <span className="w1-anote-status ok">完成</span>
-            </>
-          ) : resolution?.decision === 'denied' ? (
-            <>
-              <b>Claude</b> 变更已拒绝，任务保持原样
-              <span className="w1-anote-status deny">已拒绝</span>
-            </>
-          ) : (
-            <>
-              <b>Claude</b> 建议顺延 3 项未完成任务，等你确认
-              <span className="w1-anote-status pend">待确认</span>
-            </>
-          )}
-        </div>
-      ) : null}
     </section>
   )
 }

@@ -12,6 +12,7 @@ interface WorkspaceNavProps {
   notify: (text: string) => void
   onOpenSettings: () => void
   onOpenFleet: () => void
+  onOpenPendingInbox: () => void
 }
 
 const VIEWS: { id: View; label: string; index: string; Icon: typeof TodayIcon }[] = [
@@ -22,7 +23,12 @@ const VIEWS: { id: View; label: string; index: string; Icon: typeof TodayIcon }[
   { id: 'learning', label: '学习', index: '05', Icon: LearningIcon }
 ]
 
-export function WorkspaceNav({ notify, onOpenSettings, onOpenFleet }: WorkspaceNavProps) {
+export function WorkspaceNav({
+  notify,
+  onOpenSettings,
+  onOpenFleet,
+  onOpenPendingInbox
+}: WorkspaceNavProps) {
   const activeView = useWorkstation((state) => state.activeView)
   const setView = useWorkstation((state) => state.setView)
   const sessions = useWorkstation((state) => state.sessions)
@@ -102,7 +108,11 @@ export function WorkspaceNav({ notify, onOpenSettings, onOpenFleet }: WorkspaceN
           <span className="w1-eyebrow">// 舰队</span>
           <span className="w1-acount">{fleet.total} 会话</span>
         </div>
-        <FleetStrip summary={fleet} onOpenFleet={onOpenFleet} />
+        <FleetStrip
+          summary={fleet}
+          onOpenFleet={onOpenFleet}
+          onOpenPendingInbox={onOpenPendingInbox}
+        />
       </div>
 
       <div className="w1-navspacer" />

@@ -4,9 +4,10 @@ import { useWorkstation } from '../store/useWorkstation'
 interface FleetStripProps {
   summary: FleetSummary
   onOpenFleet: () => void
+  onOpenPendingInbox?: () => void
 }
 
-export function FleetStrip({ summary, onOpenFleet }: FleetStripProps) {
+export function FleetStrip({ summary, onOpenFleet, onOpenPendingInbox }: FleetStripProps) {
   const openAgentSession = useWorkstation((state) => state.openAgentSession)
   const activeSessionId = useWorkstation((state) => state.activeSessionId)
   const activeView = useWorkstation((state) => state.activeView)
@@ -35,7 +36,12 @@ export function FleetStrip({ summary, onOpenFleet }: FleetStripProps) {
         </span>
       </div>
       {waitingId && !waitingActive ? (
-        <button className="w1-fjump" type="button" onClick={() => openAgentSession(waitingId)}>
+        <button
+          className="w1-fjump"
+          type="button"
+          title="打开待确认收件箱集中处理"
+          onClick={() => (onOpenPendingInbox ? onOpenPendingInbox() : openAgentSession(waitingId))}
+        >
           <i />
           {summary.waiting} 个待确认 · 去处理
         </button>

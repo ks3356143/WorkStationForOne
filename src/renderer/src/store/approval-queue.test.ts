@@ -48,7 +48,7 @@ describe('同会话审批排队', () => {
 })
 
 describe('顶栏状态选择器', () => {
-  it('汇总四类审批并返回会话顺序中的第一个待处理会话', () => {
+  it('汇总真实审批来源（工具/MCP/问题卡）并返回会话顺序中的第一个待处理会话；旧 permission 死字段不计入', () => {
     useWorkstation.setState({
       sessions: [session('s1'), session('s2'), session('s3')],
       permission: { sessionId: 's1' },
@@ -58,7 +58,7 @@ describe('顶栏状态选择器', () => {
     } as never)
 
     const state = useWorkstation.getState()
-    expect(selectApprovalCount(state)).toBe(4)
+    expect(selectApprovalCount(state)).toBe(3)
     expect(selectPendingSessionId(state)).toBe('s1')
   })
 

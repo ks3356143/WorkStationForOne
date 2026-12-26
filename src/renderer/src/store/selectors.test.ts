@@ -36,7 +36,7 @@ describe('其它会话的待处理入口', () => {
     expect(selectPendingElsewhereCount(state)).toBe(0)
   })
 
-  it('工具审批 / MCP 审批 / 问题卡 / CLI 权限四类都算', () => {
+  it('工具审批 / MCP 审批 / 问题卡三类都算，原型遗留的 permission 死字段不计入', () => {
     useWorkstation.setState({ toolPermissions: { s2: req('a') } } as never)
     expect(selectPendingElsewhereId(useWorkstation.getState())).toBe('s2')
     useWorkstation.setState({ toolPermissions: {}, mcpPermissions: { s3: req('b') } } as never)
@@ -47,7 +47,7 @@ describe('其它会话的待处理入口', () => {
       agentQuestions: {},
       permission: { id: 'p', sessionId: 's3' }
     } as never)
-    expect(selectPendingElsewhereId(useWorkstation.getState())).toBe('s3')
+    expect(selectPendingElsewhereId(useWorkstation.getState())).toBe('')
   })
 
   it('id 取会话列表里第一个命中的，计数是命中总数', () => {
