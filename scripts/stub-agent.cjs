@@ -350,6 +350,35 @@ async function runFlow(prompt) {
     return
   }
 
+  if (prompt.includes('生成文件改动预览')) {
+    emit({ type: 'system', subtype: 'init', model: 'stub-model', session_id: 'stub-diff-card' })
+    await wait(80)
+    emit({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'stub-diff-tool-' + Date.now(),
+            name: 'Edit',
+            input: { file_path: 'diff-card.txt', old_string: 'alpha', new_string: 'beta' }
+          },
+          { type: 'text', text: '已生成文件改动预览。' }
+        ]
+      }
+    })
+    emit({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      total_cost_usd: 0,
+      duration_ms: 80,
+      num_turns: 1
+    })
+    return
+  }
+
   if (prompt.includes('批量建任务回复')) {
     emit({ type: 'system', subtype: 'init', model: 'stub-model', session_id: 'stub-extract-tasks' })
     await wait(120)

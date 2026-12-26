@@ -37,6 +37,7 @@ import { friendlyMessage } from '../../lib/errors'
 import { activeProviderLabel } from '../../lib/provider-label'
 import { messageToNote, messageToTask } from '../../lib/agent-capture'
 import { respondMcpApproval, respondToolApproval } from '../../lib/permission-responders'
+import { consumePendingDiffScroll, subscribeDiffScroll } from '../../lib/session-nav-events'
 import { extractTaskItems, type ExtractedTaskItem } from '../../lib/extract-tasks'
 import { markTaskAgentSeen } from '../../lib/task-agent-view'
 import { shouldShowStandaloneTyping } from '../../lib/agent-stream-ui'
@@ -451,6 +452,53 @@ export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
       cancelAnimationFrame(frame)
     }
   }, [agentAttentionRequestId])
+
+  // 任务追踪「改动」按钮：把本会话最后一张带 diff 的工具卡滚入视野并短暂高亮；正文仍在异步加载时最多等 3s。
+  // 从任务页切过来时 AgentDock 尚在懒加载未挂载，请求由 pending 暂存，挂载 / 切到目标会话后消费一次。
+  const runDiffScrollRef = useRef<(sessionId: string) => void>(() => {})
+  useEffect(() => {
+    let cancel: (() => void) | null = null
+    runDiffScrollRef.current = () => {
+      cancel?.()
+      let attempts = 0
+      let timer = 0
+      let alive = true
+      cancel = () => {
+        alive = false
+        window.clearTimeout(timer)
+      }
+      const tick = () => {
+        if (!alive) return
+        const cards = threadRef.current?.querySelectorAll<HTMLElement>('[data-has-diff="true"]')
+        const card = cards?.[cards.length - 1]
+        if (card) {
+          card.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          card.classList.add('w1-diff-flash')
+          window.setTimeout(() => card.classList.remove('w1-diff-flash'), 1200)
+          return
+        }
+        attempts += 1
+        if (attempts < 20) timer = window.setTimeout(tick, 150)
+        else notifyRef.current('已加载的窗口里没有改动卡，可往上滚动或等回合结束后再试')
+      }
+      timer = window.setTimeout(tick, 150)
+    }
+    const off = subscribeDiffScroll((sessionId) => {
+      if (sessionId !== useWorkstation.getState().activeSessionId) return
+      consumePendingDiffScroll(sessionId)
+      runDiffScrollRef.current(sessionId)
+    })
+    return () => {
+      off()
+      cancel?.()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!activeId || !consumePendingDiffScroll(activeId)) return
+    const timer = window.setTimeout(() => runDiffScrollRef.current(activeId), 0)
+    return () => window.clearTimeout(timer)
+  }, [activeId])
 
   const switchAgent = (next: AgentId) => {
     if (agent === next) return

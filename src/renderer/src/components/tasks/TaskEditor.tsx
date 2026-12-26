@@ -14,6 +14,13 @@ import {
 } from '@shared/repeat'
 import { childrenOf, subtaskProgress } from '../../lib/subtasks'
 import { taskToAgentPrompt } from '../../lib/agent-handoff'
+import { applyLink, linkTrigger, type LinkTrigger } from '../../lib/note-link-input'
+import {
+  parseNoteLinkTitles,
+  pickExactNoteMatch,
+  type NoteLinkCandidate
+} from '../../lib/task-note-links'
+import { useWorkstation } from '../../store/useWorkstation'
 import { ComboSelect } from '../fields/ComboSelect'
 import { DatePicker } from '../fields/DatePicker'
 import { TimePicker } from '../fields/TimePicker'
@@ -90,10 +97,96 @@ export function TaskEditor({
   const [actualMinutes, setActualMinutes] = useState<number | null>(null)
   const [pivotingSubtask, setPivotingSubtask] = useState<string | null>(null)
   const subtaskPivotTimer = useRef<number | null>(null)
+  const openNote = useWorkstation((state) => state.openNote)
+  const addNote = useWorkstation((state) => state.addNote)
+  const [noteSuggest, setNoteSuggest] = useState<{ titles: string[]; active: number } | null>(null)
+  const [noteLinkNotice, setNoteLinkNotice] = useState<{
+    title: string
+    matches: NoteLinkCandidate[]
+    missing: boolean
+    created?: boolean
+  } | null>(null)
+  const noteTriggerRef = useRef<{ trigger: LinkTrigger; caret: number } | null>(null)
+  const noteSuggestSeq = useRef(0)
+  const noteSuggestTimer = useRef<number | null>(null)
+
+  const closeNoteSuggest = () => {
+    noteSuggestSeq.current += 1
+    if (noteSuggestTimer.current) window.clearTimeout(noteSuggestTimer.current)
+    noteSuggestTimer.current = null
+    noteTriggerRef.current = null
+    setNoteSuggest(null)
+  }
+
+  const syncNoteTrigger = (value: string, caret: number) => {
+    const found = linkTrigger(value, caret)
+    if (!found) {
+      closeNoteSuggest()
+      return
+    }
+    noteTriggerRef.current = { trigger: found, caret }
+    setNoteSuggest({ titles: [], active: 0 })
+    const seq = ++noteSuggestSeq.current
+    if (noteSuggestTimer.current) window.clearTimeout(noteSuggestTimer.current)
+    noteSuggestTimer.current = window.setTimeout(() => {
+      void window.ws?.notes
+        ?.titles(found.query, 6)
+        .then((names) => {
+          if (seq !== noteSuggestSeq.current) return
+          setNoteSuggest(names.length > 0 ? { titles: names, active: 0 } : null)
+        })
+        .catch(() => {
+          if (seq === noteSuggestSeq.current) setNoteSuggest(null)
+        })
+    }, 120)
+  }
+
+  const chooseNoteTitle = (title: string) => {
+    const pending = noteTriggerRef.current
+    if (!pending) return
+    const next = applyLink(notes, pending.trigger, pending.caret, title)
+    setNotes(next.text)
+    closeNoteSuggest()
+  }
+
+  const openNoteLink = async (title: string) => {
+    setNoteLinkNotice(null)
+    const api = window.ws?.notes
+    if (!api?.search) {
+      setNoteLinkNotice({ title, matches: [], missing: true })
+      return
+    }
+    try {
+      const match = pickExactNoteMatch(await api.search(title, 10), title)
+      if (match.status === 'ok') {
+        openNote({
+          id: match.note.id,
+          text: match.note.text,
+          time: match.note.time,
+          tag: match.note.tag,
+          pinned: match.note.pinned
+        })
+        return
+      }
+      setNoteLinkNotice({
+        title,
+        matches: match.status === 'ambiguous' ? match.matches : [],
+        missing: match.status === 'missing'
+      })
+    } catch {
+      setNoteLinkNotice({ title, matches: [], missing: true })
+    }
+  }
+
+  const createNoteFromLink = (title: string) => {
+    addNote(`${title}\n`, '笔记')
+    setNoteLinkNotice({ title, matches: [], missing: false, created: true })
+  }
 
   useEffect(
     () => () => {
       if (subtaskPivotTimer.current) window.clearTimeout(subtaskPivotTimer.current)
+      if (noteSuggestTimer.current) window.clearTimeout(noteSuggestTimer.current)
     },
     []
   )
@@ -240,8 +333,122 @@ export function TaskEditor({
             value={notes}
             maxLength={20_000}
             placeholder="补上上下文、清单或下一步动作…"
-            onChange={(event) => setNotes(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              setNotes(value)
+              syncNoteTrigger(value, event.target.selectionStart ?? value.length)
+            }}
+            onKeyDown={(event) => {
+              if (!noteSuggest || noteSuggest.titles.length === 0) return
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setNoteSuggest((current) =>
+                  current
+                    ? { ...current, active: (current.active + 1) % current.titles.length }
+                    : current
+                )
+                return
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                setNoteSuggest((current) =>
+                  current
+                    ? {
+                        ...current,
+                        active: (current.active - 1 + current.titles.length) % current.titles.length
+                      }
+                    : current
+                )
+                return
+              }
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                chooseNoteTitle(noteSuggest.titles[noteSuggest.active] ?? noteSuggest.titles[0])
+                return
+              }
+              if (event.key === 'Escape') {
+                event.stopPropagation()
+                closeNoteSuggest()
+              }
+            }}
           />
+          {noteSuggest && noteSuggest.titles.length > 0 ? (
+            <div className="w1-todonotesuggest" role="listbox" aria-label="笔记候选">
+              {noteSuggest.titles.map((title, index) => (
+                <button
+                  key={title}
+                  className={index === noteSuggest.active ? 'on' : undefined}
+                  type="button"
+                  role="option"
+                  aria-selected={index === noteSuggest.active}
+                  onMouseDown={(event) => {
+                    event.preventDefault()
+                    chooseNoteTitle(title)
+                  }}
+                >
+                  <i>[[</i>
+                  {title}
+                  <i>]]</i>
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {parseNoteLinkTitles(notes).length > 0 ? (
+            <div className="w1-todonotelinks" role="group" aria-label="备注里的笔记链接">
+              {parseNoteLinkTitles(notes).map((title) => (
+                <button
+                  key={title}
+                  type="button"
+                  className="w1-todonotelink"
+                  title={`打开笔记：${title}`}
+                  onClick={() => void openNoteLink(title)}
+                >
+                  [[{title}]]
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {noteLinkNotice ? (
+            <div className="w1-todonotelinknotice" role="status">
+              {noteLinkNotice.created ? (
+                <span>已新建笔记「{noteLinkNotice.title}」，可在笔记视图打开。</span>
+              ) : noteLinkNotice.missing ? (
+                <>
+                  <span>未找到首行是「{noteLinkNotice.title}」的笔记。</span>
+                  <button
+                    type="button"
+                    className="w1-pb"
+                    onClick={() => createNoteFromLink(noteLinkNotice.title)}
+                  >
+                    新建这篇笔记
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span>有 {noteLinkNotice.matches.length} 篇同名笔记，选择要打开的一篇：</span>
+                  {noteLinkNotice.matches.map((note) => (
+                    <button
+                      key={note.id}
+                      type="button"
+                      className="w1-pb"
+                      onClick={() => {
+                        setNoteLinkNotice(null)
+                        openNote({
+                          id: note.id,
+                          text: note.text,
+                          time: note.time,
+                          tag: note.tag,
+                          pinned: note.pinned
+                        })
+                      }}
+                    >
+                      {note.text.split('\n')[0]} · {note.time}
+                    </button>
+                  ))}
+                </>
+              )}
+            </div>
+          ) : null}
         </div>
       </div>
 

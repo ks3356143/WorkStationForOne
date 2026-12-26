@@ -267,6 +267,152 @@ module.exports = (threadShotCode) => `(async () => {
           )
       )
       if (createdTask) await window.ws.tasks.remove(createdTask.id)
+
+      // 第四批：任务备注 [[双链]] 候选与跳转 + 追踪卡「改动 / 追问」直达
+      const linkedNote = await window.ws.notes.create(
+        '任务备注双链冒烟' + String.fromCharCode(10) + '正文内容',
+        '笔记'
+      )
+      const gotoTasksAndExpand = async () => {
+        all('.w1-navitem')
+          .find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '任务')
+          ?.click()
+        await waitFor(() => all('.w1-todorowwrap').length > 0, 4000)
+        const row = all('.w1-todorowwrap').find(
+          (item) => item.getAttribute('data-task-id') === firstTaskId
+        )
+        row?.querySelector('.w1-todobody')?.click()
+        await waitFor(() => Boolean(document.querySelector('#todo-notes-' + firstTaskId)), 3000)
+      }
+      await gotoTasksAndExpand()
+      const notesTextarea = document.getElementById('todo-notes-' + firstTaskId)
+      const setNotesValue = (value) => {
+        const proto =
+          notesTextarea.tagName === 'TEXTAREA'
+            ? HTMLTextAreaElement.prototype
+            : HTMLInputElement.prototype
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(notesTextarea, value)
+        notesTextarea.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      setNotesValue('参考 [[任务备注双链')
+      notesTextarea.dispatchEvent(new Event('input', { bubbles: true }))
+      const suggestShown = await waitFor(
+        () =>
+          [...document.querySelectorAll('.w1-todonotesuggest button')].some((el) =>
+            (el.textContent ?? '').includes('任务备注双链冒烟')
+          ),
+        4000
+      )
+      const suggestBtn = [...document.querySelectorAll('.w1-todonotesuggest button')].find((el) =>
+        (el.textContent ?? '').includes('任务备注双链冒烟')
+      )
+      suggestBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      const noteLinkInserted = await waitFor(
+        () =>
+          (document.getElementById('todo-notes-' + firstTaskId)?.value ?? '').includes(
+            '[[任务备注双链冒烟]]'
+          ),
+        3000
+      )
+      const chipShown = await waitFor(
+        () =>
+          [...document.querySelectorAll('.w1-todonotelink')].some((el) =>
+            (el.textContent ?? '').includes('任务备注双链冒烟')
+          ),
+        3000
+      )
+      document.querySelector('.w1-todonotelink')?.click()
+      const jumpedToNote = await waitFor(
+        () => Boolean(document.querySelector('.w1-notedetail-text')) &&
+          (document.querySelector('.w1-notedetail-text')?.value ?? '').includes('任务备注双链冒烟'),
+        5000
+      )
+
+      // 追踪卡「改动」：先在关联会话真实发一轮（stub 输出带 diff 的 Edit 工具卡，同时进库与渲染层内存）
+      all('.w1-navitem')
+        .find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === 'Agent')
+        ?.click()
+      await waitFor(() => Boolean(document.querySelector('#composer-input')), 5000)
+      if (linked) document.querySelector('.w1-sess[data-session-id="' + linked.id + '"]')?.click()
+      await waitFor(() => {
+        const input = document.querySelector('#composer-input')
+        return Boolean(input) && input.disabled === false
+      }, 8000)
+      const diffComposer = document.querySelector('#composer-input')
+      if (diffComposer) {
+        const proto =
+          diffComposer.tagName === 'TEXTAREA'
+            ? HTMLTextAreaElement.prototype
+            : HTMLInputElement.prototype
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(diffComposer, '请生成文件改动预览')
+        diffComposer.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await waitFor(() => document.querySelector('#composer-input')?.disabled === false, 3000)
+      document.querySelector('#composer-input')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
+      )
+      await waitFor(
+        () =>
+          [...document.querySelectorAll('.w1-amsg')].some((el) =>
+            (el.textContent ?? '').includes('已生成文件改动预览。')
+          ) && Boolean(document.querySelector('.w1-toolwrap[data-has-diff="true"]')),
+        8000
+      )
+      await gotoTasksAndExpand()
+      await waitFor(() => Boolean(document.querySelector('.w1-taskagentrow')), 4000)
+      await waitFor(
+        () =>
+          [...document.querySelectorAll('.w1-taskagentrow button')].some(
+            (el) => el.textContent?.trim() === '改动'
+          ),
+        4000
+      )
+      const diffButton = [...document.querySelectorAll('.w1-taskagentrow button')].find(
+        (el) => el.textContent?.trim() === '改动'
+      )
+      diffButton?.click()
+      const diffLocated = await waitFor(
+        () =>
+          Boolean(document.querySelector('.w1-sess.on[data-session-id="' + (linked?.id ?? '') + '"]')) &&
+          Boolean(document.querySelector('[data-has-diff="true"]')),
+        6000
+      )
+      const diffFlashed = await waitFor(
+        () => Boolean(document.querySelector('.w1-diff-flash[data-has-diff="true"]')),
+        5000
+      )
+      const diffDebug =
+        'view=' +
+        String(document.querySelector('.w1-navitem.on .w1-navtext b')?.textContent ?? 'none') +
+        ' diffCards=' +
+        String(document.querySelectorAll('[data-has-diff="true"]').length)
+
+      // 追踪卡「追问」：回到任务详情点追问 → 跳关联会话、输入框预填且不自动发送
+      await gotoTasksAndExpand()
+      await waitFor(() => Boolean(document.querySelector('.w1-taskagentrow')), 4000)
+      const threadBeforeFollowUp = (await window.ws.agent.thread(linked?.id ?? '')).length
+      const followUpButton = [...document.querySelectorAll('.w1-taskagentrow button')].find(
+        (el) => el.textContent?.trim() === '追问'
+      )
+      followUpButton?.click()
+      const followUpPrefilled = await waitFor(
+        () =>
+          (document.querySelector('#composer-input')?.value ?? '').includes('基于上次结果继续：'),
+        5000
+      )
+      const followUpNotSent =
+        (await window.ws.agent.thread(linked?.id ?? '')).length === threadBeforeFollowUp &&
+        (await window.ws.agent.sessions()).sessions.find((s) => s.id === linked?.id)?.status === 'idle'
+      const composer = document.querySelector('#composer-input')
+      if (composer) {
+        const proto =
+          composer.tagName === 'TEXTAREA'
+            ? HTMLTextAreaElement.prototype
+            : HTMLInputElement.prototype
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(composer, '')
+        composer.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      if (linkedNote) await window.ws.notes.remove(linkedNote.id)
       const notesNav = all('.w1-navitem').find(
         (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '笔记'
       )
@@ -429,6 +575,27 @@ module.exports = (threadShotCode) => `(async () => {
               priority: createdTask?.priority,
               list: createdTask?.list
             })
+          },
+          {
+            name: '任务备注 [[ 触发笔记候选并插入链接标记',
+            ok: suggestShown && noteLinkInserted && chipShown,
+            detail:
+              'suggest=' + String(suggestShown) + ' inserted=' + String(noteLinkInserted) + ' chip=' + String(chipShown)
+          },
+          {
+            name: '任务备注链接 chip 跳转到唯一命中的笔记',
+            ok: jumpedToNote,
+            detail: 'jumped=' + String(jumpedToNote)
+          },
+          {
+            name: '任务追踪改动按钮跳回会话并高亮带 diff 工具卡',
+            ok: diffLocated && diffFlashed,
+            detail: 'located=' + String(diffLocated) + ' flashed=' + String(diffFlashed) + ' ' + diffDebug
+          },
+          {
+            name: '任务追踪追问按钮预填输入框且不自动发送',
+            ok: followUpPrefilled && followUpNotSent,
+            detail: 'prefilled=' + String(followUpPrefilled) + ' notSent=' + String(followUpNotSent)
           },
           {
             name: '笔记可交给 Agent（总结）',

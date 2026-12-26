@@ -4,6 +4,7 @@ import type { AgentTaskTraceItem } from '@shared/ipc'
 import { agentSessionDate } from '../../lib/agent'
 import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { markTaskAgentSeen, readTaskAgentSeen, taskAgentSeenKey } from '../../lib/task-agent-view'
+import { requestDiffScroll } from '../../lib/session-nav-events'
 import { useWorkstation } from '../../store/useWorkstation'
 
 const STATUS_LABEL: Record<string, string> = {
@@ -20,6 +21,7 @@ interface TaskAgentTraceProps {
 export function TaskAgentTrace({ taskId }: TaskAgentTraceProps) {
   const sessions = useWorkstation((state) => state.sessions)
   const openAgentSession = useWorkstation((state) => state.openAgentSession)
+  const composeAgent = useWorkstation((state) => state.composeAgent)
   const reduceMotion = motionDisabled()
   const [items, setItems] = useState<AgentTaskTraceItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -96,6 +98,15 @@ export function TaskAgentTrace({ taskId }: TaskAgentTraceProps) {
         <div className="w1-taskagentlist">
           {items.slice(0, 20).map((item) => {
             const statusLabel = STATUS_LABEL[item.session.status] ?? '空闲'
+            const markSeen = () => {
+              const messageId = item.latestMessage?.id
+              if (!messageId) return
+              markTaskAgentSeen(taskId, item.session.id, messageId)
+              setSeen((current) => ({
+                ...current,
+                [taskAgentSeenKey(taskId, item.session.id)]: messageId
+              }))
+            }
             return (
               <m.div
                 key={item.session.id}
@@ -131,23 +142,44 @@ export function TaskAgentTrace({ taskId }: TaskAgentTraceProps) {
                 {item.session.archived ? (
                   <span className="w1-taskagentarchived">已归档</span>
                 ) : (
-                  <button
-                    className="w1-taskagentopen"
-                    type="button"
-                    onClick={() => {
-                      const messageId = item.latestMessage?.id
-                      if (messageId) {
-                        markTaskAgentSeen(taskId, item.session.id, messageId)
-                        setSeen((current) => ({
-                          ...current,
-                          [taskAgentSeenKey(taskId, item.session.id)]: messageId
-                        }))
-                      }
-                      openAgentSession(item.session.id)
-                    }}
-                  >
-                    打开
-                  </button>
+                  <>
+                    {item.changes && item.changes.files.length > 0 ? (
+                      <button
+                        className="w1-taskagentopen"
+                        type="button"
+                        title="跳到会话并定位最后一张带改动的工具卡"
+                        onClick={() => {
+                          markSeen()
+                          openAgentSession(item.session.id)
+                          requestDiffScroll(item.session.id)
+                        }}
+                      >
+                        改动
+                      </button>
+                    ) : null}
+                    <button
+                      className="w1-taskagentopen"
+                      type="button"
+                      title="回到会话并预填「基于上次结果继续：」，只预填不自动发送"
+                      onClick={() => {
+                        markSeen()
+                        openAgentSession(item.session.id)
+                        composeAgent('基于上次结果继续：')
+                      }}
+                    >
+                      追问
+                    </button>
+                    <button
+                      className="w1-taskagentopen"
+                      type="button"
+                      onClick={() => {
+                        markSeen()
+                        openAgentSession(item.session.id)
+                      }}
+                    >
+                      打开
+                    </button>
+                  </>
                 )}
               </m.div>
             )

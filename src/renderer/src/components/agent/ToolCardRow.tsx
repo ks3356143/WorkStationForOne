@@ -17,7 +17,7 @@ export const ToolCardRow = memo(function ToolCardRow({ tool, index }: ToolCardRo
   const diffRegionId = `tool-diff-${tool.id ?? index}`
 
   return (
-    <div className="w1-toolwrap">
+    <div className="w1-toolwrap" data-has-diff={hasDiff ? 'true' : undefined}>
       <m.div
         className="w1-tool"
         initial={{ opacity: 0, transform: 'translateY(6px)' }}

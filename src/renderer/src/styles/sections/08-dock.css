@@ -2220,3 +2220,23 @@
   color: var(--mu);
   font: 10.5px / 1.5 var(--mono);
 }
+
+.w1-diff-flash {
+  outline: 1px solid rgb(var(--ac2-rgb) / 0.55);
+  outline-offset: 2px;
+  border-radius: 10px;
+  animation: w1-diff-flash 1.2s ease-out;
+}
+
+@keyframes w1-diff-flash {
+  0% {
+    background-color: rgb(var(--ac2-rgb) / 0.22);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+.w1.motion-off .w1-diff-flash {
+  animation: none;
+}
