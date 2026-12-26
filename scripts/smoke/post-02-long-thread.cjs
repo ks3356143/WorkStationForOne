@@ -154,6 +154,40 @@ module.exports = (threadShotCode) => `(async () => {
         )
       })
       const taskStillOpen = (await window.ws.tasks.list()).find((task) => task.id === firstTaskId)?.done === false
+
+      // 任务行 Agent 状态角标：关联会话写了新回复 → 行上出现「新结果」；点击跳对应会话且不勾选任务；已读后退回「Agent」
+      const rowBadgeSel =
+        '.w1-todorowwrap[data-task-id="' + firstTaskId + '"] .w1-taskagentbadge'
+      const rowBadgeNew = await waitFor(
+        () => document.querySelector(rowBadgeSel)?.getAttribute('data-badge-kind') === 'new',
+        4000
+      )
+      const badgeNewKindBefore = document.querySelector(rowBadgeSel)?.getAttribute('data-badge-kind') ?? 'missing'
+      document.querySelector(rowBadgeSel)?.dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, view: window })
+      )
+      const badgeJumped = await waitFor(
+        () =>
+          Boolean(document.querySelector('.w1-sess.on[data-session-id="' + (linked?.id ?? '') + '"]')) &&
+          Boolean(document.querySelector('#composer-input')),
+        5000
+      )
+      const afterBadgeClickDone = (await window.ws.tasks.list()).find(
+        (task) => task.id === firstTaskId
+      )?.done
+      // 等会话正文加载回来（AgentDock 会自动标已读），再走来源任务 chip 返回任务页
+      await waitFor(() => Boolean(document.querySelector('.w1-umsg, .w1-amsg')), 5000)
+      await waitFor(() => Boolean(document.querySelector('.w1-agenttask:not([disabled])')), 4000)
+      document.querySelector('.w1-agenttask')?.click()
+      await waitFor(() => Boolean(document.querySelector(rowBadgeSel)), 5000)
+      const rowBadgeRead = await waitFor(
+        () => document.querySelector(rowBadgeSel)?.getAttribute('data-badge-kind') === 'linked',
+        5000
+      )
+      const badgeKindAfterReturn = document.querySelector(rowBadgeSel)?.getAttribute('data-badge-kind') ?? 'missing'
+      const taskStillOpenAfterBadge = (await window.ws.tasks.list()).find(
+        (task) => task.id === firstTaskId
+      )?.done === false
       const notesNav = all('.w1-navitem').find(
         (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '笔记'
       )
@@ -274,6 +308,21 @@ module.exports = (threadShotCode) => `(async () => {
               String(traceRowsFit)
           },
           { name: '来源任务可返回且任务仍待手动完成', ok: returnedToTask && taskStillOpen, detail: String(returnedToTask) + ' / ' + String(taskStillOpen) },
+          {
+            name: '任务行显示关联 Agent 新结果角标',
+            ok: rowBadgeNew && taskStillOpen,
+            detail: 'badge=' + badgeNewKindBefore
+          },
+          {
+            name: '点任务行角标跳到关联会话且不勾选任务',
+            ok: badgeJumped && afterBadgeClickDone === false && taskStillOpenAfterBadge,
+            detail: 'jump=' + String(badgeJumped) + ' done=' + String(afterBadgeClickDone)
+          },
+          {
+            name: '查看会话后任务行角标退回已关联态',
+            ok: rowBadgeRead && taskStillOpenAfterBadge,
+            detail: 'kind=' + badgeKindAfterReturn
+          },
           {
             name: '笔记可交给 Agent（总结）',
             ok: noteHandoff,

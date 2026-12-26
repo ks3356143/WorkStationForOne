@@ -7,6 +7,7 @@ import { tasksForTodayCard } from '../lib/todo'
 import { useNow } from '../lib/useNow'
 import type { TaskFilter } from '../types'
 import { CheckIcon, PlusIcon, SparkIcon } from './Glyphs'
+import { TaskAgentBadge } from './TaskAgentBadge'
 
 const FILTERS: { id: TaskFilter; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -141,13 +142,14 @@ export function TaskCard({ nextTaskId }: TaskCardProps) {
                   {task.done ? <CheckIcon width={8} height={8} /> : null}
                 </span>
                 <span className="w1-ttext">{task.title}</span>
-                {!task.done && task.id === nextTaskId ? (
-                  <span className="w1-tag hot">下一段</span>
-                ) : task.tag ? (
-                  <span className={`w1-tag${task.tone ? ` ${task.tone}` : ''}`}>{task.tag}</span>
-                ) : (
-                  <span />
-                )}
+                <span className="w1-tasktags">
+                  {!task.done && task.id === nextTaskId ? (
+                    <span className="w1-tag hot">下一段</span>
+                  ) : task.tag ? (
+                    <span className={`w1-tag${task.tone ? ` ${task.tone}` : ''}`}>{task.tag}</span>
+                  ) : null}
+                  <TaskAgentBadge taskId={task.id} />
+                </span>
               </button>
             ))}
           </div>

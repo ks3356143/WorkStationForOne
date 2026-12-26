@@ -2422,3 +2422,67 @@
 .w1-triagefinish .w1-pb {
   margin-top: 18px;
 }
+
+.w1-todorowtail {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.w1-taskagentbadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font: 10px / 1 var(--mono);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid rgb(var(--mu-rgb) / 0.28);
+  color: var(--mu);
+  background: rgb(var(--mu-rgb) / 0.08);
+  transition:
+    color var(--dur-ui),
+    border-color var(--dur-ui),
+    background-color var(--dur-ui);
+}
+
+.w1-taskagentbadge i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.w1-taskagentbadge.wait {
+  border-color: rgb(var(--wn-rgb) / 0.45);
+  color: rgb(var(--wn-rgb));
+  background: rgb(var(--wn-rgb) / 0.12);
+}
+
+.w1-taskagentbadge.run {
+  border-color: rgb(var(--ac2-rgb) / 0.45);
+  color: rgb(var(--ac2-rgb));
+  background: rgb(var(--ac2-rgb) / 0.1);
+}
+
+.w1-taskagentbadge.new {
+  border-color: rgb(var(--ok-rgb) / 0.45);
+  color: rgb(var(--ok-rgb));
+  background: rgb(var(--ok-rgb) / 0.12);
+}
+
+.w1-taskagentbadge:hover {
+  background: rgb(var(--ac-rgb) / 0.16);
+  border-color: rgb(var(--ac-rgb) / 0.5);
+  color: var(--ac-fg);
+}
+
+.w1-taskagentbadge:focus-visible {
+  outline: 2px solid rgb(var(--ac-rgb) / 0.7);
+  outline-offset: 1px;
+}

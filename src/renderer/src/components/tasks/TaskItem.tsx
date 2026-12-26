@@ -9,6 +9,7 @@ import { taskRowTransitionName } from '../../lib/shared-element'
 import { subtaskProgress } from '../../lib/subtasks'
 import { isStale, staleDays, taskDueLabel } from '../../lib/todo'
 import { CheckIcon } from '../Glyphs'
+import { TaskAgentBadge } from '../TaskAgentBadge'
 import { TaskEditor } from './TaskEditor'
 
 const PRIORITY_LABEL: Record<1 | 2 | 3, string> = { 1: '高', 2: '中', 3: '低' }
@@ -167,10 +168,13 @@ export function TaskItem({
           ) : null}
         </button>
 
-        <span
-          className={`w1-tododue${overdue ? ' overdue' : task.dueDate === today ? ' today' : ''}`}
-        >
-          {due ?? ''}
+        <span className="w1-todorowtail">
+          <TaskAgentBadge taskId={task.id} />
+          <span
+            className={`w1-tododue${overdue ? ' overdue' : task.dueDate === today ? ' today' : ''}`}
+          >
+            {due ?? ''}
+          </span>
         </span>
       </div>
 

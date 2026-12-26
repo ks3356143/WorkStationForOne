@@ -28,6 +28,7 @@ import {
   type NoteListRow
 } from '../lib/note-rows'
 import { createSearchSequence, planNoteSearch, type SearchSequence } from '../lib/note-search'
+import { scheduleNoteRowFocus } from '../lib/note-detail-focus'
 import {
   createSharedTransitionTracker,
   sharedElementName,
@@ -308,20 +309,28 @@ export function NotesView() {
     setGraphOpen(next)
   }
 
+  const focusRowSeqRef = useRef<SearchSequence | null>(null)
+  focusRowSeqRef.current ??= createSearchSequence()
+
+  useEffect(() => {
+    if (detail) focusRowSeqRef.current?.invalidate()
+  }, [detail])
+
   const focusNoteRow = (noteId: string) => {
-    let attempts = 0
-    const focus = () => {
-      const row = document.querySelector<HTMLElement>(
-        `.w1-nvrowbtn[data-note-id="${CSS.escape(noteId)}"]`
-      )
-      if (row && !document.querySelector('.w1-notedetail')) {
-        row.focus()
-        return
-      }
-      attempts += 1
-      if (attempts < 20) window.setTimeout(focus, 50)
-    }
-    requestAnimationFrame(focus)
+    const sequence = focusRowSeqRef.current
+    if (!sequence) return
+    requestAnimationFrame(() => {
+      scheduleNoteRowFocus({
+        noteId,
+        sequence,
+        findRow: (id) =>
+          document.querySelector<HTMLElement>(`.w1-nvrowbtn[data-note-id="${CSS.escape(id)}"]`),
+        isDetailOpen: () => Boolean(document.querySelector('.w1-notedetail')),
+        schedule: (fn) => {
+          window.setTimeout(fn, 50)
+        }
+      })
+    })
   }
 
   const closeDetail = () => {
