@@ -350,6 +350,37 @@ async function runFlow(prompt) {
     return
   }
 
+  if (prompt.includes('批量建任务回复')) {
+    emit({ type: 'system', subtype: 'init', model: 'stub-model', session_id: 'stub-extract-tasks' })
+    await wait(120)
+    emit({
+      type: 'assistant',
+      message: {
+        role: 'assistant',
+        content: [
+          {
+            type: 'text',
+            text: [
+              '接下来分三步执行：',
+              '- [ ] 明天 14:00 整理批量周报 !高 #工作',
+              '- 周五前核对批量清单',
+              '- [x] 已经完成的旧项'
+            ].join('\n')
+          }
+        ]
+      }
+    })
+    emit({
+      type: 'result',
+      subtype: 'success',
+      is_error: false,
+      total_cost_usd: 0,
+      duration_ms: 120,
+      num_turns: 1
+    })
+    return
+  }
+
   if (prompt.includes('帮我拟一条周报提醒')) {
     // 冒烟要在回合结束前验证命令面板的发送项处于禁用态，默认 640ms 会被界面操作追上
     emit({ type: 'system', subtype: 'init', model: 'stub-model', session_id: 'stub-palette' })

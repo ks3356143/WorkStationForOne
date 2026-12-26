@@ -188,6 +188,85 @@ module.exports = (threadShotCode) => `(async () => {
       const taskStillOpenAfterBadge = (await window.ws.tasks.list()).find(
         (task) => task.id === firstTaskId
       )?.done === false
+
+      // 助手回复待办清单批量提取：切回 Agent 视图并选中关联会话 → 发送触发词 → 点「建任务」→ 弹勾选层 → 取消一项改标题 → 落库核对
+      all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === 'Agent')?.click()
+      await waitFor(() => Boolean(document.querySelector('#composer-input')), 5000)
+      if (linked) document.querySelector('.w1-sess[data-session-id="' + linked.id + '"]')?.click()
+      await waitFor(
+        () => document.querySelector('#composer-input') && document.querySelector('#composer-input').disabled === false,
+        8000
+      )
+      const composerBox = document.querySelector('#composer-input')
+      if (composerBox) {
+        const proto = composerBox.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(composerBox, '请按批量建任务回复 给出计划')
+        composerBox.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await waitFor(() => document.querySelector('#composer-input')?.disabled === false, 5000)
+      composerBox?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true })
+      )
+      const listReplyVisible = await waitFor(
+        () => [...document.querySelectorAll('.w1-amsg')].some((el) => (el.textContent ?? '').includes('已经完成的旧项')),
+        8000
+      )
+      const listReply = [...document.querySelectorAll('.w1-amsg')].filter((el) =>
+        (el.textContent ?? '').includes('接下来分三步执行')
+      ).at(-1)
+      const listTaskBtn = [...(listReply?.querySelectorAll('.w1-capture') ?? [])].find((b) =>
+        (b.textContent ?? '').includes('建任务')
+      )
+      listTaskBtn?.click()
+      const sheetOpened = await waitFor(() => Boolean(document.querySelector('.w1-extractsheet')), 4000)
+      const extractRows = () => [...document.querySelectorAll('.w1-extractrow')]
+      const inputVal = (row) => row?.querySelector('input[type="text"]')?.value ?? ''
+      const twoRowsOnly =
+        extractRows().length === 2 &&
+        inputVal(extractRows()[0]) === '整理批量周报' &&
+        inputVal(extractRows()[1]) === '核对批量清单' &&
+        !document.querySelector('.w1-extractsheet')?.textContent?.includes('已经完成的旧项')
+      const twoRowsSnapshot =
+        'count=' + extractRows().length + ' t0=' + inputVal(extractRows()[0]) + ' t1=' + inputVal(extractRows()[1])
+
+      // 取消第 2 条勾选，把第 1 条标题改成自定义值
+      extractRows()[1]?.querySelector('input[type="checkbox"]')?.click()
+      const firstTitleInput = extractRows()[0]?.querySelector('input[type="text"]')
+      if (firstTitleInput) {
+        const titleSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+        titleSetter.call(firstTitleInput, '整理批量周报（已确认）')
+        firstTitleInput.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      const submitLabelOk = await waitFor(
+        () => document.querySelector('.w1-extractsubmit')?.textContent?.includes('创建所选（1）'),
+        2000
+      )
+      const submitLabelText = document.querySelector('.w1-extractsubmit')?.textContent ?? 'missing'
+      const beforeBatchTasks = await window.ws.tasks.list()
+      const beforeBatchIds = new Set(beforeBatchTasks.map((task) => task.id))
+      document.querySelector('.w1-extractsubmit')?.click()
+      const sheetClosed = await waitFor(() => !document.querySelector('.w1-extractsheet'), 3000)
+      let createdTask = null
+      const createdOk = await waitFor(async () => {
+        const list = await window.ws.tasks.list()
+        createdTask = list.find((task) => !beforeBatchIds.has(task.id) && task.title === '整理批量周报（已确认）') ?? null
+        return Boolean(createdTask)
+      }, 5000)
+      const tomorrowKey = (() => {
+        const d = new Date(Date.now() + 86400000)
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+      })()
+      const batchFieldsOk = Boolean(
+        createdTask &&
+          createdTask.time === '14:00' &&
+          createdTask.priority === 1 &&
+          createdTask.list === '工作' &&
+          createdTask.dueDate === tomorrowKey &&
+          !(await window.ws.tasks.list()).some(
+            (task) => !beforeBatchIds.has(task.id) && task.title === '核对批量清单'
+          )
+      )
+      if (createdTask) await window.ws.tasks.remove(createdTask.id)
       const notesNav = all('.w1-navitem').find(
         (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '笔记'
       )
@@ -322,6 +401,34 @@ module.exports = (threadShotCode) => `(async () => {
             name: '查看会话后任务行角标退回已关联态',
             ok: rowBadgeRead && taskStillOpenAfterBadge,
             detail: 'kind=' + badgeKindAfterReturn
+          },
+          {
+            name: '含列表回复建任务弹出批量勾选层',
+            ok: listReplyVisible && sheetOpened,
+            detail: 'reply=' + String(listReplyVisible) + ' sheet=' + String(sheetOpened)
+          },
+          {
+            name: '批量建任务解析日期优先级清单并排除已完成项',
+            ok: twoRowsOnly,
+            detail: twoRowsSnapshot
+          },
+          {
+            name: '取消勾选与编辑标题同步到创建按钮计数',
+            ok: submitLabelOk,
+            detail: submitLabelText
+          },
+          {
+            name: '批量建任务所选条目按解析字段落库且未选项不建',
+            ok: sheetClosed && createdOk && Boolean(createdTask) && batchFieldsOk,
+            detail: JSON.stringify({
+              closed: sheetClosed,
+              title: createdTask?.title,
+              dueDate: createdTask?.dueDate,
+              expectDue: tomorrowKey,
+              time: createdTask?.time,
+              priority: createdTask?.priority,
+              list: createdTask?.list
+            })
           },
           {
             name: '笔记可交给 Agent（总结）',

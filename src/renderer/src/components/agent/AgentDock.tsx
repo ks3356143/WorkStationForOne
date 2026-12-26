@@ -37,6 +37,7 @@ import { CheckpointSheet } from './CheckpointSheet'
 import { friendlyMessage } from '../../lib/errors'
 import { activeProviderLabel } from '../../lib/provider-label'
 import { messageToNote, messageToTask } from '../../lib/agent-capture'
+import { extractTaskItems, type ExtractedTaskItem } from '../../lib/extract-tasks'
 import { markTaskAgentSeen } from '../../lib/task-agent-view'
 import { shouldShowStandaloneTyping } from '../../lib/agent-stream-ui'
 import { buildVerifyPrompt } from '@shared/verify-repair'
@@ -54,9 +55,10 @@ const EMPTY_TASKS: Task[] = []
 
 interface AgentDockProps {
   notify: (text: string, action?: { label: string; run: () => void }, duration?: number) => void
+  onExtractTasks?: (items: ExtractedTaskItem[]) => void
 }
 
-export function AgentDock({ notify }: AgentDockProps) {
+export function AgentDock({ notify, onExtractTasks }: AgentDockProps) {
   const reduceMotion = motionDisabled()
   const sessions = useWorkstation((state) => state.sessions)
   const setActiveSession = useWorkstation((state) => state.setActiveSession)
@@ -475,6 +477,11 @@ export function AgentDock({ notify }: AgentDockProps) {
   const saveTask = useCallback(
     (message: ChatMessage) => {
       if (!canCaptureReply(message)) return
+      const extracted = onExtractTasks ? extractTaskItems(message.text) : []
+      if (extracted.length >= 2) {
+        onExtractTasks?.(extracted)
+        return
+      }
       const next = messageToTask(message.text)
       if (!next) {
         notify('这条回复没有可保存的正文')
@@ -483,7 +490,7 @@ export function AgentDock({ notify }: AgentDockProps) {
       addTask({ title: next.title, notes: next.notes })
       notify('已建任务 · 标题取自首行')
     },
-    [addTask, notify]
+    [addTask, notify, onExtractTasks]
   )
   const verifyMessage = useCallback(
     (message: ChatMessage, paths: string[]) => {

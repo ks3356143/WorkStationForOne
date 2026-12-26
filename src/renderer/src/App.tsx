@@ -13,6 +13,9 @@ import { FocusOverlay } from './components/FocusOverlay'
 import { QuickNoteModal } from './components/QuickNoteModal'
 import { ReminderSheet } from './components/ReminderSheet'
 import { ShortcutSheet } from './components/ShortcutSheet'
+import { ExtractTasksModal } from './components/agent/ExtractTasksModal'
+import type { ExtractedTaskItem } from './lib/extract-tasks'
+import type { TaskDraft } from '@shared/ipc'
 import { StatePlaceholder } from './components/StatePlaceholder'
 import { StatusBar } from './components/StatusBar'
 import { ToastStack } from './components/ToastStack'
@@ -105,6 +108,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [fleetOpen, setFleetOpen] = useState(false)
   const [remindersOpen, setRemindersOpen] = useState(false)
+  const [extractItems, setExtractItems] = useState<ExtractedTaskItem[] | null>(null)
+  const addTask = useWorkstation((state) => state.addTask)
   const shortcutsTriggerRef = useRef<HTMLElement | null>(null)
   const fleetTriggerRef = useRef<HTMLElement | null>(null)
   const remindersTriggerRef = useRef<HTMLElement | null>(null)
@@ -185,12 +190,20 @@ export default function App() {
   }, [])
 
   const openPalette = useCallback(() => {
-    if (focusOverlayOpen || quickNoteOpen || commandOpen) return
+    if (focusOverlayOpen || quickNoteOpen || commandOpen || extractItems) return
     paletteTriggerRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     setPaletteSeq((seq) => seq + 1)
     setCommandOpen(true)
-  }, [commandOpen, focusOverlayOpen, quickNoteOpen])
+  }, [commandOpen, extractItems, focusOverlayOpen, quickNoteOpen])
+
+  const createExtractedTasks = useCallback(
+    (drafts: TaskDraft[]) => {
+      for (const draft of drafts) addTask(draft)
+      notify(`已创建 ${drafts.length} 项任务`)
+    },
+    [addTask, notify]
+  )
 
   const closePalette = useCallback(() => {
     setCommandOpen(false)
@@ -234,14 +247,14 @@ export default function App() {
       const mod = event.ctrlKey || event.metaKey
       if (mod && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        if (focusOverlayOpen || quickNoteOpen) return
+        if (focusOverlayOpen || quickNoteOpen || extractItems) return
         if (commandOpen) closePalette()
         else openPalette()
         return
       }
       if (mod && event.key.toLowerCase() === 'n') {
         event.preventDefault()
-        if (!focusOverlayOpen && !commandOpen && !quickNoteOpen) {
+        if (!focusOverlayOpen && !commandOpen && !quickNoteOpen && !extractItems) {
           if (event.shiftKey) composeTask()
           else openQuickNote()
         }
@@ -250,7 +263,7 @@ export default function App() {
       if (event.key === '?' && !mod && !event.altKey) {
         // 输入框里的问号是正文，不能抢走
         if (isTypingTarget(event.target)) return
-        if (commandOpen || quickNoteOpen || focusOverlayOpen) return
+        if (commandOpen || quickNoteOpen || focusOverlayOpen || extractItems) return
         if (shortcutsOpen) return
         event.preventDefault()
         shortcutsTriggerRef.current =
@@ -260,7 +273,8 @@ export default function App() {
       }
       if (event.key === 'Escape') {
         if (event.isComposing || event.keyCode === 229) return
-        if (fleetOpen) closeFleet()
+        if (extractItems) setExtractItems(null)
+        else if (fleetOpen) closeFleet()
         else if (remindersOpen) closeReminders()
         else if (settingsOpen) setSettingsOpen(false)
         else if (shortcutsOpen) setShortcutsOpen(false)
@@ -287,7 +301,8 @@ export default function App() {
     quickNoteOpen,
     remindersOpen,
     shortcutsOpen,
-    settingsOpen
+    settingsOpen,
+    extractItems
   ])
 
   return (
@@ -329,7 +344,7 @@ export default function App() {
                   ) : null}
                   {activeView === 'agent' ? (
                     <Suspense fallback={<AgentWorkspaceFallback />}>
-                      <AgentWorkspace notify={notify} />
+                      <AgentWorkspace notify={notify} onExtractTasks={setExtractItems} />
                     </Suspense>
                   ) : null}
                   {activeView === 'notes' ? (
@@ -397,6 +412,16 @@ export default function App() {
                   closeReminders()
                   openTask(taskId)
                 }}
+              />
+            ) : null}
+          </AnimatePresence>
+
+          <AnimatePresence>
+            {extractItems ? (
+              <ExtractTasksModal
+                items={extractItems}
+                onCreate={createExtractedTasks}
+                onClose={() => setExtractItems(null)}
               />
             ) : null}
           </AnimatePresence>
