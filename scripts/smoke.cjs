@@ -921,325 +921,16 @@ async function run() {
   }
   // 长会话窗口：写入 80 条消息后重载，确认只挂最近 60 条，滚到顶部自动补上更早一批。
   try {
-    await win.webContents.executeJavaScript(`(async () => {
-      const session = await window.ws.agent.createSession({
-        id: 's-smoke-long',
-        agent: 'claude',
-        title: '长会话验证'
-      })
-      const now = Date.now()
-      for (let index = 0; index < 80; index += 1) {
-        await window.ws.agent.saveMessage({
-          id: 'smoke-long-' + index,
-          sessionId: session.id,
-          role: index % 2 === 0 ? 'user' : 'assistant',
-          text: '长会话消息 ' + index,
-          timeLabel: '刚刚',
-          createdAt: now + index
-        })
-      }
-      return true
-    })()`)
+    await win.webContents.executeJavaScript(require('./smoke/post-01-long-thread-seed.cjs'))
     const reloaded = new Promise((resolve) => win.webContents.once('did-finish-load', resolve))
     win.webContents.reload()
     await reloaded
     await sleep(2600)
-    const longThread = await win.webContents.executeJavaScript(`(async () => {
-      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-      const all = (selector) => [...document.querySelectorAll(selector)]
-      const byText = (selector, text) => all(selector).find((el) => el.textContent.includes(text))
-      const waitFor = async (fn, timeout = 5000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) {
-          if (await fn()) return true
-          await sleep(100)
-        }
-        return false
-      }
-      const nav = all('.w1-navitem').find(
-        (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === 'Agent'
+    const longThread = await win.webContents.executeJavaScript(
+      require('./smoke/post-02-long-thread.cjs')(
+        threadShot ? "console.log('SMOKE_THREAD_SHOT'); await sleep(5000)" : ''
       )
-      nav?.click()
-      await waitFor(() => Boolean(byText('.w1-sess', '长会话验证')))
-      byText('.w1-sess', '长会话验证')?.click()
-      // 等增量窗口真正渲染出来（顶部「还有」入口 + 至少一条消息），不再靠固定 1.5 秒。
-      await waitFor(
-        () =>
-          Boolean(document.querySelector('.w1-threadmore')) &&
-          all('.w1-umsg, .w1-amsg').length > 0,
-        5000
-      )
-      const countMessages = () => all('.w1-umsg, .w1-amsg').length
-      const before = countMessages()
-      const more = byText('.w1-threadmore', '还有')
-      const moreText = more?.textContent ?? ''
-      ${threadShot ? "console.log('SMOKE_THREAD_SHOT'); await sleep(5000)" : ''}
-      const thread = document.querySelector('.w1-thread')
-      if (thread) thread.scrollTop = 0
-      thread?.dispatchEvent(new Event('scroll', { bubbles: true }))
-      await waitFor(() => all('.w1-threadmore').length > 0, 1500)
-      const loaderAfterScroll = all('.w1-threadmore').length > 0
-      const loadedMore = await waitFor(() => countMessages() === 80)
-      // 回复收进笔记 / 任务：按钮在助手消息的 meta 行
-      const agentTagCount = async () => {
-        const tags = await window.ws.notes.tags()
-        return tags.tags.find((row) => row.tag === 'Agent')?.count ?? 0
-      }
-      const noteBefore = await agentTagCount()
-      const tasksBefore = await window.ws.tasks.list()
-      const beforeTaskIds = new Set(tasksBefore.map((task) => task.id))
-      const noteButton = all('.w1-amsg .w1-capture').find((button) =>
-        (button.textContent ?? '').includes('存为笔记')
-      )
-      noteButton?.click()
-      const noteSaved = await waitFor(async () => (await agentTagCount()) === noteBefore + 1, 3000)
-      const noteToast = document.querySelector('.w1-toast')?.textContent ?? ''
-      const taskButton = all('.w1-amsg .w1-capture').find((button) =>
-        (button.textContent ?? '').includes('建任务')
-      )
-      taskButton?.click()
-      const taskSaved = await waitFor(
-        async () => (await window.ws.tasks.list()).length === tasksBefore.length + 1,
-        3000
-      )
-      const capturedTask = (await window.ws.tasks.list()).find((task) => !beforeTaskIds.has(task.id))
-      // 任务 / 笔记交给 Agent：只预填输入栏，不自动发送
-      const taskNav = all('.w1-navitem').find(
-        (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '任务'
-      )
-      taskNav?.click()
-      await waitFor(() => all('.w1-todorowwrap').length > 0, 3000)
-      // 懒加载的 Agent 视图可能还在退场；等它卸载后再读任务行，避免把手交接到旧 Composer。
-      await waitFor(() => !document.querySelector('#composer-input'), 3000)
-      const firstTaskRow = all('.w1-todorowwrap')[0]
-      const firstTaskTitle =
-        firstTaskRow?.querySelector('.w1-todotitletext')?.textContent?.trim() ?? ''
-      firstTaskRow?.querySelector('.w1-todobody')?.click()
-      let taskDetailOpened = await waitFor(() => Boolean(document.querySelector('.w1-todohand')), 2500)
-      if (!taskDetailOpened) {
-        // 列表可能还在 View Transition 里换节点，第一次点击落在旧行上：重新取第一行再点一次。
-        const retryTaskRow = all('.w1-todorowwrap')[0]
-        retryTaskRow?.querySelector('.w1-todobody')?.click()
-        taskDetailOpened = await waitFor(() => Boolean(document.querySelector('.w1-todohand')), 2500)
-      }
-      document.querySelector('.w1-todohand')?.click()
-      let taskHandoff = await waitFor(() => {
-        const input = document.querySelector('#composer-input')
-        return Boolean(input) && (input.value ?? '').includes('标题：' + firstTaskTitle)
-      }, 3000)
-      if (!taskHandoff) {
-        // 懒加载的 Agent 视图切入较慢时第一次点击可能落空，重试一次再判定
-        document.querySelector('.w1-todohand')?.click()
-        taskHandoff = await waitFor(() => {
-          const input = document.querySelector('#composer-input')
-          return Boolean(input) && (input.value ?? '').includes('标题：' + firstTaskTitle)
-        }, 4000)
-      }
-      const agentViewAfterTask = await waitFor(
-        () =>
-          document.querySelector('.w1-navitem.on .w1-navtext b')?.textContent?.trim() === 'Agent',
-        5000
-      )
-      const taskHandoffError = document.querySelector('.w1-todohandofferror')?.textContent?.trim() ?? ''
-      const taskHandoffButtonCount = all('.w1-todohand').length
-      const taskHandoffButtonText = document.querySelector('.w1-todohand')?.textContent?.trim() ?? ''
-      const taskHandoffButtonDisabled = document.querySelector('.w1-todohand')?.disabled === true
-      // 选工作区会让 Composer 重挂载；提示词要能重新填回来
-      const workspaceGate = document.querySelector('.w1-aworkspacegate .w1-pb')
-      if (workspaceGate) workspaceGate.click()
-      await waitFor(() => document.querySelector('#composer-input')?.disabled === false, 5000)
-      const taskHandoffKept = await waitFor(() => {
-        const input = document.querySelector('#composer-input')
-        return Boolean(input) && (input.value ?? '').includes('标题：' + firstTaskTitle)
-      }, 3000)
-      const firstTaskId = firstTaskRow?.dataset.taskId ?? ''
-      const linkedBundle = await window.ws.agent.sessions()
-      const linked = linkedBundle.sessions.find((session) =>
-        session.taskId === firstTaskId && session.title.includes(firstTaskTitle)
-      )
-      const linkedThreadBefore = linked ? await window.ws.agent.thread(linked.id) : []
-      const noAutoSend = Boolean(linked) && linkedThreadBefore.length === 0
-      const sourceChipEl = document.querySelector('.w1-agenttask')
-      const sourceChip = Boolean(sourceChipEl)
-      const sourceChipRect = sourceChipEl?.getBoundingClientRect()
-      const sourceChipFits =
-        Boolean(sourceChipRect) &&
-        sourceChipRect.width > 0 &&
-        sourceChipRect.left >= -0.5 &&
-        sourceChipRect.right <= window.innerWidth + 0.5
-
-      if (linked) {
-        await window.ws.agent.saveMessage({
-          id: 'smoke-task-agent-' + Date.now(),
-          sessionId: linked.id,
-          role: 'assistant',
-          text: '任务推进完成，已更新 a.ts。',
-          timeLabel: '刚刚',
-          createdAt: Date.now(),
-          tools: [{
-            name: 'Write', meta: 'a.ts', status: 'ok',
-            diffs: [{ path: 'a.ts', oldText: 'A' + String.fromCharCode(10), newText: 'B' + String.fromCharCode(10), kind: 'update' }]
-          }]
-        })
-      }
-      const trace = firstTaskId ? await window.ws.agent.taskTrace(firstTaskId) : []
-      const traceReady = trace.some((item) => item.session.id === linked?.id && item.changes?.additions === 1)
-      document.querySelector('.w1-agenttask')?.click()
-      const returnedToTask = await waitFor(() => all('.w1-todorowwrap').length > 0, 4000)
-      const traceRow = await waitFor(() => Boolean(document.querySelector('.w1-taskagentrow')), 4000)
-      const traceStateText = document.querySelector('.w1-taskagentstate')?.textContent?.trim() ?? ''
-      const traceStateReady = traceStateText.includes('空闲') && traceStateText.length > 2
-      const traceRowsFit = all('.w1-taskagentrow').every((row) => {
-        const rect = row.getBoundingClientRect()
-        return (
-          rect.width > 0 &&
-          rect.left >= -0.5 &&
-          rect.right <= window.innerWidth + 0.5 &&
-          row.scrollWidth <= row.clientWidth + 1
-        )
-      })
-      const taskStillOpen = (await window.ws.tasks.list()).find((task) => task.id === firstTaskId)?.done === false
-      const notesNav = all('.w1-navitem').find(
-        (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '笔记'
-      )
-      notesNav?.click()
-      await waitFor(() => !document.querySelector('#composer-input'), 3000)
-      await waitFor(() => all('.w1-nvrowbtn').length > 0, 4000)
-      const noteRow = all('.w1-nvrowbtn').find(
-        (row) => (row.querySelector('.w1-nvtext')?.textContent ?? '').trim().length > 8
-      ) ?? all('.w1-nvrowbtn')[0]
-      noteRow?.click()
-      const currentNoteDetail = () => all('.w1-notedetail').at(-1)
-      const noteDetailButton = (text) =>
-        [...(currentNoteDetail()?.querySelectorAll('.w1-pb') ?? [])].find((button) =>
-          (button.textContent ?? '').includes(text)
-        )
-      const noteSummaryButton = () =>
-        [...(currentNoteDetail()?.querySelectorAll('.w1-nlhandoff .w1-pb') ?? [])].find((button) =>
-          (button.textContent ?? '').includes('总结')
-        )
-      const notePrefilled = () => {
-        const input = document.querySelector('#composer-input')
-        return Boolean(input) && (input.value ?? '').includes('请总结下面这篇笔记')
-      }
-      await waitFor(() => Boolean(currentNoteDetail()), 3000)
-      let noteDetailOpened = Boolean(currentNoteDetail())
-      if (!noteDetailOpened) {
-        // 虚拟列表与转场会换掉行节点：重新取一行再点一次，仍不出现才判定失败。
-        const retryNoteRow =
-          all('.w1-nvrowbtn').find(
-            (row) => (row.querySelector('.w1-nvtext')?.textContent ?? '').trim().length > 8
-          ) ?? all('.w1-nvrowbtn')[0]
-        retryNoteRow?.click()
-        noteDetailOpened = await waitFor(() => Boolean(currentNoteDetail()), 3000)
-      }
-      const clickNoteButton = (button) =>
-        button?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
-      await waitFor(() => Boolean(noteDetailButton('交给 Agent')), 2000)
-      clickNoteButton(noteDetailButton('交给 Agent'))
-      let noteMenuShown = await waitFor(() => Boolean(noteSummaryButton()), 2500)
-      if (!noteMenuShown) {
-        clickNoteButton(noteDetailButton('交给 Agent'))
-        noteMenuShown = await waitFor(() => Boolean(noteSummaryButton()), 2500)
-      }
-      clickNoteButton(noteSummaryButton())
-      let noteHandoff = await waitFor(notePrefilled, 5000)
-      if (!noteHandoff) {
-        if (!noteSummaryButton()) {
-          clickNoteButton(noteDetailButton('交给 Agent'))
-          await waitFor(() => Boolean(noteSummaryButton()), 2500)
-        }
-        clickNoteButton(noteSummaryButton())
-        noteHandoff = await waitFor(notePrefilled, 5000)
-      }
-      return {
-        checks: [
-          { name: '长会话只渲染最近窗口', ok: before === 60, detail: String(before) },
-          {
-            name: '顶部显示更早消息入口',
-            ok: Boolean(more) && moreText.includes('还有 20 条'),
-            detail: moreText
-          },
-          {
-            name: '滚到顶部自动加载更早消息',
-            ok: loadedMore,
-            detail:
-              String(countMessages()) +
-              ' | top=' +
-              String(thread?.scrollTop) +
-              ' sh=' +
-              String(thread?.scrollHeight) +
-              ' ch=' +
-              String(thread?.clientHeight) +
-              ' loader=' +
-              String(loaderAfterScroll)
-          },
-          {
-            name: '回复可存为笔记',
-            ok: noteSaved && noteToast.includes('已存为笔记'),
-            detail: noteToast
-          },
-          {
-            name: '回复可建任务',
-            ok:
-              taskSaved &&
-              Boolean(capturedTask) &&
-              capturedTask.title.length > 0 &&
-              capturedTask.notes.length > 0,
-            detail: capturedTask ? capturedTask.title.slice(0, 40) : 'missing'
-          },
-          {
-            name: '任务可交给 Agent（只预填）',
-            ok: taskHandoff && agentViewAfterTask && taskHandoffKept,
-            detail:
-              firstTaskTitle +
-              ' | ' +
-              agentViewAfterTask +
-              ' | 保留 ' +
-              taskHandoffKept +
-              ' | err=' +
-              (taskHandoffError || 'none') +
-              ' | buttons=' +
-              taskHandoffButtonCount +
-              ' | text=' +
-              (taskHandoffButtonText || 'none') +
-              ' | disabled=' +
-              taskHandoffButtonDisabled
-          },
-          { name: '任务交接创建专属关联会话且不自动发送', ok: Boolean(linked) && noAutoSend, detail: linked?.id ?? 'missing' },
-          { name: 'Agent 页显示来源任务入口', ok: sourceChip && sourceChipFits, detail: String(sourceChip) + ' | fits=' + String(sourceChipFits) + ' | w=' + String(Math.round(sourceChipRect?.width ?? 0)) },
-          {
-            name: '任务追踪显示回复与文件改动',
-            ok: traceReady && traceRow && traceStateReady && traceRowsFit,
-            detail:
-              JSON.stringify(trace[0]?.changes ?? null) +
-              ' | state=' +
-              (traceStateText || 'none') +
-              ' | fits=' +
-              String(traceRowsFit)
-          },
-          { name: '来源任务可返回且任务仍待手动完成', ok: returnedToTask && taskStillOpen, detail: String(returnedToTask) + ' / ' + String(taskStillOpen) },
-          {
-            name: '笔记可交给 Agent（总结）',
-            ok: noteHandoff,
-            detail: noteHandoff
-              ? '预填成功'
-              : JSON.stringify({
-                  detail: Boolean(currentNoteDetail()),
-                  button: Boolean(noteDetailButton('交给 Agent')),
-                  menu: Boolean(noteSummaryButton()),
-                  composing: Boolean(document.querySelector('#composer-input')),
-                  nav: all('.w1-navitem.on')
-                    .map((item) => item.querySelector('.w1-navtext b')?.textContent?.trim())
-                    .join(','),
-                  gate: Boolean(document.querySelector('.w1-aworkspacegate')),
-                  agent: Boolean(document.querySelector('.w1-agent')),
-                  text: currentNoteDetail()?.querySelector('.w1-notedetail-text')?.value?.slice(0, 40)
-                })
-          }
-        ]
-      }
-    })()`)
+    )
     results.checks.push(...longThread.checks)
   } catch (error) {
     results.checks.push({ name: '长会话窗口验证', ok: false, detail: String(error) })
@@ -1247,36 +938,9 @@ async function run() {
 
   // Provider 错误驱动降级：两个 claude 配置时，错误卡提供「换备用重试」，点击切换激活并重试。
   try {
-    const routing = await win.webContents.executeJavaScript(`(async () => {
-      const WS = ${JSON.stringify(agentWorkspace)};
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail })
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const byText = (sel, text) =>
-        [...document.querySelectorAll(sel)].find((el) => el.textContent.includes(text))
-      const waitFor = async (fn, timeout = 4000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) {
-          try { if (await fn()) return true } catch {}
-          await sleep(120)
-        }
-        return false
-      }
-      const list0 = await window.ws.provider.list()
-      const claude0 = list0.filter((p) => p.target === 'claude')
-      const second = await window.ws.provider.save({
-        name: '备用冒烟', target: 'claude', wireApi: 'responses',
-        baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat', priority: 5
-      })
-      await window.ws.provider.setActive('claude', claude0[0]?.id ?? null)
-      const fb = await window.ws.provider.fallbackFor('claude')
-      check('fallbackFor 返回非激活备用', !!fb && fb.id === second.id, fb ? fb.name : 'null')
-      const list1 = await window.ws.provider.list()
-      const savedSecond = list1.find((p) => p.id === second.id)
-      check('备用优先级落库', savedSecond?.priority === 5, String(savedSecond?.priority))
-      await window.ws.provider.setActive('claude', null)
-      return { checks }
-    })()`)
+    const routing = await win.webContents.executeJavaScript(
+      require('./smoke/post-03-provider-routing.cjs')(JSON.stringify(agentWorkspace))
+    )
     results.checks.push(...routing.checks)
   } catch (error) {
     results.checks.push({ name: 'Provider 降级验证', ok: false, detail: String(error) })
@@ -1284,145 +948,9 @@ async function run() {
 
   // 多智能体编排地基：建团队（负责人 + worker）共享 teamId，黑板读写落库。
   try {
-    const team = await win.webContents.executeJavaScript(`(async () => {
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail })
-      const WS = ${JSON.stringify(agentWorkspace)}
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const all = (sel) => [...document.querySelectorAll(sel)]
-      const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) =>
-      all(sel).find(
-        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
-      )
-      const waitFor = async (fn, timeout = 3000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) {
-          try { if (await fn()) return true } catch {}
-          await sleep(120)
-        }
-        return false
-      }
-      const created = await window.ws.agent.createTeam({
-        name: '冒烟小队',
-        workspace: WS,
-        workers: [
-          { title: '冒烟 worker A', persona: '你是 A' },
-          { title: '冒烟 worker B' }
-        ]
-      })
-      check('建团队得到负责人与 worker', created.sessions.length === 3, String(created.sessions.length))
-      const teams = await window.ws.agent.listTeams()
-      const found = teams.find((t) => t.teamId === created.teamId)
-      check(
-        '团队会话共享 teamId 与工作区',
-        !!found &&
-          found.sessions.length === 3 &&
-          found.sessions.every((s) => s.teamId === created.teamId && s.workspace === WS),
-        String(found?.sessions.length ?? 0)
-      )
-      const leader = created.sessions[0]
-      await window.ws.agent.postTeamNote(created.teamId, leader.id, 'user', '黑板第一条')
-      await window.ws.agent.postTeamNote(created.teamId, created.sessions[1].id, 'assistant', '黑板第二条')
-      const notes = await window.ws.agent.teamNotes(created.teamId)
-      check(
-        '团队黑板按时间读写',
-        notes.length === 2 && notes[0].text === '黑板第一条' && notes[1].role === 'assistant',
-        String(notes.length)
-      )
-      const lm0 = await window.ws.agent.getLocalModel()
-      check('本地模型默认关闭', lm0.enabled === false && lm0.baseUrl === '', JSON.stringify(lm0))
-      let rejected = false
-      try {
-        await window.ws.agent.setLocalModel({
-          baseUrl: 'https://api.example.com',
-          model: 'm',
-          enabled: true
-        })
-      } catch {
-        rejected = true
-      }
-      check('本地模型拒绝非回环地址', rejected, String(rejected))
-      const lm1 = await window.ws.agent.setLocalModel({
-        baseUrl: 'http://127.0.0.1:11434',
-        model: 'qwen2.5:7b',
-        enabled: true
-      })
-      check(
-        '本地模型配置落库',
-        lm1.enabled === true && lm1.model === 'qwen2.5:7b',
-        JSON.stringify(lm1)
-      )
-      await window.ws.agent.setLocalModel({
-        baseUrl: lm1.baseUrl,
-        model: lm1.model,
-        enabled: false
-      })
-      const threads = await window.ws.agent.threads()
-      let source = null
-      for (const session of threads.sessions) {
-        const messages = await window.ws.agent.thread(session.id)
-        const hit = messages.find(
-          (m) => m.role === 'assistant' && !m.error && (m.tools?.length ?? 0) > 0
-        )
-        if (hit) {
-          source = { sessionId: session.id, messageId: hit.id }
-          break
-        }
-      }
-      const evolved = source
-        ? await window.ws.agent.evolveExpert(source.sessionId, source.messageId)
-        : null
-      const expertList = await window.ws.experts.list()
-      check(
-        '成功回合可提炼为专家',
-        !!evolved && expertList.some((e) => e.id === evolved.id && !e.builtin),
-        evolved ? evolved.name : 'missing'
-      )
-      // 舰队「团队」面板：列表 + 打开黑板
-      if (one('.w1-fleetsheet')) {
-        one('.w1-fleetclose')?.click()
-        await waitFor(() => !one('.w1-fleetsheet'), 3000)
-      }
-      one('.w1-st-fleet')?.click()
-      await waitFor(() => !!one('.w1-fleetsheet'), 3000)
-      await new Promise((r) => setTimeout(r, 300))
-      for (let i = 0; i < 2; i++) {
-        const b = byText('.w1-fleetheadmeta .w1-capmini', '团队')
-        if (b?.classList.contains('pri')) break
-        b?.click()
-        await waitFor(() => byText('.w1-fleetheadmeta .w1-capmini', '团队')?.classList.contains('pri'), 2000)
-      }
-      const teamRowSelector = '.w1-teamrow[data-team-id="' + created.teamId + '"]'
-      let teamAnim = ''
-      await waitFor(() => {
-        const row = one(teamRowSelector)
-        if (!row) return false
-        teamAnim = getComputedStyle(row).animationName
-        return true
-      }, 60000)
-      const teamRow = one(teamRowSelector)
-      if (teamRow && !teamAnim) teamAnim = getComputedStyle(teamRow).animationName
-      check(
-        '团队面板列出团队',
-        Boolean(teamRow),
-        String(all('.w1-teamrow').length) + ' 行'
-      )
-      check('团队行入场动效', teamAnim === 'w1-item-in', teamAnim)
-      teamRow?.click()
-      const boardReady = await waitFor(
-        () => !!one('.w1-teamboard') && (one('.w1-teamboard')?.textContent ?? '').includes('黑板'),
-        2000
-      )
-      check(
-        '团队黑板面板可打开',
-        boardReady && (one('.w1-teammember')?.textContent ?? '').includes('负责人'),
-        boardReady ? 'ok' : 'missing'
-      )
-      one('.w1-fleetclose')?.click()
-      await waitFor(() => !one('.w1-fleetsheet'), 2000)
-      return { checks }
-    })()`)
+    const team = await win.webContents.executeJavaScript(
+      require('./smoke/post-04-team-orchestration.cjs')(JSON.stringify(agentWorkspace))
+    )
     results.checks.push(...team.checks)
   } catch (error) {
     results.checks.push({ name: '多智能体编排验证', ok: false, detail: String(error) })
@@ -1430,164 +958,9 @@ async function run() {
 
   // 专家与轻量市场：放在所有会话 / 用量 / dbStats 断言之后，新增会话不干扰前面计数。
   try {
-    const experts = await win.webContents.executeJavaScript(`(async () => {
-      const EXPERT_SRC = ${JSON.stringify(expertSourceDir)};
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail })
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const all = (sel) => [...document.querySelectorAll(sel)]
-      const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) =>
-      all(sel).find(
-        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
-      )
-      const setValue = (el, value) => {
-        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-        Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-      }
-      const waitFor = async (fn, timeout = 3000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) {
-          try { if (await fn()) return true } catch {}
-          await sleep(120)
-        }
-        return false
-      }
-      one('.w1-st-fleet')?.click()
-      await waitFor(() => !!one('.w1-fleetsheet'), 2000)
-      byText('.w1-fleetheadmeta .w1-capmini', '专家')?.click()
-      const expertsReady = await waitFor(() => all('.w1-explist .w1-exprow').length >= 4, 3000)
-      check(
-        '专家区渲染内置专家',
-        expertsReady &&
-          (one('.w1-experts')?.textContent ?? '').includes('前端专家') &&
-          (one('.w1-experts')?.textContent ?? '').includes('Go/Rust 后端专家'),
-        String(all('.w1-explist .w1-exprow').length) + ' 行'
-      )
-      const expRow1 = one('.w1-explist .w1-exprow')
-      const expRow2 = all('.w1-explist .w1-exprow')[1]
-      const expAnim = expRow1 ? getComputedStyle(expRow1).animationName : ''
-      const expD1 = expRow1 ? parseFloat(getComputedStyle(expRow1).animationDelay) : 0
-      const expD2 = expRow2 ? parseFloat(getComputedStyle(expRow2).animationDelay) : 0
-      check('专家行错峰入场', expAnim === 'w1-item-in' && expD2 > expD1, expAnim + ' / ' + expD1 + ',' + expD2)
-      const expShell = one('.w1')
-      expShell.classList.add('motion-off')
-      const expOff = expRow1 ? getComputedStyle(expRow1).animationName : ''
-      expShell.classList.remove('motion-off')
-      check('专家行入场受动效总闸控制', expOff === 'none', expOff)
-      byText('.w1-experts .w1-capmini', '新建专家')?.click()
-      const formReady = await waitFor(() => !!one('.w1-expform'), 2000)
-      setValue(one('.w1-expform .w1-expfield input'), '冒烟专家')
-      setValue(one('.w1-expform textarea'), '你是冒烟测试专家。')
-      byText('.w1-expformops .w1-capmini', '保存专家')?.click()
-      const saved = await waitFor(
-        () => all('.w1-explist .w1-exprow').some((r) => r.textContent?.includes('冒烟专家')),
-        3000
-      )
-      const persisted = (await window.ws.experts.list()).find((e) => e.name === '冒烟专家')
-      check(
-        '自定义专家新建并落库',
-        formReady && saved && !!persisted && persisted.builtin === false,
-        persisted ? persisted.id : 'missing'
-      )
-      byText('.w1-experts .w1-capmini', '市场')?.click()
-      const marketReady = await waitFor(() => !!one('.w1-expmarket'), 2000)
-      await waitFor(() => {
-        const btn = byText('.w1-expsrcform .w1-capmini', '添加源')
-        return !!btn && !btn.disabled
-      }, 3000)
-      const srcInputs = all('.w1-expsrcform input')
-      setValue(srcInputs[0], 'smoke-src')
-      setValue(srcInputs[1], EXPERT_SRC)
-      byText('.w1-expsrcform .w1-capmini', '添加源')?.click()
-      const listed = await waitFor(
-        () => all('.w1-expentrylist .w1-exprow').some((r) => r.textContent?.includes('smoke-reviewer')),
-        4000
-      )
-      check(
-        '市场源添加并扫描出条目（跳过非专家 md）',
-        marketReady && listed && all('.w1-expentrylist .w1-exprow').length === 1,
-        String(all('.w1-expentrylist .w1-exprow').length) +
-          ' 条目 / ' +
-          String(all('.w1-expsrcrow').length) +
-          ' 源 / global=' +
-          String(EXPERT_SRC) +
-          ' / url=' +
-          (all('.w1-expsrcform input')[1]?.value ?? '') +
-          ' / name=' +
-          (all('.w1-expsrcform input')[0]?.value ?? '')
-      )
-      const entryAnim = one('.w1-expentrylist .w1-exprow')
-        ? getComputedStyle(one('.w1-expentrylist .w1-exprow')).animationName
-        : ''
-      const srcAnim = one('.w1-expsrcrow') ? getComputedStyle(one('.w1-expsrcrow')).animationName : ''
-      check('市场条目与源行入场动效', entryAnim === 'w1-item-in' && srcAnim === 'w1-item-in', entryAnim + ' / ' + srcAnim)
-      all('.w1-expentrylist .w1-exprow')
-        .find((r) => r.textContent?.includes('smoke-reviewer'))
-        ?.querySelector('.w1-fleetopen')?.click()
-      const imported = await waitFor(
-        async () => (await window.ws.experts.list()).some((e) => e.id === 'smoke-reviewer'),
-        3000
-      )
-      check('市场专家一键导入落库', imported, String(imported))
-      all('.w1-explist .w1-exprow')
-        .find((r) => r.textContent?.includes('冒烟专家'))
-        ?.querySelector('.w1-expops .w1-fleetopen')?.click()
-      const personaSession = await waitFor(
-        async () =>
-          (await window.ws.agent.sessions()).sessions.some((s) => s.persona === '你是冒烟测试专家。'),
-        3000
-      )
-      check('专家新建会话携带人设快照', personaSession, String(personaSession))
-      // 等舰队退出动画结束再重开，避免复用旧实例把「专家」开关反向关掉
-      await waitFor(() => !one('.w1-fleetsheet'), 3000)
-      one('.w1-st-fleet')?.click()
-      await waitFor(() => !!one('.w1-fleetsheet'), 2000)
-      // 重开仍可能复用退出动画里的旧实例（专家 tab 还开着），单击会反向关掉；确保 tab 激活后再断言
-      for (let i = 0; i < 2; i += 1) {
-        const btn = byText('.w1-fleetheadmeta .w1-capmini', '专家')
-        if (btn?.classList.contains('pri')) break
-        btn?.click()
-        await waitFor(
-          () => byText('.w1-fleetheadmeta .w1-capmini', '专家')?.classList.contains('pri'),
-          1500
-        )
-      }
-      await waitFor(() => all('.w1-explist .w1-exprow').length >= 4, 3000)
-      all('.w1-explist .w1-exprow')
-        .find((r) => r.textContent?.includes('冒烟专家'))
-        ?.querySelector('.w1-fleetarchive')?.click()
-      await waitFor(
-        () =>
-          all('.w1-explist .w1-exprow')
-            .find((r) => r.textContent?.includes('冒烟专家'))
-            ?.querySelector('.w1-fleetarchive')
-            ?.textContent?.includes('确认删除'),
-        2000
-      )
-      all('.w1-explist .w1-exprow')
-        .find((r) => r.textContent?.includes('冒烟专家'))
-        ?.querySelector('.w1-fleetarchive')?.click()
-      const removed = await waitFor(
-        async () => !(await window.ws.experts.list()).some((e) => e.name === '冒烟专家'),
-        3000
-      )
-      const delNames = (await window.ws.experts.list()).map((e) => e.name).join(',')
-      check(
-        '自定义专家两段确认删除',
-        removed,
-        String(removed) +
-          ' / db=' +
-          delNames +
-          ' / panel=' +
-          all('.w1-explist .w1-exprow')
-            .map((r) => (r.textContent ?? '').slice(0, 10))
-            .join('|')
-      )
-      one('.w1-fleetclose')?.click()
-      return { checks }
-    })()`)
+    const experts = await win.webContents.executeJavaScript(
+      require('./smoke/post-05-experts-market.cjs')(JSON.stringify(expertSourceDir))
+    )
     results.checks.push(...experts.checks)
   } catch (error) {
     results.checks.push({ name: '专家与市场验证', ok: false, detail: String(error) })
@@ -1595,65 +968,7 @@ async function run() {
 
   // 提示词模板：数据层 + 设置管理分区 + Composer / 选择器插入。
   try {
-    const prompts = await win.webContents.executeJavaScript(`(async () => {
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail: String(detail).slice(0, 120) })
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const all = (sel) => [...document.querySelectorAll(sel)]
-      const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) =>
-      all(sel).find(
-        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
-      )
-      const waitFor = async (fn, timeout = 3000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
-        return false
-      }
-      const setValue = (el, value) => {
-        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-        Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value)
-        el.setSelectionRange(value.length, value.length)
-        el.dispatchEvent(new Event('input', { bubbles: true }))
-      }
-      const ws = window.ws
-      const saved = await ws.prompts.save({ name: '冒烟审查', body: '审查 {文件} 并给出建议' })
-      const listed = (await ws.prompts.list()).some((t) => t.id === saved.id)
-      check('提示词模板保存落库', !!saved.id && listed, saved.id)
-
-      one('.w1-settings')?.click()
-      await waitFor(() => !!one('.w1-settings-sheet'), 2000)
-      const sectionShown = await waitFor(
-        () => (one('.w1-setgroup[aria-label="提示词模板"]')?.textContent ?? '').includes('冒烟审查'),
-        2000
-      )
-      check('设置页提示词分区列出模板', sectionShown, one('.w1-setgroup[aria-label="提示词模板"]')?.textContent?.slice(0, 40) ?? 'missing')
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-      await waitFor(() => !one('.w1-settings-sheet'), 2000)
-
-      const navAgent = all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === 'Agent')
-      navAgent?.click()
-      await sleep(600)
-      one('.w1-gadd')?.click()
-      await waitFor(() => !!one('.w1-aworkspacegate .w1-pb'), 2000)
-      one('.w1-aworkspacegate .w1-pb')?.click()
-      await waitFor(() => one('#composer-input') && !one('#composer-input').disabled, 3000)
-      const input = one('#composer-input')
-      let pickerShown = false
-      if (input && !input.disabled) {
-        setValue(input, '/')
-        pickerShown = await waitFor(
-          () => (one('.w1-ctxpick-list[aria-label="提示词模板"]')?.textContent ?? '').includes('冒烟审查'),
-          2000
-        )
-      }
-      check('Composer / 弹出模板选择器', pickerShown, one('#composer-input')?.disabled ? 'input disabled' : 'picker')
-      byText('.w1-ctxpick-list[aria-label="提示词模板"] .w1-ctxpick-row', '冒烟审查')?.click()
-      const inserted = await waitFor(() => (one('#composer-input')?.value ?? '').includes('审查'), 2000)
-      check('选择模板插入正文', inserted, one('#composer-input')?.value?.slice(0, 40) ?? 'missing')
-      await ws.prompts.remove(saved.id)
-      return { checks }
-    })()`)
+    const prompts = await win.webContents.executeJavaScript(require('./smoke/post-06-prompts.cjs'))
     results.checks.push(...prompts.checks)
   } catch (error) {
     results.checks.push({ name: '提示词模板验证', ok: false, detail: String(error) })
@@ -1661,30 +976,7 @@ async function run() {
 
   // 每日笔记：今日视图入口 → 创建并打开当天日记。
   try {
-    const daily = await win.webContents.executeJavaScript(`(async () => {
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail: String(detail).slice(0, 100) })
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const all = (sel) => [...document.querySelectorAll(sel)]
-      const one = (sel) => document.querySelector(sel)
-      const waitFor = async (fn, timeout = 3000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
-        return false
-      }
-      const navToday = all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '今日')
-      navToday?.click()
-      await sleep(500)
-      const btn = one('button[aria-label="打开今日日记"]')
-      check('今日视图有今日日记入口', !!btn, btn ? 'ok' : 'missing')
-      btn?.click()
-      const opened = await waitFor(() => one('.w1-navitem.on .w1-navtext b')?.textContent?.trim() === '笔记', 2000)
-      const key = new Date().toLocaleDateString('sv-SE')
-      const title = key + ' 日记'
-      const found = await waitFor(async () => (await window.ws.notes.search(title, 5, '日记')).some((n) => n.text.split('\\n')[0] === title), 2000)
-      check('今日日记创建并打开', opened && found, title)
-      return { checks }
-    })()`)
+    const daily = await win.webContents.executeJavaScript(require('./smoke/post-07-daily-note.cjs'))
     results.checks.push(...daily.checks)
   } catch (error) {
     results.checks.push({ name: '每日笔记验证', ok: false, detail: String(error) })
@@ -1692,53 +984,9 @@ async function run() {
 
   // 炫酷样式与专注增强：进度环 / 聚光描边 / 全息箔光 / 环境音。
   try {
-    const flair = await win.webContents.executeJavaScript(`(async () => {
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail: String(detail).slice(0, 100) })
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const all = (sel) => [...document.querySelectorAll(sel)]
-      const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) =>
-      all(sel).find(
-        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
-      )
-      const waitFor = async (fn, timeout = 3000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
-        return false
-      }
-      const navToday = all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '今日')
-      navToday?.click()
-      await sleep(500)
-      const rings = all('.w1-timeprog .w1-tpring')
-      check('今日进度环渲染（今日/今年）', rings.length === 2 && (one('.w1-timeprog')?.getAttribute('aria-label') ?? '').includes('%'), rings.length + ' 环')
-      check('卡片聚光描边层存在', !!one('.w1-card .w1-spotborder'), one('.w1-card .w1-spotborder') ? 'ok' : 'missing')
-      const tiltCard = one('.w1-bento .w1-card')
-      if (tiltCard) tiltCard.style.animation = 'none'
-      await sleep(80)
-      const cardTransform = tiltCard ? getComputedStyle(tiltCard).transform : ''
-      check('今日卡片不再 3D 微倾', !cardTransform.includes('matrix3d'), cardTransform.slice(0, 30))
-      const shiftLayer = one('.w1-card .w1-shiftlayer')
-      const shiftTransform = shiftLayer ? getComputedStyle(shiftLayer).transform : 'none'
-      const shiftSkewed = shiftTransform.startsWith('matrix(') && !shiftTransform.startsWith('matrix(1, 0, 0, 1,')
-      check('Shift 错层不旋转（内框不歪）', !!shiftLayer && !shiftSkewed, shiftTransform.slice(0, 30))
-      const fxLayers = !!one('.w1-fx') && !!one('.w1-aurora') && !!one('.w1-grid') && !!one('.w1-grain')
-      check('全局氛围特效层渲染', fxLayers, fxLayers ? 'ok' : 'missing')
-      const grainOk = !!one('.w1-grain') && getComputedStyle(one('.w1-grain')).pointerEvents === 'none'
-      check('胶片颗粒层存在且不拦交互', grainOk, grainOk ? 'ok' : 'missing')
-
-      one('.w1-acts .w1-btn.pri')?.click()
-      const focusOpen = await waitFor(() => !!one('.w1-focus-box'), 2000)
-      check('专注盒全息箔光层存在', focusOpen && !!one('.w1-focus-foil'), one('.w1-focus-foil') ? 'ok' : 'missing')
-      const soundBtn = byText('.w1-focus-acts .w1-pb', '环境音')
-      check('专注环境音开关存在', !!soundBtn, soundBtn?.textContent ?? 'missing')
-      soundBtn?.click()
-      const cycled = await waitFor(() => (byText('.w1-focus-acts .w1-pb', '白噪音') ?? null) !== null, 1500)
-      check('环境音可切换白噪音', cycled, byText('.w1-focus-acts .w1-pb', '白噪音')?.textContent ?? 'missing')
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-      await waitFor(() => !one('.w1-focus-box'), 2000)
-      return { checks }
-    })()`)
+    const flair = await win.webContents.executeJavaScript(
+      require('./smoke/post-08-flair-focus.cjs')
+    )
     results.checks.push(...flair.checks)
   } catch (error) {
     results.checks.push({ name: '炫酷样式与专注增强验证', ok: false, detail: String(error) })
@@ -1746,71 +994,9 @@ async function run() {
 
   // 新功能批：自定义强调色 / 会话时间轴 / CSV 预览。
   try {
-    const batch = await win.webContents.executeJavaScript(`(async () => {
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail: String(detail).slice(0, 100) })
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const all = (sel) => [...document.querySelectorAll(sel)]
-      const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) =>
-      all(sel).find(
-        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
-      )
-      const waitFor = async (fn, timeout = 4000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
-        return false
-      }
-      const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-
-      if (one('.w1-settings-sheet')) { esc(); await waitFor(() => !one('.w1-settings-sheet')) }
-      one('.w1-settings')?.click()
-      await waitFor(() => !!one('.w1-settings-sheet'))
-      await sleep(300)
-      const pick = one('.w1-accentpick')
-      check('设置页有强调色选择器', !!pick, pick ? 'ok' : 'missing')
-      if (pick) {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(pick, '#ff0000')
-        pick.dispatchEvent(new Event('input', { bubbles: true }))
-        await sleep(100)
-        const token = getComputedStyle(document.documentElement).getPropertyValue('--ac-rgb').trim()
-        check('强调色写入根令牌', token === '255 0 0', token)
-        pick.closest('.w1-setrow')?.querySelector('.w1-setbtn')?.click()
-        await sleep(100)
-      }
-      esc()
-      await waitFor(() => !one('.w1-settings-sheet'))
-
-      if (one('.w1-fleetsheet')) { one('.w1-fleetclose')?.click(); await waitFor(() => !one('.w1-fleetsheet')) }
-      one('.w1-st-fleet')?.click()
-      await waitFor(() => !!one('.w1-fleetsheet'))
-      await sleep(300)
-      const tlBtn = byText('.w1-fleetheadmeta .w1-capmini', '时间轴')
-      check('舰队有时间轴入口', !!tlBtn, tlBtn ? 'ok' : 'missing')
-      tlBtn?.click()
-      const tlOpen = await waitFor(() => !!one('.w1-timeline') || (one('.w1-fleetusage')?.textContent ?? '').includes('还没有运行记录'))
-      check('时间轴面板可打开', tlOpen, one('.w1-timeline') ? 'timeline' : 'empty')
-      one('.w1-fleetclose')?.click()
-      await waitFor(() => !one('.w1-fleetsheet'))
-
-      const navAgent = all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === 'Agent')
-      navAgent?.click()
-      await sleep(600)
-      if (one('#composer-input')?.disabled) {
-        one('.w1-gadd')?.click()
-        await waitFor(() => !!one('.w1-aworkspacegate .w1-pb'))
-        one('.w1-aworkspacegate .w1-pb')?.click()
-        await waitFor(() => one('#composer-input') && !one('#composer-input').disabled)
-      }
-      one('.w1-aworkspacefiles')?.click()
-      const wsOpen = await waitFor(() => !!one('.w1-wssheet'))
-      byText('.w1-wssheet button', 'data.csv')?.click()
-      const csvTable = await waitFor(() => !!one('.w1-csvtable'))
-      check('CSV 文件预览为表格', wsOpen && csvTable && (one('.w1-csvtable')?.textContent ?? '').includes('苹果'), one('.w1-csvtable') ? 'table' : 'missing')
-      esc()
-      await waitFor(() => !one('.w1-wssheet'))
-      return { checks }
-    })()`)
+    const batch = await win.webContents.executeJavaScript(
+      require('./smoke/post-09-accent-timeline-csv.cjs')
+    )
     results.checks.push(...batch.checks)
   } catch (error) {
     results.checks.push({ name: '新功能批验证', ok: false, detail: String(error) })
@@ -1818,54 +1004,7 @@ async function run() {
 
   // 舒服体验：呼吸引导 / 按钮弹簧 / 完成提示音开关 / 平滑滚动。
   try {
-    const comfort = await win.webContents.executeJavaScript(`(async () => {
-      const checks = []
-      const check = (name, ok, detail = '') => checks.push({ name, ok, detail: String(detail).slice(0, 100) })
-      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-      const all = (sel) => [...document.querySelectorAll(sel)]
-      const one = (sel) => document.querySelector(sel)
-      const byText = (sel, text) =>
-      all(sel).find(
-        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
-      )
-      const waitFor = async (fn, timeout = 4000) => {
-        const started = Date.now()
-        while (Date.now() - started < timeout) { try { if (await fn()) return true } catch {} await sleep(120) }
-        return false
-      }
-      const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-      const navTo = async (label) => {
-        all('.w1-navitem').find((el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === label)?.click()
-        await sleep(600)
-      }
-
-      await navTo('今日')
-      const breathBtn = one('button[aria-label="打开呼吸引导"]')
-      check('今日有呼吸引导入口', !!breathBtn, breathBtn ? 'ok' : 'missing')
-      breathBtn?.click()
-      const breathOpen = await waitFor(() => !!one('.w1-breath-box'))
-      check('呼吸引导可打开', breathOpen, one('.w1-breath-orb') ? 'orb' : 'missing')
-      esc()
-      await waitFor(() => !one('.w1-breath-box'))
-
-      const anyBtn = one('.w1-btn')
-      const easing = anyBtn ? getComputedStyle(anyBtn).transitionTimingFunction : ''
-      check('按钮弹簧回弹缓动', easing.includes('1.56'), easing.slice(0, 40))
-
-      await navTo('任务')
-      const scrollBehavior = one('.w1-todoscroll') ? getComputedStyle(one('.w1-todoscroll')).scrollBehavior : ''
-      check('任务列表平滑滚动', scrollBehavior === 'smooth', scrollBehavior)
-
-      if (one('.w1-settings-sheet')) { esc(); await waitFor(() => !one('.w1-settings-sheet')) }
-      one('.w1-settings')?.click()
-      await waitFor(() => !!one('.w1-settings-sheet'))
-      await sleep(300)
-      const chimeRow = byText('.w1-setrow', '完成提示音')
-      check('设置页有完成提示音开关', !!chimeRow, chimeRow ? 'ok' : 'missing')
-      esc()
-      await waitFor(() => !one('.w1-settings-sheet'))
-      return { checks }
-    })()`)
+    const comfort = await win.webContents.executeJavaScript(require('./smoke/post-10-comfort.cjs'))
     results.checks.push(...comfort.checks)
   } catch (error) {
     results.checks.push({ name: '舒服体验验证', ok: false, detail: String(error) })
@@ -1874,158 +1013,29 @@ async function run() {
   // 面板加载错误态：摘掉真实 IPC handler 制造真实拒绝，再装回空数据 handler 验证重试恢复。
   // 必须放在所有断言之后：恢复用的 handler 返回空数据，前面的断言会读到假结果。
   try {
-    const runPage = (code) =>
-      win.webContents.executeJavaScript(`(async () => {
-        const checks = []
-        const check = (name, ok, detail = '') => checks.push({ name, ok, detail })
-        const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-        const all = (sel) => [...document.querySelectorAll(sel)]
-        const one = (sel) => document.querySelector(sel)
-        const byText = (sel, text) =>
-      all(sel).find(
-        (el) => el.textContent.includes(text) && !el.closest('[data-active="false"]')
-      )
-        const waitFor = async (fn, timeout = 6000) => {
-          const started = Date.now()
-          while (Date.now() - started < timeout) {
-            try { if (await fn()) return true } catch {}
-            await sleep(120)
-          }
-          return false
-        }
-        const currentLocalModel = () =>
-          all('.w1-setpane')
-            .find((pane) => getComputedStyle(pane).position !== 'absolute')
-            ?.querySelector('.w1-localmodel') ?? null
-        const esc = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
-        const closeFleet = async () => {
-          if (one('.w1-fleetsheet')) { one('.w1-fleetclose')?.click(); await waitFor(() => !one('.w1-fleetsheet')) }
-        }
-        const openFleet = async () => {
-          await closeFleet()
-          one('.w1-st-fleet')?.click()
-          await waitFor(() => !!one('.w1-fleetsheet'))
-          await sleep(300)
-        }
-        const activateTab = async (label) => {
-          for (let i = 0; i < 2; i++) {
-            const b = byText('.w1-fleetheadmeta .w1-capmini', label)
-            if (b?.classList.contains('pri')) return
-            b?.click()
-            await waitFor(() => byText('.w1-fleetheadmeta .w1-capmini', label)?.classList.contains('pri'), 2000)
-          }
-        }
-        const closeSettings = async () => {
-          // App 的全局 Esc 是 if/else 链：舰队 / 提醒面板开着时，Esc 先关它们。循环按几次，
-          // 仍关不掉就直接点遮罩（SettingsSheet 的遮罩 mousedown 会关闭自己）。
-          for (let i = 0; i < 3; i++) {
-            if (!one('.w1-settings-sheet')) return
-            esc()
-            await waitFor(() => !one('.w1-settings-sheet'), 1200)
-          }
-          if (one('.w1-settings-sheet')) {
-            // 只点「包着设置面板的那个遮罩」，避免点掉别处先匹配到的弹层遮罩。
-            const sheet = one('.w1-settings-sheet')
-            const backdrop = all('.w1-modalbackdrop').find((el) => el.contains(sheet))
-            backdrop?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-            await waitFor(() => !one('.w1-settings-sheet'), 2000)
-          }
-        }
-        const openSettings = async () => {
-          // 反复「关→开」直到真的出现错误态卡片：旧实例不会重新读取（探针已确认 handler 生效）。
-          for (let attempt = 0; attempt < 3; attempt++) {
-            await closeSettings()
-            // 关掉后等退场动画结束再开：还在退场的同一个 key 会被 AnimatePresence 复用，状态不重置。
-            await sleep(80)
-            one('.w1-settings')?.click()
-            await waitFor(() => !!one('.w1-settings-sheet'))
-            const errored = await waitFor(
-              () => all('.w1-localmodel').some((card) => !!card.querySelector('.w1-loaderr')),
-              1500
-            )
-            if (errored) return
-          }
-          await waitFor(() => Boolean(currentLocalModel()), 3000)
-          await sleep(300)
-        }
-        ${code}
-        return { checks }
-      })()`)
+    const panelErrorPage = require('./smoke/post-11-panel-error.cjs')
+    const panelErrorSteps = require('./smoke/post-12-panel-error-steps.cjs')
+    const runPage = (code) => win.webContents.executeJavaScript(panelErrorPage(code))
 
     ipcMain.removeHandler('agent:team-list')
-    let r = await runPage(`
-      await openFleet()
-      await activateTab('团队')
-      const err = await waitFor(() => !!one('.w1-teams .w1-loaderr'))
-      check(
-        '团队列表失败显示错误与重试',
-        err && !!one('.w1-teams .w1-loaderr .w1-capmini'),
-        one('.w1-teams .w1-loaderr')?.textContent?.slice(0, 60) ?? 'missing'
-      )
-    `)
+    let r = await runPage(panelErrorSteps[0])
     results.checks.push(...r.checks)
     ipcMain.handle('agent:team-list', () => [])
-    r = await runPage(`
-      const hadErr = !!one('.w1-teams .w1-loaderr')
-      one('.w1-teams .w1-loaderr .w1-capmini')?.click()
-      const ok = await waitFor(
-        () => (one('.w1-teams')?.textContent ?? '').includes('还没有团队')
-      )
-      check('团队列表重试后恢复', hadErr && ok, one('.w1-teams')?.textContent?.slice(0, 60) ?? 'missing')
-      const noneAnim = one('.w1-teams .w1-fleetnone')
-        ? getComputedStyle(one('.w1-teams .w1-fleetnone')).animationName
-        : ''
-      check('团队空态入场动效', noneAnim === 'w1-empty-in', noneAnim)
-      await closeFleet()
-    `)
+    r = await runPage(panelErrorSteps[1])
     results.checks.push(...r.checks)
 
     ipcMain.removeHandler('experts:list')
-    r = await runPage(`
-      await openFleet()
-      await activateTab('专家')
-      const err = await waitFor(() => !!one('.w1-experts .w1-loaderr'))
-      check(
-        '专家列表失败显示错误与重试',
-        err && !!one('.w1-experts .w1-loaderr .w1-capmini'),
-        one('.w1-experts .w1-loaderr')?.textContent?.slice(0, 60) ?? 'missing'
-      )
-    `)
+    r = await runPage(panelErrorSteps[2])
     results.checks.push(...r.checks)
     ipcMain.handle('experts:list', () => [])
-    r = await runPage(`
-      const hadErr = !!one('.w1-experts .w1-loaderr')
-      one('.w1-experts .w1-loaderr .w1-capmini')?.click()
-      const ok = await waitFor(
-        () => (one('.w1-experts')?.textContent ?? '').includes('还没有专家')
-      )
-      check('专家列表重试后恢复', hadErr && ok, one('.w1-experts')?.textContent?.slice(0, 60) ?? 'missing')
-    `)
+    r = await runPage(panelErrorSteps[3])
     results.checks.push(...r.checks)
 
     ipcMain.removeHandler('experts:market-sources')
-    r = await runPage(`
-      await activateTab('专家')
-      const marketBtn = byText('.w1-experts .w1-capmini', '市场')
-      if (!marketBtn?.classList.contains('pri')) marketBtn?.click()
-      const err = await waitFor(() => !!one('.w1-expmarket .w1-loaderr'))
-      check(
-        '专家市场失败显示错误与重试',
-        err && !!one('.w1-expmarket .w1-loaderr .w1-capmini'),
-        one('.w1-expmarket .w1-loaderr')?.textContent?.slice(0, 60) ?? 'missing'
-      )
-    `)
+    r = await runPage(panelErrorSteps[4])
     results.checks.push(...r.checks)
     ipcMain.handle('experts:market-sources', () => [])
-    r = await runPage(`
-      const hadErr = !!one('.w1-expmarket .w1-loaderr')
-      one('.w1-expmarket .w1-loaderr .w1-capmini')?.click()
-      const ok = await waitFor(
-        () => (one('.w1-expmarket')?.textContent ?? '').includes('还没有市场源')
-      )
-      check('专家市场重试后恢复', hadErr && ok, one('.w1-expmarket')?.textContent?.slice(0, 60) ?? 'missing')
-      await closeFleet()
-    `)
+    r = await runPage(panelErrorSteps[5])
     results.checks.push(...r.checks)
 
     // 用抛错的 handler 制造真实拒绝（仍走真实 IPC 路径）：只 removeHandler 时，
@@ -2034,47 +1044,11 @@ async function run() {
     ipcMain.handle('agent:local-model-get', () => {
       throw new Error('smoke: 本机模型读取失败')
     })
-    r = await runPage(`
-      await openSettings()
-      // 探针：渲染层此刻能不能看到抛错的 handler（区分「卡片没重读」与「handler 没生效」）。
-      const probeRead = await window.ws.agent
-        .getLocalModel()
-        .then(() => 'ok', (error) => 'err:' + String(error?.message ?? error))
-      // 直接在所有卡片里找错误态：残留的旧面板 / 退场面板会让 currentLocalModel() 选到已经读成功的旧实例。
-      const errCard = () => all('.w1-localmodel').find((card) => !!card.querySelector('.w1-loaderr')) ?? null
-      const err = await waitFor(() => Boolean(errCard()))
-      const localModel = errCard()
-      check(
-        '本机模型读取失败显示错误与重试',
-        err && !!localModel?.querySelector('.w1-loaderr .w1-capmini') && localModel?.querySelector('input')?.disabled === true,
-        (localModel?.querySelector('.w1-loaderr')?.textContent ?? 'missing') +
-          ' | card=' + Boolean(localModel) +
-          ' | cards=' + all('.w1-localmodel').length +
-          ' | sheets=' + all('.w1-settings-sheet').length +
-          ' | panes=' + all('.w1-setpane').length +
-          ' | paneIdx=' + all('.w1-setpane').findIndex((pane) => pane.contains(localModel)) +
-          ' | tab=' + (all('.w1-settablabel').find((el) => el.closest('button')?.getAttribute('aria-selected') === 'true')?.textContent?.trim() ?? 'none') +
-          ' | probe=' + probeRead +
-          ' | sheet=' + Boolean(one('.w1-settings-sheet')) +
-          ' | disabled=' + String(localModel?.querySelector('input')?.disabled)
-      )
-    `)
+    r = await runPage(panelErrorSteps[6])
     results.checks.push(...r.checks)
     ipcMain.removeHandler('agent:local-model-get')
     ipcMain.handle('agent:local-model-get', () => ({ enabled: false, baseUrl: '', model: '' }))
-    r = await runPage(`
-      const errCard = all('.w1-localmodel').find((card) => !!card.querySelector('.w1-loaderr')) ?? null
-      const hadErr = Boolean(errCard)
-      errCard?.querySelector('.w1-loaderr .w1-capmini')?.click()
-      const ok = await waitFor(
-        () =>
-          !all('.w1-localmodel').some((card) => !!card.querySelector('.w1-loaderr')) &&
-          all('.w1-localmodel').some((card) => card.querySelector('input')?.disabled === false)
-      )
-      const latestModel = currentLocalModel()
-      check('本机模型重试后恢复', hadErr && ok, latestModel?.textContent?.slice(0, 60) ?? 'missing')
-      await closeSettings()
-    `)
+    r = await runPage(panelErrorSteps[7])
     results.checks.push(...r.checks)
   } catch (error) {
     results.checks.push({ name: '面板加载错误态', ok: false, detail: String(error) })
@@ -2116,22 +1090,14 @@ async function run() {
 }
 
 async function runCaptureChecks(mainWin) {
+  const inboxCountScript = require('./smoke/post-13-capture-inbox-count.cjs')
+  const gotoTasksScript = require('./smoke/post-14-capture-goto-tasks.cjs')
+  const typeTaskScript = require('./smoke/post-15-capture-type-task.cjs')
   const checks = []
   const check = (name, ok, detail = '') => checks.push({ name, ok, detail })
-  const inboxCount = () =>
-    mainWin.webContents.executeJavaScript(`(() => {
-      const row = [...document.querySelectorAll('.w1-todorow')].find(
-        (el) => el.querySelector('.w1-todolabel')?.textContent?.trim() === '收集箱'
-      )
-      return Number(row?.querySelector('.w1-todocount')?.textContent ?? -1)
-    })()`)
+  const inboxCount = () => mainWin.webContents.executeJavaScript(inboxCountScript)
 
-  await mainWin.webContents.executeJavaScript(`(() => {
-    const item = [...document.querySelectorAll('.w1-navitem')].find(
-      (node) => node.querySelector('.w1-navtext b')?.textContent?.trim() === '任务'
-    )
-    item?.click()
-  })()`)
+  await mainWin.webContents.executeJavaScript(gotoTasksScript)
   await sleep(500)
 
   const before = await inboxCount()
@@ -2144,15 +1110,7 @@ async function runCaptureChecks(mainWin) {
   check('捕获窗打开', Boolean(captureWin))
 
   if (captureWin) {
-    await captureWin.webContents.executeJavaScript(`(() => {
-      const input = document.querySelector('.cap-input')
-      if (!input) return false
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
-      setter.call(input, '冒烟捕获任务')
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
-      return true
-    })()`)
+    await captureWin.webContents.executeJavaScript(typeTaskScript)
     await sleep(900)
     check('捕获后窗口隐藏', !captureWin.isVisible())
     captureWin.destroy()

@@ -1,0 +1,297 @@
+// 冒烟后置独立注入片段：由 smoke.cjs 在主模板之后单独 executeJavaScript 执行（Node 侧参数插值）。
+module.exports = (threadShotCode) => `(async () => {
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      const all = (selector) => [...document.querySelectorAll(selector)]
+      const byText = (selector, text) => all(selector).find((el) => el.textContent.includes(text))
+      const waitFor = async (fn, timeout = 5000) => {
+        const started = Date.now()
+        while (Date.now() - started < timeout) {
+          if (await fn()) return true
+          await sleep(100)
+        }
+        return false
+      }
+      const nav = all('.w1-navitem').find(
+        (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === 'Agent'
+      )
+      nav?.click()
+      await waitFor(() => Boolean(byText('.w1-sess', '长会话验证')))
+      byText('.w1-sess', '长会话验证')?.click()
+      // 等增量窗口真正渲染出来（顶部「还有」入口 + 至少一条消息），不再靠固定 1.5 秒。
+      await waitFor(
+        () =>
+          Boolean(document.querySelector('.w1-threadmore')) &&
+          all('.w1-umsg, .w1-amsg').length > 0,
+        5000
+      )
+      const countMessages = () => all('.w1-umsg, .w1-amsg').length
+      const before = countMessages()
+      const more = byText('.w1-threadmore', '还有')
+      const moreText = more?.textContent ?? ''
+      ${threadShotCode}
+      const thread = document.querySelector('.w1-thread')
+      if (thread) thread.scrollTop = 0
+      thread?.dispatchEvent(new Event('scroll', { bubbles: true }))
+      await waitFor(() => all('.w1-threadmore').length > 0, 1500)
+      const loaderAfterScroll = all('.w1-threadmore').length > 0
+      const loadedMore = await waitFor(() => countMessages() === 80)
+      // 回复收进笔记 / 任务：按钮在助手消息的 meta 行
+      const agentTagCount = async () => {
+        const tags = await window.ws.notes.tags()
+        return tags.tags.find((row) => row.tag === 'Agent')?.count ?? 0
+      }
+      const noteBefore = await agentTagCount()
+      const tasksBefore = await window.ws.tasks.list()
+      const beforeTaskIds = new Set(tasksBefore.map((task) => task.id))
+      const noteButton = all('.w1-amsg .w1-capture').find((button) =>
+        (button.textContent ?? '').includes('存为笔记')
+      )
+      noteButton?.click()
+      const noteSaved = await waitFor(async () => (await agentTagCount()) === noteBefore + 1, 3000)
+      const noteToast = document.querySelector('.w1-toast')?.textContent ?? ''
+      const taskButton = all('.w1-amsg .w1-capture').find((button) =>
+        (button.textContent ?? '').includes('建任务')
+      )
+      taskButton?.click()
+      const taskSaved = await waitFor(
+        async () => (await window.ws.tasks.list()).length === tasksBefore.length + 1,
+        3000
+      )
+      const capturedTask = (await window.ws.tasks.list()).find((task) => !beforeTaskIds.has(task.id))
+      // 任务 / 笔记交给 Agent：只预填输入栏，不自动发送
+      const taskNav = all('.w1-navitem').find(
+        (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '任务'
+      )
+      taskNav?.click()
+      await waitFor(() => all('.w1-todorowwrap').length > 0, 3000)
+      // 懒加载的 Agent 视图可能还在退场；等它卸载后再读任务行，避免把手交接到旧 Composer。
+      await waitFor(() => !document.querySelector('#composer-input'), 3000)
+      const firstTaskRow = all('.w1-todorowwrap')[0]
+      const firstTaskTitle =
+        firstTaskRow?.querySelector('.w1-todotitletext')?.textContent?.trim() ?? ''
+      firstTaskRow?.querySelector('.w1-todobody')?.click()
+      let taskDetailOpened = await waitFor(() => Boolean(document.querySelector('.w1-todohand')), 2500)
+      if (!taskDetailOpened) {
+        // 列表可能还在 View Transition 里换节点，第一次点击落在旧行上：重新取第一行再点一次。
+        const retryTaskRow = all('.w1-todorowwrap')[0]
+        retryTaskRow?.querySelector('.w1-todobody')?.click()
+        taskDetailOpened = await waitFor(() => Boolean(document.querySelector('.w1-todohand')), 2500)
+      }
+      document.querySelector('.w1-todohand')?.click()
+      let taskHandoff = await waitFor(() => {
+        const input = document.querySelector('#composer-input')
+        return Boolean(input) && (input.value ?? '').includes('标题：' + firstTaskTitle)
+      }, 3000)
+      if (!taskHandoff) {
+        // 懒加载的 Agent 视图切入较慢时第一次点击可能落空，重试一次再判定
+        document.querySelector('.w1-todohand')?.click()
+        taskHandoff = await waitFor(() => {
+          const input = document.querySelector('#composer-input')
+          return Boolean(input) && (input.value ?? '').includes('标题：' + firstTaskTitle)
+        }, 4000)
+      }
+      const agentViewAfterTask = await waitFor(
+        () =>
+          document.querySelector('.w1-navitem.on .w1-navtext b')?.textContent?.trim() === 'Agent',
+        5000
+      )
+      const taskHandoffError = document.querySelector('.w1-todohandofferror')?.textContent?.trim() ?? ''
+      const taskHandoffButtonCount = all('.w1-todohand').length
+      const taskHandoffButtonText = document.querySelector('.w1-todohand')?.textContent?.trim() ?? ''
+      const taskHandoffButtonDisabled = document.querySelector('.w1-todohand')?.disabled === true
+      // 选工作区会让 Composer 重挂载；提示词要能重新填回来
+      const workspaceGate = document.querySelector('.w1-aworkspacegate .w1-pb')
+      if (workspaceGate) workspaceGate.click()
+      await waitFor(() => document.querySelector('#composer-input')?.disabled === false, 5000)
+      const taskHandoffKept = await waitFor(() => {
+        const input = document.querySelector('#composer-input')
+        return Boolean(input) && (input.value ?? '').includes('标题：' + firstTaskTitle)
+      }, 3000)
+      const firstTaskId = firstTaskRow?.dataset.taskId ?? ''
+      const linkedBundle = await window.ws.agent.sessions()
+      const linked = linkedBundle.sessions.find((session) =>
+        session.taskId === firstTaskId && session.title.includes(firstTaskTitle)
+      )
+      const linkedThreadBefore = linked ? await window.ws.agent.thread(linked.id) : []
+      const noAutoSend = Boolean(linked) && linkedThreadBefore.length === 0
+      const sourceChipEl = document.querySelector('.w1-agenttask')
+      const sourceChip = Boolean(sourceChipEl)
+      const sourceChipRect = sourceChipEl?.getBoundingClientRect()
+      const sourceChipFits =
+        Boolean(sourceChipRect) &&
+        sourceChipRect.width > 0 &&
+        sourceChipRect.left >= -0.5 &&
+        sourceChipRect.right <= window.innerWidth + 0.5
+
+      if (linked) {
+        await window.ws.agent.saveMessage({
+          id: 'smoke-task-agent-' + Date.now(),
+          sessionId: linked.id,
+          role: 'assistant',
+          text: '任务推进完成，已更新 a.ts。',
+          timeLabel: '刚刚',
+          createdAt: Date.now(),
+          tools: [{
+            name: 'Write', meta: 'a.ts', status: 'ok',
+            diffs: [{ path: 'a.ts', oldText: 'A' + String.fromCharCode(10), newText: 'B' + String.fromCharCode(10), kind: 'update' }]
+          }]
+        })
+      }
+      const trace = firstTaskId ? await window.ws.agent.taskTrace(firstTaskId) : []
+      const traceReady = trace.some((item) => item.session.id === linked?.id && item.changes?.additions === 1)
+      document.querySelector('.w1-agenttask')?.click()
+      const returnedToTask = await waitFor(() => all('.w1-todorowwrap').length > 0, 4000)
+      const traceRow = await waitFor(() => Boolean(document.querySelector('.w1-taskagentrow')), 4000)
+      const traceStateText = document.querySelector('.w1-taskagentstate')?.textContent?.trim() ?? ''
+      const traceStateReady = traceStateText.includes('空闲') && traceStateText.length > 2
+      const traceRowsFit = all('.w1-taskagentrow').every((row) => {
+        const rect = row.getBoundingClientRect()
+        return (
+          rect.width > 0 &&
+          rect.left >= -0.5 &&
+          rect.right <= window.innerWidth + 0.5 &&
+          row.scrollWidth <= row.clientWidth + 1
+        )
+      })
+      const taskStillOpen = (await window.ws.tasks.list()).find((task) => task.id === firstTaskId)?.done === false
+      const notesNav = all('.w1-navitem').find(
+        (el) => el.querySelector('.w1-navtext b')?.textContent?.trim() === '笔记'
+      )
+      notesNav?.click()
+      await waitFor(() => !document.querySelector('#composer-input'), 3000)
+      await waitFor(() => all('.w1-nvrowbtn').length > 0, 4000)
+      const noteRow = all('.w1-nvrowbtn').find(
+        (row) => (row.querySelector('.w1-nvtext')?.textContent ?? '').trim().length > 8
+      ) ?? all('.w1-nvrowbtn')[0]
+      noteRow?.click()
+      const currentNoteDetail = () => all('.w1-notedetail').at(-1)
+      const noteDetailButton = (text) =>
+        [...(currentNoteDetail()?.querySelectorAll('.w1-pb') ?? [])].find((button) =>
+          (button.textContent ?? '').includes(text)
+        )
+      const noteSummaryButton = () =>
+        [...(currentNoteDetail()?.querySelectorAll('.w1-nlhandoff .w1-pb') ?? [])].find((button) =>
+          (button.textContent ?? '').includes('总结')
+        )
+      const notePrefilled = () => {
+        const input = document.querySelector('#composer-input')
+        return Boolean(input) && (input.value ?? '').includes('请总结下面这篇笔记')
+      }
+      await waitFor(() => Boolean(currentNoteDetail()), 3000)
+      let noteDetailOpened = Boolean(currentNoteDetail())
+      if (!noteDetailOpened) {
+        // 虚拟列表与转场会换掉行节点：重新取一行再点一次，仍不出现才判定失败。
+        const retryNoteRow =
+          all('.w1-nvrowbtn').find(
+            (row) => (row.querySelector('.w1-nvtext')?.textContent ?? '').trim().length > 8
+          ) ?? all('.w1-nvrowbtn')[0]
+        retryNoteRow?.click()
+        noteDetailOpened = await waitFor(() => Boolean(currentNoteDetail()), 3000)
+      }
+      const clickNoteButton = (button) =>
+        button?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }))
+      await waitFor(() => Boolean(noteDetailButton('交给 Agent')), 2000)
+      clickNoteButton(noteDetailButton('交给 Agent'))
+      let noteMenuShown = await waitFor(() => Boolean(noteSummaryButton()), 2500)
+      if (!noteMenuShown) {
+        clickNoteButton(noteDetailButton('交给 Agent'))
+        noteMenuShown = await waitFor(() => Boolean(noteSummaryButton()), 2500)
+      }
+      clickNoteButton(noteSummaryButton())
+      let noteHandoff = await waitFor(notePrefilled, 5000)
+      if (!noteHandoff) {
+        if (!noteSummaryButton()) {
+          clickNoteButton(noteDetailButton('交给 Agent'))
+          await waitFor(() => Boolean(noteSummaryButton()), 2500)
+        }
+        clickNoteButton(noteSummaryButton())
+        noteHandoff = await waitFor(notePrefilled, 5000)
+      }
+      return {
+        checks: [
+          { name: '长会话只渲染最近窗口', ok: before === 60, detail: String(before) },
+          {
+            name: '顶部显示更早消息入口',
+            ok: Boolean(more) && moreText.includes('还有 20 条'),
+            detail: moreText
+          },
+          {
+            name: '滚到顶部自动加载更早消息',
+            ok: loadedMore,
+            detail:
+              String(countMessages()) +
+              ' | top=' +
+              String(thread?.scrollTop) +
+              ' sh=' +
+              String(thread?.scrollHeight) +
+              ' ch=' +
+              String(thread?.clientHeight) +
+              ' loader=' +
+              String(loaderAfterScroll)
+          },
+          {
+            name: '回复可存为笔记',
+            ok: noteSaved && noteToast.includes('已存为笔记'),
+            detail: noteToast
+          },
+          {
+            name: '回复可建任务',
+            ok:
+              taskSaved &&
+              Boolean(capturedTask) &&
+              capturedTask.title.length > 0 &&
+              capturedTask.notes.length > 0,
+            detail: capturedTask ? capturedTask.title.slice(0, 40) : 'missing'
+          },
+          {
+            name: '任务可交给 Agent（只预填）',
+            ok: taskHandoff && agentViewAfterTask && taskHandoffKept,
+            detail:
+              firstTaskTitle +
+              ' | ' +
+              agentViewAfterTask +
+              ' | 保留 ' +
+              taskHandoffKept +
+              ' | err=' +
+              (taskHandoffError || 'none') +
+              ' | buttons=' +
+              taskHandoffButtonCount +
+              ' | text=' +
+              (taskHandoffButtonText || 'none') +
+              ' | disabled=' +
+              taskHandoffButtonDisabled
+          },
+          { name: '任务交接创建专属关联会话且不自动发送', ok: Boolean(linked) && noAutoSend, detail: linked?.id ?? 'missing' },
+          { name: 'Agent 页显示来源任务入口', ok: sourceChip && sourceChipFits, detail: String(sourceChip) + ' | fits=' + String(sourceChipFits) + ' | w=' + String(Math.round(sourceChipRect?.width ?? 0)) },
+          {
+            name: '任务追踪显示回复与文件改动',
+            ok: traceReady && traceRow && traceStateReady && traceRowsFit,
+            detail:
+              JSON.stringify(trace[0]?.changes ?? null) +
+              ' | state=' +
+              (traceStateText || 'none') +
+              ' | fits=' +
+              String(traceRowsFit)
+          },
+          { name: '来源任务可返回且任务仍待手动完成', ok: returnedToTask && taskStillOpen, detail: String(returnedToTask) + ' / ' + String(taskStillOpen) },
+          {
+            name: '笔记可交给 Agent（总结）',
+            ok: noteHandoff,
+            detail: noteHandoff
+              ? '预填成功'
+              : JSON.stringify({
+                  detail: Boolean(currentNoteDetail()),
+                  button: Boolean(noteDetailButton('交给 Agent')),
+                  menu: Boolean(noteSummaryButton()),
+                  composing: Boolean(document.querySelector('#composer-input')),
+                  nav: all('.w1-navitem.on')
+                    .map((item) => item.querySelector('.w1-navtext b')?.textContent?.trim())
+                    .join(','),
+                  gate: Boolean(document.querySelector('.w1-aworkspacegate')),
+                  agent: Boolean(document.querySelector('.w1-agent')),
+                  text: currentNoteDetail()?.querySelector('.w1-notedetail-text')?.value?.slice(0, 40)
+                })
+          }
+        ]
+      }
+    })()`

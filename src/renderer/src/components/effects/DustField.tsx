@@ -1,11 +1,21 @@
 import { useEffect, useRef } from 'react'
-import { seedParticles, type DustParticle } from '../../lib/dust'
+import { dustFillStyle, seedParticles, type DustParticle } from '../../lib/dust'
 import { useWorkstation } from '../../store/useWorkstation'
 
 /** 全局浮尘：1/4 分辨率渲染 + CSS 放大（省性能），慢漂低透明度；动效关闭/减少动效时不渲染。 */
 export function DustField() {
   const motionOn = useWorkstation((state) => state.motionOn)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const dustRgbRef = useRef('180 200 255')
+  const colorDirtyRef = useRef(true)
+
+  useEffect(
+    () =>
+      useWorkstation.subscribe((state, prev) => {
+        if (state.theme !== prev.theme) colorDirtyRef.current = true
+      }),
+    []
+  )
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -26,6 +36,11 @@ export function DustField() {
       particles = seedParticles(90, w, h)
     }
     const draw = () => {
+      if (colorDirtyRef.current) {
+        colorDirtyRef.current = false
+        const value = getComputedStyle(canvas).getPropertyValue('--dust-rgb').trim()
+        if (value) dustRgbRef.current = value
+      }
       ctx.clearRect(0, 0, w, h)
       for (const p of particles) {
         p.x += p.vx
@@ -36,7 +51,7 @@ export function DustField() {
         if (p.y > h) p.y -= h
         ctx.beginPath()
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(180, 200, 255, ${p.a})`
+        ctx.fillStyle = dustFillStyle(dustRgbRef.current, p.a)
         ctx.fill()
       }
       raf = requestAnimationFrame(draw)
