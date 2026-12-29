@@ -181,5 +181,10 @@ export const IPC_CHANNELS = {
   appInfo: 'app:info',
   appStorage: 'app:storage',
   appStoragePick: 'app:storage-pick',
-  appStorageCancel: 'app:storage-cancel'
+  appStorageCancel: 'app:storage-cancel',
+  tutorStatus: 'tutor:status',
+  tutorThreads: 'tutor:threads',
+  tutorMessages: 'tutor:messages',
+  tutorSend: 'tutor:send',
+  tutorRemoveThread: 'tutor:remove-thread'
 } as const

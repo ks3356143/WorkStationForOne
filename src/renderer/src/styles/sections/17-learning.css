@@ -1275,3 +1275,303 @@
     padding: 26px 22px;
   }
 }
+
+/* 学习助手：学习页内的独立纯文本辅导侧栏（与开发 Agent 隔离） */
+.w1-learn.tutor-open {
+  grid-template-columns: 232px minmax(0, 1fr) 360px;
+}
+
+.w1-ltutortoggle.on {
+  border-color: rgb(var(--ac-rgb) / 0.55);
+  color: var(--ac-fg);
+}
+
+.w1-tutor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--bd);
+  background: rgb(var(--panel-1-rgb) / 0.72);
+  overflow: hidden;
+}
+
+.w1-tutorhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--bd);
+  gap: 8px;
+}
+
+.w1-tutortitle {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.w1-tutortitle b {
+  font-size: 12px;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w1-tutorheadacts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.w1-tutormini {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--mu-rgb) / 0.25);
+  background: transparent;
+  color: var(--fs);
+  font: 11px / 1.3 var(--sans);
+  cursor: pointer;
+}
+
+.w1-tutormini.on,
+.w1-tutormini:hover {
+  background: rgb(var(--ac-rgb) / 0.14);
+  border-color: rgb(var(--ac-rgb) / 0.4);
+}
+
+.w1-tutorctx {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--bd);
+}
+
+.w1-tutorctxchip {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 10.5px / 1.3 var(--mono);
+  background: rgb(var(--ac2-rgb) / 0.12);
+  color: var(--ac2);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w1-tutorctx select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--bd);
+  background: rgb(var(--field-rgb, var(--panel-2-rgb)));
+  color: var(--fg);
+  font: 11.5px / 1.3 var(--sans);
+}
+
+.w1-tutornoprovider {
+  margin: 10px 14px 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--wn-rgb) / 0.35);
+  background: rgb(var(--wn-rgb) / 0.08);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--fs);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.w1-tutorhist {
+  max-height: 200px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--bd);
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.w1-tutorhistrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.w1-tutorhistrow.on,
+.w1-tutorhistrow:hover {
+  background: rgb(var(--ac-rgb) / 0.08);
+}
+
+.w1-tutorhistmain {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--fg);
+  cursor: pointer;
+  padding: 4px;
+}
+
+.w1-tutorhistmain b {
+  display: block;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w1-tutorhistmain span {
+  font: 10px / 1.3 var(--mono);
+  color: var(--mu);
+}
+
+.w1-tutorhistempty {
+  padding: 12px;
+  text-align: center;
+  color: var(--mu);
+  font-size: 12px;
+}
+
+.w1-tutorstream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.w1-tutorempty p {
+  font-size: 11.5px;
+  color: var(--mu);
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.w1-tutorsuggest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.w1-tutorsuggest button {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--mu-rgb) / 0.2);
+  background: rgb(var(--panel-2-rgb) / 0.7);
+  color: var(--fs);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.w1-tutorsuggest button:hover {
+  border-color: rgb(var(--ac-rgb) / 0.4);
+}
+
+.w1-tutormsg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.w1-tutormsgrole {
+  font: 10px / 1.3 var(--mono);
+  color: var(--mu);
+}
+
+.w1-tutormsgplain {
+  white-space: pre-wrap;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(var(--ac-rgb) / 0.1);
+  font-size: 12.5px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.w1-tutormsgbody {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgb(var(--mu-rgb) / 0.18);
+  background: rgb(var(--panel-2-rgb) / 0.75);
+  font-size: 12.5px;
+}
+
+.w1-tutorsave {
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgb(var(--mu-rgb) / 0.25);
+  background: transparent;
+  color: var(--mu);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.w1-tutorsave:hover {
+  color: var(--ac-fg);
+  border-color: rgb(var(--ac-rgb) / 0.4);
+}
+
+.w1-tutorbusy,
+.w1-tutornotice {
+  font-size: 11.5px;
+  color: var(--mu);
+}
+
+.w1-tutornotice {
+  color: var(--ok-fg);
+}
+
+.w1-tutorerror {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(var(--dg-rgb) / 0.1);
+  color: var(--dg-fg);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.w1-tutorcomposer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--bd);
+}
+
+.w1-tutorcomposer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--bd);
+  background: rgb(var(--field-rgb, var(--panel-2-rgb)));
+  color: var(--fg);
+  font: 12.5px / 1.45 var(--sans);
+}
+
+.w1-tutorsend {
+  align-self: flex-end;
+}
+
+@media (max-width: 1240px) {
+  .w1-learn.tutor-open {
+    grid-template-columns: 200px minmax(0, 1fr) 330px;
+  }
+}

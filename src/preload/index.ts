@@ -71,7 +71,14 @@ const api: WsApi = {
     createMany: (drafts) => ipcRenderer.invoke(IPC_CHANNELS.learningCreateMany, drafts),
     exportCards: (subject) => ipcRenderer.invoke(IPC_CHANNELS.learningExport, subject),
     reviewHistory: (days) => ipcRenderer.invoke(IPC_CHANNELS.learningReviewHistory, days),
-    newIntroduced: (day) => ipcRenderer.invoke(IPC_CHANNELS.learningNewIntroduced, day)
+    newIntroduced: (day) => ipcRenderer.invoke(IPC_CHANNELS.learningNewIntroduced, day),
+    tutor: {
+      status: () => ipcRenderer.invoke(IPC_CHANNELS.tutorStatus),
+      threads: () => ipcRenderer.invoke(IPC_CHANNELS.tutorThreads),
+      messages: (threadId) => ipcRenderer.invoke(IPC_CHANNELS.tutorMessages, threadId),
+      send: (input) => ipcRenderer.invoke(IPC_CHANNELS.tutorSend, input),
+      removeThread: (id) => ipcRenderer.invoke(IPC_CHANNELS.tutorRemoveThread, id)
+    }
   },
   habits: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.habitsList),

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AgentRepository } from '../db/agent'
-import { migrate, openDatabase, userVersion } from '../db/database'
+import { MIGRATIONS, migrate, openDatabase, userVersion } from '../db/database'
 import { TeamService } from './team'
 
 const dirs: string[] = []
@@ -24,7 +24,7 @@ afterEach(() => {
 describe('TeamService', () => {
   it('迁移 v52 建黑板表', () => {
     const { db } = seed()
-    expect(userVersion(db)).toBe(57)
+    expect(userVersion(db)).toBe(MIGRATIONS.at(-1)!.version)
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_team_notes'")
       .all()

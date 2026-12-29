@@ -25,6 +25,15 @@ export type {
 } from './ipc/tasks'
 export type { ReminderApi } from './ipc/reminders'
 export type {
+  StudyTutorApi,
+  StudyTutorContext,
+  StudyTutorMessageView,
+  StudyTutorSendInput,
+  StudyTutorSendResult,
+  StudyTutorStatus,
+  StudyTutorThreadView
+} from './ipc/tutor'
+export type {
   NoteRecord,
   NotePage,
   NoteSearchHit,

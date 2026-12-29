@@ -1837,7 +1837,8 @@ async function main() {
       wsKeys: Object.keys(window.ws || {}),
       appKeys: Object.keys(window.ws?.app || {}),
       dbAccess: Boolean(window.ws?.db),
-      invoke: typeof window.ws?.app?.setTheme
+      invoke: typeof window.ws?.app?.setTheme,
+      tutorOk: ['status', 'threads', 'messages', 'send', 'removeThread'].every((k) => typeof window.ws?.learning?.tutor?.[k] === 'function')
     }))()`,
     'security'
   )
@@ -1846,6 +1847,7 @@ async function main() {
   record(
     'preload 桥仅暴露窄接口（tasks/reminders/notes/capture/learning/habits/agent/mcp/capability/provider/experts/prompts/mood/focus/audit/app.setTheme+windowControls+backupRestore+info+storage）',
     security.invoke === 'function' &&
+      security.tutorOk === true &&
       !security.dbAccess &&
       [...security.wsKeys].sort().join() ===
         'agent,app,audit,capability,capture,experts,focus,habits,learning,mcp,mood,notes,prompts,provider,reminders,tasks' &&

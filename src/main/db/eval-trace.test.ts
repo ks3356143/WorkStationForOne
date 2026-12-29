@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { summarizeEval } from '@shared/eval-metrics'
 import { AgentRepository } from './agent'
-import { migrate, openDatabase, userVersion } from './database'
+import { MIGRATIONS, migrate, openDatabase, userVersion } from './database'
 
 const dirs: string[] = []
 function seed() {
@@ -22,7 +22,7 @@ afterEach(() => {
 describe('评估落痕 DB v49', () => {
   it('建立 agent_tool_calls 表', () => {
     const { db } = seed()
-    expect(userVersion(db)).toBe(57)
+    expect(userVersion(db)).toBe(MIGRATIONS.at(-1)!.version)
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'agent_tool_calls'")
       .all()

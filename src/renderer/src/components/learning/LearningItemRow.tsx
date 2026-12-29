@@ -19,6 +19,7 @@ interface LearningItemRowProps {
   onSave: (patch: LearningPatch) => void
   onDelete: () => void
   onCollapse: () => void
+  onAskTutor?: () => void
 }
 
 export function LearningItemRow({
@@ -31,7 +32,8 @@ export function LearningItemRow({
   onExpand,
   onSave,
   onDelete,
-  onCollapse
+  onCollapse,
+  onAskTutor
 }: LearningItemRowProps) {
   const [subject, setSubject] = useState(item.subject)
   const [title, setTitle] = useState(item.title)
@@ -221,6 +223,15 @@ export function LearningItemRow({
                 <button className="w1-todocancel" type="button" onClick={onCollapse}>
                   收起
                 </button>
+                {onAskTutor ? (
+                  <button
+                    type="button"
+                    className="w1-todocancel w1-taskaskbtn"
+                    onClick={onAskTutor}
+                  >
+                    问学习助手
+                  </button>
+                ) : null}
                 <button
                   className="w1-todocancel"
                   type="button"

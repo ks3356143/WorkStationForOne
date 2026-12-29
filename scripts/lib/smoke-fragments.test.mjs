@@ -22,6 +22,7 @@ const POST_ORDER = [
   'post-08-flair-focus.cjs',
   'post-09-accent-timeline-csv.cjs',
   'post-10-comfort.cjs',
+  'post-10-study-tutor.cjs',
   'post-11-panel-error.cjs',
   'post-12-panel-error-steps.cjs',
   'post-13-capture-inbox-count.cjs',
@@ -33,7 +34,8 @@ const SAMPLE_ARGS = {
   'post-02-long-thread.cjs': ["console.log('SMOKE_THREAD_SHOT'); await sleep(5000)"],
   'post-03-provider-routing.cjs': [JSON.stringify('D:/tmp/ws')],
   'post-04-team-orchestration.cjs': [JSON.stringify('D:/tmp/ws')],
-  'post-05-experts-market.cjs': [JSON.stringify('D:/tmp/experts')]
+  'post-05-experts-market.cjs': [JSON.stringify('D:/tmp/experts')],
+  'post-10-study-tutor.cjs': [JSON.stringify('http://127.0.0.1:12345')]
 }
 
 function renderPost(name, body) {
@@ -95,7 +97,7 @@ describe('冒烟片段拆分契约', () => {
       .sort()
     const mainScript = mainFiles.map((name) => require(join(smokeDir, name))).join('\n')
     const scripts = [mainScript, ...postScripts()]
-    expect(scripts).toHaveLength(1 + 10 + 8 + 3)
+    expect(scripts).toHaveLength(1 + 10 + 8 + 3 + 1)
     for (const script of scripts) {
       expect(() => new vm.Script(script)).not.toThrow()
     }

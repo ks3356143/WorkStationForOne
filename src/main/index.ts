@@ -15,6 +15,8 @@ import { ensureDailyBackup } from './db/backup'
 import { startReminderLoop } from './reminders'
 import { registerHabitHandlers } from './ipc/habits'
 import { registerLearningHandlers } from './ipc/learning'
+import { registerTutorHandlers } from './ipc/tutor'
+import { StudyTutorService } from './study-tutor'
 import { registerMcpHandlers } from './ipc/mcp'
 import { registerNoteHandlers } from './ipc/notes'
 import { registerReminderHandlers } from './ipc/reminders'
@@ -279,6 +281,9 @@ if (!gotTheLock) {
       registerReminderHandlers(database.tasks, database.reminders)
       registerNoteHandlers(database.notes)
       registerLearningHandlers(database.learning)
+      registerTutorHandlers(
+        new StudyTutorService(database.tutor, database.learning, database.audit, providers)
+      )
       registerHabitHandlers(database.habits)
       registerProviderHandlers(providers)
       registerPromptHandlers(database.prompts, database.audit)

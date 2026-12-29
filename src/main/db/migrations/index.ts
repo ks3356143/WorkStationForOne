@@ -56,6 +56,7 @@ import { migration as v54 } from './v54-prompt-templates'
 import { migration as v55 } from './v55-mood-entries'
 import { migration as v56 } from './v56-focus-sessions'
 import { migration as v57 } from './v57-agent-sessions-task-id'
+import { migration as v58 } from './v58-study-tutor'
 
 export type { Migration }
 
@@ -117,5 +118,6 @@ export const MIGRATIONS: Migration[] = [
   v54,
   v55,
   v56,
-  v57
+  v57,
+  v58
 ]

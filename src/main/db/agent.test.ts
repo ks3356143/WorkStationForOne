@@ -81,7 +81,7 @@ describe('迁移 v16', () => {
     migrate(db)
 
     const repo = new AgentRepository(db)
-    expect(userVersion(db)).toBe(57)
+    expect(userVersion(db)).toBe(MIGRATIONS.at(-1)!.version)
     expect(repo.listMessagesForSession('s1')[0]?.runId).toBeUndefined()
     expect(repo.listMessagesForSession('s1')[0]?.model).toBeUndefined()
     db.close()
@@ -133,7 +133,10 @@ describe('AgentRepository · 任务关联', () => {
        VALUES ('old', 'claude', '旧会话', 'idle', 1, 1)`
     ).run()
 
-    migrate(db)
+    migrate(
+      db,
+      MIGRATIONS.filter((migration) => migration.version <= 57)
+    )
 
     const repo = new AgentRepository(db)
     expect(userVersion(db)).toBe(57)

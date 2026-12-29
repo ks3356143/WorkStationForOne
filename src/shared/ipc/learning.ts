@@ -1,3 +1,4 @@
+import type { StudyTutorApi } from './tutor'
 export type LearningKind = 'basic' | 'cloze'
 
 export interface LearningItemRecord {
@@ -71,6 +72,8 @@ export interface LearningExportResult {
 }
 
 export interface LearningApi {
+  /** 学习模块内置的纯文本辅导助手（与开发用 Agent 完全隔离）。 */
+  tutor: StudyTutorApi
   list: () => Promise<LearningItemRecord[]>
   bootstrap: (items: LearningItemRecord[]) => Promise<void>
   create: (draft: LearningDraft) => Promise<LearningItemRecord>

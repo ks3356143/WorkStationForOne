@@ -28,6 +28,8 @@ import { LearningItemRow } from './LearningItemRow'
 import { useListAnimate } from '../../lib/use-list-animate'
 import { LearningStatsModal } from './LearningStatsModal'
 import { NewCardForm } from './NewCardForm'
+import { StudyTutorPanel } from './StudyTutorPanel'
+import type { StudyTutorContext } from '@shared/ipc'
 import { StatePlaceholder } from '../StatePlaceholder'
 
 interface LearningLibraryProps {
@@ -59,6 +61,8 @@ export function LearningLibrary({ onStartReview }: LearningLibraryProps) {
   const [creating, setCreating] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [statsOpen, setStatsOpen] = useState(false)
+  const [tutorOpen, setTutorOpen] = useState(false)
+  const [tutorContext, setTutorContext] = useState<StudyTutorContext>({ mode: 'free' })
   const [reviewHistory, setReviewHistory] = useState<LearningReviewRecord[]>([])
   const [preview, setPreview] = useState<{
     fileName: string
@@ -226,7 +230,10 @@ export function LearningLibrary({ onStartReview }: LearningLibraryProps) {
     scope.kind === 'inactive' ? '已停用' : scope.kind === 'subject' ? scope.subject : '全部卡片'
 
   return (
-    <section className="w1-workspace w1-learn" aria-label="学习工作区">
+    <section
+      className={`w1-workspace w1-learn${tutorOpen ? ' tutor-open' : ''}`}
+      aria-label="学习工作区"
+    >
       <aside className="w1-todorail w1-learnrail" aria-label="科目">
         <div className="w1-todorailhead">
           <span className="w1-eyebrow">// 科目</span>
@@ -349,6 +356,21 @@ export function LearningLibrary({ onStartReview }: LearningLibraryProps) {
 
           <div className="w1-learnacts">
             <div className="w1-learnactionrow">
+              <button
+                type="button"
+                className={`w1-lfilebtn w1-ltutortoggle${tutorOpen ? ' on' : ''}`}
+                aria-expanded={tutorOpen}
+                onClick={() => {
+                  setTutorOpen((open) => !open)
+                  setTutorContext(
+                    scope.kind === 'subject'
+                      ? { mode: 'subject', subject: scope.subject }
+                      : { mode: 'free' }
+                  )
+                }}
+              >
+                学习助手
+              </button>
               <button className="w1-lrevbtn" type="button" onClick={onStartReview}>
                 开始复习{' '}
                 <span>{dueCount > 0 ? `约 ${estimatedMinutes(dueCount)} 分钟` : '今天已清空'}</span>
@@ -449,6 +471,14 @@ export function LearningLibrary({ onStartReview }: LearningLibraryProps) {
                   setNotice('卡片已删除')
                 }}
                 onCollapse={() => setExpandedId(null)}
+                onAskTutor={
+                  item.active
+                    ? () => {
+                        setTutorContext({ mode: 'card', cardTitle: item.title })
+                        setTutorOpen(true)
+                      }
+                    : undefined
+                }
               />
             ))}
           </div>
@@ -565,6 +595,15 @@ export function LearningLibrary({ onStartReview }: LearningLibraryProps) {
           todayQueue={dueCount}
           deferredNew={deferredNew}
           onClose={() => setStatsOpen(false)}
+        />
+      ) : null}
+
+      {tutorOpen ? (
+        <StudyTutorPanel
+          context={tutorContext}
+          subjects={subjectOptions}
+          onContextChange={setTutorContext}
+          onClose={() => setTutorOpen(false)}
         />
       ) : null}
     </section>

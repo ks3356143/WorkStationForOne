@@ -13,6 +13,7 @@ import { migrate, openDatabase } from './database'
 import { applyPendingRestore } from './restore'
 import { HabitRepository } from './habits'
 import { LearningRepository } from './learning'
+import { StudyTutorRepository } from './study-tutor'
 import { McpPolicyRepository } from './mcp'
 import { MoodRepository } from './mood'
 import { NoteRepository } from './notes'
@@ -39,6 +40,7 @@ export interface DatabaseContext {
   tasks: TaskRepository
   notes: NoteRepository
   learning: LearningRepository
+  tutor: StudyTutorRepository
   habits: HabitRepository
   agent: AgentRepository
   experts: ExpertRepository
@@ -101,6 +103,7 @@ export function initDatabase(): DatabaseContext {
     tasks: new TaskRepository(db, audit),
     notes: new NoteRepository(db, audit),
     learning: new LearningRepository(db, audit),
+    tutor: new StudyTutorRepository(db),
     habits: new HabitRepository(db, audit),
     agent: new AgentRepository(db),
     experts: new ExpertRepository(db),

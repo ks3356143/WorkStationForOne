@@ -226,6 +226,37 @@ const listenEphemeralProbe = (server, label, assignUrl) =>
     })
   })
 const providerProbe = createServer((req, res) => {
+  if (req.method === 'POST' && req.url === '/anthropic-tutor/v1/messages') {
+    let body = ''
+    req.setEncoding('utf8')
+    req.on('data', (chunk) => {
+      body += chunk
+    })
+    req.on('end', () => {
+      let system = ''
+      try {
+        system = String(JSON.parse(body)?.system ?? '')
+      } catch {
+        system = ''
+      }
+      const authOk = req.headers.authorization === 'Bearer tutor-smoke-key'
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(
+        JSON.stringify({
+          content: [
+            {
+              type: 'text',
+              text:
+                '学习辅导冒烟回复：' +
+                (authOk ? '鉴权通过，' : '鉴权失败，') +
+                (system.includes('参考卡片') ? '已收到卡片上下文。' : '未收到卡片上下文。')
+            }
+          ]
+        })
+      )
+    })
+    return
+  }
   if (req.method === 'POST' && req.url === '/responses') {
     let body = ''
     req.setEncoding('utf8')
@@ -1036,6 +1067,18 @@ async function run() {
   // 面板加载错误态：摘掉真实 IPC handler 制造真实拒绝，再装回空数据 handler 验证重试恢复。
   // 必须放在所有断言之后：恢复用的 handler 返回空数据，前面的断言会读到假结果。
   try {
+    try {
+      results.checks.push(
+        ...(
+          await win.webContents.executeJavaScript(
+            require('./smoke/post-10-study-tutor.cjs')(JSON.stringify(providerProbeUrl))
+          )
+        ).checks
+      )
+    } catch (error) {
+      results.checks.push({ name: '学习助手验证', ok: false, detail: String(error) })
+    }
+
     const panelErrorPage = require('./smoke/post-11-panel-error.cjs')
     const panelErrorSteps = require('./smoke/post-12-panel-error-steps.cjs')
     const runPage = (code) => win.webContents.executeJavaScript(panelErrorPage(code))
