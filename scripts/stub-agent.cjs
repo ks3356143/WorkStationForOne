@@ -360,7 +360,7 @@ async function runFlow(prompt) {
         content: [
           {
             type: 'tool_use',
-            id: 'stub-diff-tool-' + Date.now(),
+            id: `stub-diff-tool-${Date.now()}`,
             name: 'Edit',
             input: { file_path: 'diff-card.txt', old_string: 'alpha', new_string: 'beta' }
           },
