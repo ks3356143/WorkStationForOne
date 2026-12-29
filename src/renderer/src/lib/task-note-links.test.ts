@@ -54,3 +54,22 @@ describe('pickExactNoteMatch', () => {
     expect(pickExactNoteMatch([hit('n1', 'x')], '   ').status).toBe('missing')
   })
 })
+
+import { resolveActiveLinkTrigger } from './task-note-links'
+
+describe('resolveActiveLinkTrigger（光标移动同步）', () => {
+  it('光标移出当前 [[ 触发区间（移到 [[ 之前或跨行）时返回 null 关闭候选', () => {
+    const text = '参考 [[任务\n第二行'
+    const active = { trigger: { start: 3, query: '任务' }, caret: 6 }
+    expect(resolveActiveLinkTrigger(text, 1, active)).toBeNull()
+    expect(resolveActiveLinkTrigger(text, 9, active)).toBeNull()
+  })
+
+  it('光标仍在原 [[ 触发区间内移动时更新 caret', () => {
+    const text = '参考 [[任务 后缀'
+    const active = { trigger: { start: 3, query: '任务' }, caret: 8 }
+    const next = resolveActiveLinkTrigger(text, 6, active)
+    expect(next?.trigger.start).toBe(3)
+    expect(next?.caret).toBe(6)
+  })
+})

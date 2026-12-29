@@ -4,6 +4,7 @@ import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import { collectPendingItems, type PendingInboxItem } from '../../lib/pending-inbox'
 import { respondMcpApproval, respondToolApproval } from '../../lib/permission-responders'
 import { useWorkstation } from '../../store/useWorkstation'
+import { shouldRestoreDialogFocus } from '../../lib/dialog-guards'
 
 const KIND_LABEL: Record<PendingInboxItem['kind'], string> = {
   tool: '工具审批',
@@ -41,7 +42,9 @@ export function PendingInboxModal({ onClose, onOpenCard, notify }: PendingInboxM
       document.activeElement instanceof HTMLElement ? document.activeElement : null
     boxRef.current?.focus()
     return () => {
-      restoreRef.current?.focus()
+      if (shouldRestoreDialogFocus(document.activeElement, boxRef.current, document.body)) {
+        restoreRef.current?.focus()
+      }
     }
   }, [])
 

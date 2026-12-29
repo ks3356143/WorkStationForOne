@@ -1,4 +1,5 @@
 import type { ChatMessage, Note, Task, TaskFilter } from '../types'
+import { countPendingItems } from '../lib/pending-inbox'
 import type { WorkstationState } from './useWorkstation'
 
 export function filterTasks(tasks: Task[], filter: TaskFilter): Task[] {
@@ -26,15 +27,8 @@ function hasPendingApproval(state: WorkstationState, sessionId: string): boolean
 }
 
 export function selectApprovalCount(state: WorkstationState): number {
-  return state.sessions.reduce(
-    (count, session) =>
-      count +
-      (state.toolPermissions[session.id] ? 1 : 0) +
-      (state.toolPermissionQueues[session.id]?.length ?? 0) +
-      (state.mcpPermissions[session.id] ? 1 : 0) +
-      (state.agentQuestions[session.id] ? 1 : 0),
-    0
-  )
+  // 与待确认收件箱、舰队条跳转按钮共用同一聚合口径（含队列卡与孤儿卡，排除死字段 permission）。
+  return countPendingItems(state)
 }
 
 export function selectPendingSessionId(state: WorkstationState): string {

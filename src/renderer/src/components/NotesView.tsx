@@ -311,27 +311,31 @@ export function NotesView() {
 
   const focusRowSeqRef = useRef<SearchSequence | null>(null)
   focusRowSeqRef.current ??= createSearchSequence()
+  const prevDetailIdRef = useRef<string | null>(detail?.id ?? null)
 
+  // 详情关闭（保存/关闭/删除等任何把 detail 置空的路径）统一在此归还列表焦点：单一出口，不与子组件竞争。
   useEffect(() => {
-    if (detail) focusRowSeqRef.current?.invalidate()
-  }, [detail])
-
-  const focusNoteRow = (noteId: string) => {
+    const prevId = prevDetailIdRef.current
+    prevDetailIdRef.current = detail?.id ?? null
+    if (detail || !prevId) return
+    if (useWorkstation.getState().activeView !== 'notes') return
     const sequence = focusRowSeqRef.current
     if (!sequence) return
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       scheduleNoteRowFocus({
-        noteId,
+        noteId: prevId,
         sequence,
         findRow: (id) =>
-          document.querySelector<HTMLElement>(`.w1-nvrowbtn[data-note-id="${CSS.escape(id)}"]`),
+          document.querySelector<HTMLElement>(`.w1-nvrowbtn[data-note-id="${CSS.escape(id)}"]`) ??
+          document.querySelector<HTMLElement>('.w1-nvrowbtn'),
         isDetailOpen: () => Boolean(document.querySelector('.w1-notedetail')),
         schedule: (fn) => {
           window.setTimeout(fn, 50)
         }
       })
     })
-  }
+    return () => cancelAnimationFrame(frame)
+  }, [detail])
 
   const closeDetail = () => {
     if (!detail) return
@@ -339,7 +343,6 @@ export function NotesView() {
     const target = noteTitleRefs.current.get(detail.id)
     if (!source?.isConnected || !target?.isConnected) {
       setDetail(null)
-      focusNoteRow(detail.id)
       return
     }
     const token = returningNoteTransition.start(detail.id)
@@ -352,10 +355,7 @@ export function NotesView() {
       }
     )
     const clearReturning = () => {
-      if (returningNoteTransition.clear(token)) {
-        setReturningNoteId(null)
-        focusNoteRow(detail.id)
-      }
+      if (returningNoteTransition.clear(token)) setReturningNoteId(null)
     }
     if (transition) void transition.finished.finally(clearReturning).catch(() => {})
     else clearReturning()

@@ -58,9 +58,9 @@ export function TaskAgentBadge({ taskId, onOpenSession }: TaskAgentBadgeProps) {
   }, [taskId, signature])
 
   const entries = useMemo<TaskAgentBadgeEntry[]>(() => {
-    const usable = ipcResult?.signature === signature ? ipcResult.entries : []
+    // 重拉期间沿用上一份 latestAssistantId 缓存，避免角标短暂闪成 linked 再跳回 new。
     const latestById = new Map(
-      usable.map((entry) => [entry.sessionId, entry.latestAssistantId] as const)
+      (ipcResult?.entries ?? []).map((entry) => [entry.sessionId, entry.latestAssistantId] as const)
     )
     return sessions
       .filter((session) => session.taskId === taskId)
@@ -70,7 +70,7 @@ export function TaskAgentBadge({ taskId, onOpenSession }: TaskAgentBadgeProps) {
         archived: session.archived,
         latestAssistantId: latestById.get(session.id)
       }))
-  }, [sessions, taskId, ipcResult, signature])
+  }, [sessions, taskId, ipcResult])
 
   const model = taskAgentBadge(taskId, entries, seen)
   if (!model) return null

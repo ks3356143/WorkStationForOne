@@ -12,7 +12,10 @@ export interface ExtractedTaskItem {
 
 /** 去掉围栏代码块与行内代码内容，避免把代码里的列表符号误当待办。 */
 function stripCode(markdown: string): string {
-  const withoutFence = markdown.replace(/```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, '')
+  const withoutFence = markdown.replace(
+    /^[ \t]*(`{3,}|~{3,})[^\n]*\r?\n[\s\S]*?^[ \t]*\1[ \t]*(?:\r?\n|$)/gm,
+    '\n'
+  )
   return withoutFence.replace(/`[^`\n]*`/g, '')
 }
 
@@ -46,7 +49,7 @@ export function extractTaskItems(text: string, today: string = dateKey()): Extra
     if (!bullet) continue
     const rawBody = cleanTitleText(bullet[1])
     if (!rawBody) continue
-    const parsed = parseTaskInput(rawBody, today)
+    const parsed = parseTaskInput(rawBody, today, { conservative: true })
     if (!parsed.title) continue
     const draft: TaskDraft = {
       title: parsed.title.slice(0, 200),

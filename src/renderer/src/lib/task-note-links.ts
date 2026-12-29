@@ -1,4 +1,5 @@
 import { noteLinkName } from '@shared/note-links'
+import { linkTrigger, type LinkTrigger } from './note-link-input'
 
 export const MAX_NOTE_LINKS = 12
 const MAX_TITLE_LENGTH = 200
@@ -9,7 +10,7 @@ export function parseNoteLinkTitles(text: string): string[] {
   const seen = new Set<string>()
   const pattern = /\[\[([^[\]\n]{1,500})\]\]/g
   for (const match of text.matchAll(pattern)) {
-    const title = match[1].trim().slice(0, MAX_TITLE_LENGTH)
+    const title = Array.from(match[1].trim()).slice(0, MAX_TITLE_LENGTH).join('')
     if (!title || seen.has(title)) continue
     seen.add(title)
     titles.push(title)
@@ -46,4 +47,16 @@ export function pickExactNoteMatch(
   if (matches.length === 1) return { status: 'ok', note: matches[0] }
   if (matches.length > 1) return { status: 'ambiguous', matches }
   return { status: 'missing' }
+}
+
+/** 光标移动时同步 `[[` 触发区间：若光标移出原触发片段（跨行、跨过闭合标记或移到 `[[` 前），返回 null 关闭候选。 */
+export function resolveActiveLinkTrigger(
+  text: string,
+  selectionStart: number,
+  active: { trigger: LinkTrigger; caret: number } | null
+): { trigger: LinkTrigger; caret: number } | null {
+  if (!active) return null
+  const nextTrigger = linkTrigger(text, selectionStart)
+  if (!nextTrigger || nextTrigger.start !== active.trigger.start) return null
+  return { trigger: nextTrigger, caret: selectionStart }
 }

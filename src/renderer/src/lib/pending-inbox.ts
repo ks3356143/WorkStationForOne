@@ -1,3 +1,26 @@
+/** 与 collectPendingItems 数量完全一致的轻量计数（只数条数，供状态栏等高频选择器使用）。 */
+export function countPendingItems(state: PendingInboxSourceInput): number {
+  const seen = new Set<string>()
+  let count = 0
+  for (const session of state.sessions) {
+    seen.add(session.id)
+    if (state.toolPermissions?.[session.id]) count += 1
+    count += state.toolPermissionQueues?.[session.id]?.length ?? 0
+    if (state.mcpPermissions?.[session.id]) count += 1
+    if (state.agentQuestions?.[session.id]) count += 1
+  }
+  for (const sid of Object.keys(state.toolPermissions ?? {})) {
+    if (!seen.has(sid)) count += 1
+  }
+  for (const sid of Object.keys(state.mcpPermissions ?? {})) {
+    if (!seen.has(sid)) count += 1
+  }
+  for (const sid of Object.keys(state.agentQuestions ?? {})) {
+    if (!seen.has(sid)) count += 1
+  }
+  return count
+}
+
 import type { ToolPermission } from '../types'
 import type { McpPermissionRequest } from '@shared/ipc'
 import type { AgentQuestionRequest } from '@shared/agent-stream'
@@ -84,13 +107,14 @@ export function collectPendingItems(state: PendingInboxSourceInput): PendingInbo
     }
     const question = state.agentQuestions?.[session.id]
     if (question) {
-      const firstText = question.questions[0]?.question ?? '等待回答问题'
+      const firstText = question.questions?.[0]?.question ?? '等待回答问题'
       items.push({
         key: `question:${question.requestId}`,
         sessionId: session.id,
         sessionTitle: session.title || session.id,
         kind: 'question',
-        title: question.questions.length > 1 ? `${question.questions.length} 个问题` : '问题',
+        title:
+          (question.questions?.length ?? 0) > 1 ? `${question.questions.length} 个问题` : '问题',
         summary: firstText.slice(0, 120),
         queued: false,
         canQuickResolve: false,
@@ -128,7 +152,7 @@ export function collectPendingItems(state: PendingInboxSourceInput): PendingInbo
         sessionTitle: titleFor(sid),
         kind: 'question',
         title: '问题',
-        summary: question.questions[0]?.question?.slice(0, 120) ?? '',
+        summary: question.questions?.[0]?.question?.slice(0, 120) ?? '',
         queued: false,
         canQuickResolve: false,
         canAllowWorkspace: false,

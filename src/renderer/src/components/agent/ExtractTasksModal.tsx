@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { m } from 'motion/react'
 import { DURATION, EASE_OUT, motionDisabled } from '../../lib/motion'
 import type { ExtractedTaskItem } from '../../lib/extract-tasks'
+import { createOnceGuard, shouldRestoreDialogFocus } from '../../lib/dialog-guards'
 
 interface ExtractTaskRow extends ExtractedTaskItem {
   selected: boolean
@@ -22,6 +23,8 @@ export function ExtractTasksModal({ items, onCreate, onClose }: ExtractTasksModa
   )
   const boxRef = useRef<HTMLDivElement>(null)
   const restoreRef = useRef<HTMLElement | null>(null)
+  const submitGuardRef = useRef(createOnceGuard())
+  const [submitted, setSubmitted] = useState(false)
   const reduceMotion = motionDisabled()
 
   useEffect(() => {
@@ -32,7 +35,10 @@ export function ExtractTasksModal({ items, onCreate, onClose }: ExtractTasksModa
     )
     ;(first ?? boxRef.current)?.focus()
     return () => {
-      restoreRef.current?.focus()
+      // 退出动画期间用户可能已打开别的弹层或把焦点交给别处：不无条件抢回焦点。
+      if (shouldRestoreDialogFocus(document.activeElement, boxRef.current, document.body)) {
+        restoreRef.current?.focus()
+      }
     }
   }, [])
 
@@ -48,8 +54,11 @@ export function ExtractTasksModal({ items, onCreate, onClose }: ExtractTasksModa
       .filter((row) => row.selected && row.title.trim())
       .map((row) => ({ ...row.draft, title: row.title.trim() }))
     if (drafts.length === 0) return
-    onCreate(drafts)
-    onClose()
+    submitGuardRef.current.tryRun(() => {
+      setSubmitted(true)
+      onCreate(drafts)
+      onClose()
+    })
   }
 
   return (
@@ -173,7 +182,7 @@ export function ExtractTasksModal({ items, onCreate, onClose }: ExtractTasksModa
           <button
             type="button"
             className="w1-pb pri w1-extractsubmit"
-            disabled={selectedCount === 0}
+            disabled={selectedCount === 0 || submitted}
             onClick={submit}
           >
             创建所选（{selectedCount}）

@@ -114,7 +114,17 @@ function blank(rest: string, length: number, index: number): string {
   return `${rest.slice(0, index)}${' '.repeat(length)}${rest.slice(index + length)}`
 }
 
-export function tokenizeTaskInput(input: string, today = dateKey()): TokenizedTaskInput {
+export interface TokenizeOptions {
+  /** 从长文/回复提取任务时启用：避免把「三点意见」「周日历」「#1024」等词内片段误当时间/日期/清单。 */
+  conservative?: boolean
+}
+
+export function tokenizeTaskInput(
+  input: string,
+  today = dateKey(),
+  options?: TokenizeOptions
+): TokenizedTaskInput {
+  const conservative = options?.conservative === true
   let rest = input
   let dueDate: string | undefined
   let time: string | undefined
@@ -186,7 +196,11 @@ export function tokenizeTaskInput(input: string, today = dateKey()): TokenizedTa
   }
 
   if (!dueDate) {
-    const weekday = /(下周|周|星期)([一二三四五六日天])(之前|以前|前(?![台面往后边]))?/.exec(rest)
+    const weekday = conservative
+      ? /(下周|周|星期)([一二三四五六日天])(?:(?:之前|以前|前(?![台面往后边]))|(?=$|[\s，。、！？,.!?]))/.exec(
+          rest
+        )
+      : /(下周|周|星期)([一二三四五六日天])(之前|以前|前(?![台面往后边]))?/.exec(rest)
     if (weekday) {
       const target = WEEKDAYS[weekday[2]]
       const index = weekdayIndex(today)
@@ -228,7 +242,15 @@ export function tokenizeTaskInput(input: string, today = dateKey()): TokenizedTa
               : parsedMinute
       // 无时段前缀时，「一点」「两点」多半是量词（有一点问题、两点意见），不当时钟。
       const ambiguous = !period && isAmbiguousHour(hourToken)
-      if (parsedHour !== null && minute !== null && !ambiguous) {
+      // 保守模式下无时段前缀的中文数词「三点意见」需点后为空白/标点边界；阿拉伯数字「3 点」与带时段「下午 3 点」不受限。
+      const afterToken = rest.slice(chineseTime.index + chineseTime[0].length)
+      const wordBoundaryOk =
+        !conservative ||
+        Boolean(period) ||
+        /^\d+$/.test(hourToken) ||
+        afterToken === '' ||
+        /^[\s，。、！？,.!?]/.test(afterToken)
+      if (parsedHour !== null && minute !== null && !ambiguous && wordBoundaryOk) {
         let hour = parsedHour
         // 「晚上/今晚/凌晨的 12 点」口语指零点；中午与下午的 12 点仍是中午。
         if ((period === '晚上' || period === '今晚' || period === '凌晨') && hour === 12) hour = 0
@@ -254,7 +276,8 @@ export function tokenizeTaskInput(input: string, today = dateKey()): TokenizedTa
   }
 
   const listMatch = /(?<![\w])#([^\s#]+)/.exec(rest)
-  if (listMatch) {
+  // 保守模式下纯数字 #1024 多半是 issue 编号，不当清单名。
+  if (listMatch && !(conservative && /^\d+$/.test(listMatch[1]))) {
     list = listMatch[1]
     take(listMatch, 'list')
   }
@@ -269,7 +292,11 @@ export function tokenizeTaskInput(input: string, today = dateKey()): TokenizedTa
   }
 }
 
-export function parseTaskInput(input: string, today = dateKey()): ParsedTaskInput {
-  const { spans: _spans, ...parsed } = tokenizeTaskInput(input, today)
+export function parseTaskInput(
+  input: string,
+  today = dateKey(),
+  options?: TokenizeOptions
+): ParsedTaskInput {
+  const { spans: _spans, ...parsed } = tokenizeTaskInput(input, today, options)
   return parsed
 }

@@ -32,18 +32,40 @@ describe('respondToolApproval', () => {
     expect(useWorkstation.getState().toolPermissions.s1).toBeUndefined()
   })
 
-  it('拒绝时回写 deny message；桥返回 false 或抛错时恢复新对象卡片', async () => {
+  it('拒绝时回写 deny message；桥返回 false（已超时/失效）时不恢复僵尸卡片', async () => {
+    useWorkstation.getState().setToolPermission('s1', toolReq('r2') as never)
     const denyCalls: unknown[] = []
     await respondToolApproval(toolReq('r2') as never, 'deny', async (p) => {
       denyCalls.push(p)
       return false
     })
     expect(denyCalls[0]).toEqual({ requestId: 'r2', allow: false, message: '用户拒绝' })
-    const restored = useWorkstation.getState().toolPermissions.s1
-    expect(restored?.requestId).toBe('r2')
+    // false 表示主进程已无此审批（如已超时）：恢复会变成永远关不掉的死卡
+    expect(useWorkstation.getState().toolPermissions.s1).toBeUndefined()
+  })
 
-    // 恢复对象必须换新引用以复位卡片 busy
-    expect(restored).not.toBe(toolReq('r2'))
+  it('MCP 审批桥返回 false 时同样不恢复失效卡片', async () => {
+    const mcpReq = {
+      requestId: 'm-dead',
+      sessionId: 's1',
+      domain: 'task',
+      tool: 'tasks_create',
+      detail: '',
+      preview: ''
+    }
+    useWorkstation.getState().setMcpPermission(mcpReq as never)
+    await respondMcpApproval(mcpReq as never, 'deny', async () => false)
+    expect(useWorkstation.getState().mcpPermissions.s1).toBeUndefined()
+  })
+
+  it('桥抛异常（IPC 故障）时恢复卡片且换新对象引用以复位 busy', async () => {
+    useWorkstation.getState().setToolPermission('s1', toolReq('r3') as never)
+    await respondToolApproval(toolReq('r3') as never, 'once', async () => {
+      throw new Error('ipc broken')
+    })
+    const restored = useWorkstation.getState().toolPermissions.s1
+    expect(restored?.requestId).toBe('r3')
+    expect(restored).not.toBe(toolReq('r3'))
   })
 
   it('回写失败抛错时不覆盖同会话期间新到的卡', async () => {

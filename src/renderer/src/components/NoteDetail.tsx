@@ -6,7 +6,6 @@ import { applyLink, linkTrigger } from '../lib/note-link-input'
 import { noteToAgentPrompt, type NoteHandoffMode } from '../lib/agent-handoff'
 import { DURATION, EASE_OUT, motionDisabled } from '../lib/motion'
 import { nextTabbable } from '../lib/focus-trap'
-import { hasReplacementNoteDetail } from '../lib/note-detail-focus'
 import { AgentMarkdown, type NoteLinkContext } from './agent/AgentMarkdown'
 import { AnimatedTabs } from './motion/AnimatedTabs'
 
@@ -74,43 +73,14 @@ export function NoteDetail({
   )
   const boxRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLTextAreaElement>(null)
-  const restoreRef = useRef<HTMLElement | null>(null)
-  const restoreNoteIdRef = useRef<string | null>(null)
   const suggestSeq = useRef(0)
   const suggestTimer = useRef<number | null>(null)
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在详情挂载时捕获入口，编辑正文不得覆盖 restore 目标
+  // 焦点归还统一由 NotesView 在详情关闭后处理（单一出口，避免两路恢复互相抢焦点）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 初始聚焦只在详情挂载时执行一次
   useEffect(() => {
-    const detailElement = boxRef.current
-    restoreRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-    restoreNoteIdRef.current = restoreRef.current?.dataset.noteId ?? null
     textRef.current?.focus()
     textRef.current?.setSelectionRange(note.text.length, note.text.length)
-    return () => {
-      // 双链会在旧详情退场期间挂载替代详情；旧 cleanup 不能把焦点抢回列表。
-      if (hasReplacementNoteDetail(detailElement)) return
-      if (restoreRef.current?.isConnected) {
-        restoreRef.current.focus()
-        return
-      }
-      const noteId = restoreNoteIdRef.current
-      if (!noteId) return
-      let attempts = 0
-      const focusCurrentRow = () => {
-        if (hasReplacementNoteDetail(detailElement)) return
-        const target = document.querySelector<HTMLElement>(
-          `.w1-nvrowbtn[data-note-id="${CSS.escape(noteId)}"]`
-        )
-        if (target) {
-          target.focus()
-          return
-        }
-        attempts += 1
-        if (attempts < 8) window.setTimeout(focusCurrentRow, 50)
-      }
-      focusCurrentRow()
-    }
   }, [])
 
   const api = typeof window === 'undefined' ? undefined : window.ws?.notes

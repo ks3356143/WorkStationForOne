@@ -244,7 +244,9 @@ module.exports = (threadShotCode) => `(async () => {
       const submitLabelText = document.querySelector('.w1-extractsubmit')?.textContent ?? 'missing'
       const beforeBatchTasks = await window.ws.tasks.list()
       const beforeBatchIds = new Set(beforeBatchTasks.map((task) => task.id))
-      document.querySelector('.w1-extractsubmit')?.click()
+      const submitBtn = document.querySelector('.w1-extractsubmit')
+      submitBtn?.click()
+      submitBtn?.click()
       const sheetClosed = await waitFor(() => !document.querySelector('.w1-extractsheet'), 3000)
       let createdTask = null
       const createdOk = await waitFor(async () => {
@@ -266,6 +268,8 @@ module.exports = (threadShotCode) => `(async () => {
             (task) => !beforeBatchIds.has(task.id) && task.title === '核对批量清单'
           )
       )
+      const newBatchOnlyOne =
+        (await window.ws.tasks.list()).filter((task) => !beforeBatchIds.has(task.id)).length === 1
       if (createdTask) await window.ws.tasks.remove(createdTask.id)
 
       // 第四批：任务备注 [[双链]] 候选与跳转 + 追踪卡「改动 / 追问」直达
@@ -306,6 +310,21 @@ module.exports = (threadShotCode) => `(async () => {
       const suggestBtn = [...document.querySelectorAll('.w1-todonotesuggest button')].find((el) =>
         (el.textContent ?? '').includes('任务备注双链冒烟')
       )
+      document.getElementById('todo-notes-' + firstTaskId)?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          keyCode: 229,
+          isComposing: true,
+          bubbles: true,
+          cancelable: true
+        })
+      )
+      await sleep(80)
+      const imeGuarded =
+        !(document.getElementById('todo-notes-' + firstTaskId)?.value ?? '').includes(
+          '[[任务备注双链冒烟]]'
+        ) && Boolean(document.querySelector('.w1-todonotesuggest button'))
       suggestBtn?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
       const noteLinkInserted = await waitFor(
         () =>
@@ -577,10 +596,20 @@ module.exports = (threadShotCode) => `(async () => {
             })
           },
           {
+            name: '双击批量建任务提交只建一批任务',
+            ok: sheetClosed && createdOk && newBatchOnlyOne,
+            detail: 'newBatchOne=' + String(newBatchOnlyOne)
+          },
+          {
             name: '任务备注 [[ 触发笔记候选并插入链接标记',
             ok: suggestShown && noteLinkInserted && chipShown,
             detail:
               'suggest=' + String(suggestShown) + ' inserted=' + String(noteLinkInserted) + ' chip=' + String(chipShown)
+          },
+          {
+            name: '拼音组合输入期间回车不误触链接选择',
+            ok: imeGuarded,
+            detail: 'imeGuarded=' + String(imeGuarded)
           },
           {
             name: '任务备注链接 chip 跳转到唯一命中的笔记',

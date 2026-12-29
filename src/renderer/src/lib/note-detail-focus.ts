@@ -8,7 +8,7 @@ export function hasReplacementNoteDetail(
   return Array.from(root.querySelectorAll('.w1-notedetail')).some((node) => node !== previous)
 }
 
-/** 详情关闭后把焦点还给指定笔记行；新发起的焦点恢复会作废旧轮询，避免迟到的重试抢焦点。 */
+/** 详情关闭后把焦点还给指定行（行不存在时由 findRow 回退）；新发起请求作废上一轮重试。 */
 export function scheduleNoteRowFocus(options: {
   noteId: string
   sequence: SearchSequence
@@ -17,15 +17,17 @@ export function scheduleNoteRowFocus(options: {
   schedule: (fn: () => void) => void
   maxAttempts?: number
 }): void {
-  const { noteId, sequence, findRow, isDetailOpen, schedule, maxAttempts = 20 } = options
+  const { noteId, sequence, findRow, isDetailOpen, schedule, maxAttempts = 40 } = options
   const token = sequence.next()
   let attempts = 0
   const run = () => {
     if (!sequence.isCurrent(token)) return
-    const row = findRow(noteId)
-    if (row && !isDetailOpen()) {
-      row.focus()
-      return
+    if (!isDetailOpen()) {
+      const row = findRow(noteId)
+      if (row) {
+        row.focus()
+        return
+      }
     }
     attempts += 1
     if (attempts < maxAttempts) schedule(run)

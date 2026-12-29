@@ -15,9 +15,11 @@ import {
 import { childrenOf, subtaskProgress } from '../../lib/subtasks'
 import { taskToAgentPrompt } from '../../lib/agent-handoff'
 import { applyLink, linkTrigger, type LinkTrigger } from '../../lib/note-link-input'
+import { noteLinkName } from '@shared/note-links'
 import {
   parseNoteLinkTitles,
   pickExactNoteMatch,
+  resolveActiveLinkTrigger,
   type NoteLinkCandidate
 } from '../../lib/task-note-links'
 import { useWorkstation } from '../../store/useWorkstation'
@@ -141,12 +143,21 @@ export function TaskEditor({
     }, 120)
   }
 
+  const notesTextareaRef = useRef<HTMLTextAreaElement>(null)
+
   const chooseNoteTitle = (title: string) => {
     const pending = noteTriggerRef.current
     if (!pending) return
     const next = applyLink(notes, pending.trigger, pending.caret, title)
     setNotes(next.text)
     closeNoteSuggest()
+    requestAnimationFrame(() => {
+      const el = notesTextareaRef.current
+      if (el) {
+        el.focus()
+        el.setSelectionRange(next.caret, next.caret)
+      }
+    })
   }
 
   const openNoteLink = async (title: string) => {
@@ -157,7 +168,9 @@ export function TaskEditor({
       return
     }
     try {
-      const match = pickExactNoteMatch(await api.search(title, 10), title)
+      // 用与链接名同口径的短查询词 + 较大 limit 搜，避免超长标记或前 10 条正文模糊命中把精确同名笔记挤出。
+      const query = noteLinkName(title) || title.trim()
+      const match = pickExactNoteMatch(await api.search(query, 50), title)
       if (match.status === 'ok') {
         openNote({
           id: match.note.id,
@@ -329,6 +342,7 @@ export function TaskEditor({
         <div className="w1-todofield">
           <label htmlFor={`todo-notes-${task.id}`}>备注</label>
           <textarea
+            ref={notesTextareaRef}
             id={`todo-notes-${task.id}`}
             value={notes}
             maxLength={20_000}
@@ -338,7 +352,17 @@ export function TaskEditor({
               setNotes(value)
               syncNoteTrigger(value, event.target.selectionStart ?? value.length)
             }}
+            onSelect={(event) => {
+              const current = noteTriggerRef.current
+              if (!current) return
+              const target = event.currentTarget
+              const next = resolveActiveLinkTrigger(target.value, target.selectionStart, current)
+              if (!next) closeNoteSuggest()
+              else noteTriggerRef.current = next
+            }}
             onKeyDown={(event) => {
+              // 拼音输入法组合输入期间回车/上下键属于候选上屏，不能当链接选择快捷键截胡
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return
               if (!noteSuggest || noteSuggest.titles.length === 0) return
               if (event.key === 'ArrowDown') {
                 event.preventDefault()

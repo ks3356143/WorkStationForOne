@@ -1,5 +1,5 @@
 import type { FleetSummary } from '../lib/fleet'
-import { useWorkstation } from '../store/useWorkstation'
+import { selectApprovalCount, useWorkstation } from '../store/useWorkstation'
 
 interface FleetStripProps {
   summary: FleetSummary
@@ -9,11 +9,9 @@ interface FleetStripProps {
 
 export function FleetStrip({ summary, onOpenFleet, onOpenPendingInbox }: FleetStripProps) {
   const openAgentSession = useWorkstation((state) => state.openAgentSession)
-  const activeSessionId = useWorkstation((state) => state.activeSessionId)
-  const activeView = useWorkstation((state) => state.activeView)
+  // 跳转按钮用审批项数（与状态栏「待审批 N」、收件箱条数一致）；上方四格仍为会话状态分桶。
+  const approvalCount = useWorkstation(selectApprovalCount)
   const waitingId = summary.waitingSessionId
-  const waitingActive =
-    waitingId !== null && waitingId === activeSessionId && activeView === 'agent'
 
   return (
     <div className="w1-fleet" role="group" aria-label="Agent 舰队状态">
@@ -35,15 +33,21 @@ export function FleetStrip({ summary, onOpenFleet, onOpenPendingInbox }: FleetSt
           会话
         </span>
       </div>
-      {waitingId && !waitingActive ? (
+      {approvalCount > 0 ? (
         <button
           className="w1-fjump"
           type="button"
           title="打开待确认收件箱集中处理"
-          onClick={() => (onOpenPendingInbox ? onOpenPendingInbox() : openAgentSession(waitingId))}
+          onClick={() =>
+            onOpenPendingInbox
+              ? onOpenPendingInbox()
+              : waitingId
+                ? openAgentSession(waitingId)
+                : undefined
+          }
         >
           <i />
-          {summary.waiting} 个待确认 · 去处理
+          {approvalCount} 项待确认 · 去处理
         </button>
       ) : null}
       <button className="w1-fleetopenlink" type="button" onClick={onOpenFleet}>

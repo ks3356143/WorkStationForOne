@@ -76,3 +76,43 @@ describe('extractTaskItems', () => {
     expect(shouldOpenExtractSheet('- 第一件事\n- 第二件事', TODAY)).toBe(true)
   })
 })
+
+describe('extractTaskItems 误剥边界与围栏配对', () => {
+  it('保守提取不误剥中文量词「三点」、issue 号「#1024」与「周日历」等词内字', () => {
+    const text = ['- 总结三点改进意见', '- 跟进 #1024 号缺陷', '- 修复周日历组件样式'].join('\n')
+    const items = extractTaskItems(text, TODAY)
+    expect(items.map((item) => item.draft)).toEqual([
+      { title: '总结三点改进意见' },
+      { title: '跟进 #1024 号缺陷' },
+      { title: '修复周日历组件样式' }
+    ])
+  })
+
+  it('仍解析规范日期时间、优先级与文字清单，不误伤带后缀的「周五前」', () => {
+    const text = ['- 明天 15:00 交周报 !高 #工作', '- 周五前核对清单', '- 下午 3 点复盘'].join('\n')
+    const items = extractTaskItems(text, TODAY)
+    expect(items[0].draft).toMatchObject({
+      title: '交周报',
+      dueDate: '2026-12-27',
+      time: '15:00',
+      priority: 1,
+      list: '工作'
+    })
+    expect(items[1].draft).toMatchObject({ title: '核对清单', dueDate: '2027-01-01' })
+    expect(items[2].draft).toMatchObject({ title: '复盘', time: '15:00' })
+  })
+
+  it('四反引号外层围栏内嵌三反引号代码示例时，不会提前闭合吞掉真实待办', () => {
+    const text = [
+      '````markdown',
+      '- 代码内示例甲',
+      '```',
+      '- 代码内示例乙',
+      '````',
+      '- 真实待办丙',
+      '- 真实待办丁'
+    ].join('\n')
+    const titles = extractTaskItems(text, TODAY).map((item) => item.draft.title)
+    expect(titles).toEqual(['真实待办丙', '真实待办丁'])
+  })
+})
