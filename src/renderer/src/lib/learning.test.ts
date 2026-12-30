@@ -12,7 +12,8 @@ import {
   learningSubjects,
   subjectBreakdown,
   subjectStacks,
-  tallyLine
+  tallyLine,
+  shouldHandleReviewKey
 } from './learning'
 
 function card(overrides: Partial<LearningItem> = {}): LearningItem {
@@ -264,5 +265,26 @@ describe('tallyLine', () => {
   it('汇总张数、重来次数与耗时', () => {
     const line = tallyLine({ reviewed: 12, again: 2, startedAt: Date.now() - 3 * 60_000 })
     expect(line).toBe('复习 12 张 · 重来 2 次 · 约 3 分钟')
+  })
+})
+
+describe('shouldHandleReviewKey（复习全局快捷键让位输入与学习助手面板）', () => {
+  it('在输入框/文本域内打字或光标在学习助手面板内时不截胡按键', () => {
+    expect(shouldHandleReviewKey({ key: ' ' }, { isTyping: true, inTutorPanel: false })).toBe(false)
+    expect(shouldHandleReviewKey({ key: '2' }, { isTyping: true, inTutorPanel: false })).toBe(false)
+    expect(shouldHandleReviewKey({ key: 'Escape' }, { isTyping: false, inTutorPanel: true })).toBe(
+      false
+    )
+    expect(shouldHandleReviewKey({ key: 'Enter' }, { isTyping: false, inTutorPanel: true })).toBe(
+      false
+    )
+  })
+
+  it('正常卡片区域按键仍放行复习快捷键', () => {
+    expect(shouldHandleReviewKey({ key: ' ' }, { isTyping: false, inTutorPanel: false })).toBe(true)
+    expect(shouldHandleReviewKey({ key: '3' }, { isTyping: false, inTutorPanel: false })).toBe(true)
+    expect(shouldHandleReviewKey({ key: 'Escape' }, { isTyping: false, inTutorPanel: false })).toBe(
+      true
+    )
   })
 })

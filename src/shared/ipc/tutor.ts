@@ -22,6 +22,8 @@ export type StudyTutorContext =
 
 export interface StudyTutorSendInput {
   question: string
+  /** 指定用哪个目标的激活 Provider；省略时优先 Claude 其次 Codex */
+  target?: ProviderTarget
   threadId?: string
   context: StudyTutorContext
 }
@@ -35,6 +37,7 @@ export interface StudyTutorSendResult {
 
 export interface StudyTutorStatus {
   ready: boolean
+  options?: Array<{ target: ProviderTarget; label: string; model: string }>
   providerName?: string
   model?: string
   target?: ProviderTarget
@@ -42,7 +45,7 @@ export interface StudyTutorStatus {
 }
 
 export interface StudyTutorApi {
-  status: () => Promise<StudyTutorStatus>
+  status: (target?: ProviderTarget) => Promise<StudyTutorStatus>
   threads: () => Promise<StudyTutorThreadView[]>
   messages: (threadId: string) => Promise<StudyTutorMessageView[]>
   send: (input: StudyTutorSendInput) => Promise<StudyTutorSendResult>

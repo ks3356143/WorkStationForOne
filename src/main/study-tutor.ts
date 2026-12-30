@@ -40,27 +40,50 @@ export class StudyTutorService {
   ) {}
 
   /** 优先读用户当前配置的 Provider；无激活自定义 Provider 时给出明确指引。 */
-  private resolveRuntime() {
-    for (const target of ['claude', 'codex'] as const) {
+  private resolveRuntime(target?: 'claude' | 'codex') {
+    if (target) {
       const rt = this.providers.runtime(target)
+      if (rt?.baseUrl && rt.model && rt.token) return rt
+      return undefined
+    }
+    for (const candidate of ['claude', 'codex'] as const) {
+      const rt = this.providers.runtime(candidate)
       if (rt?.baseUrl && rt.model && rt.token) return rt
     }
     return undefined
   }
 
-  getStatus(): StudyTutorStatus {
-    const rt = this.resolveRuntime()
+  private runtimeErrorMessage(target?: 'claude' | 'codex'): string {
+    return target
+      ? `所选目标（${target === 'claude' ? 'Claude' : 'Codex'}）还没有可用的激活自定义 Provider，请在「设置 → Agent Provider」配置或切换到另一个目标。`
+      : '请先在「设置 → Agent Provider」添加并启用一个自定义 Provider（含 API Key 与模型），学习助手通过该接口直连作答。'
+  }
+
+  getStatus(target?: 'claude' | 'codex'): StudyTutorStatus {
+    const options: NonNullable<StudyTutorStatus['options']> = []
+    for (const candidate of ['claude', 'codex'] as const) {
+      const rt = this.providers.runtime(candidate)
+      if (rt?.baseUrl && rt.model && rt.token) {
+        options.push({
+          target: candidate,
+          label: rt.target === 'claude' ? 'Claude' : 'Codex',
+          model: rt.model
+        })
+      }
+    }
+    const rt = this.resolveRuntime(target)
     if (!rt) {
       return {
         ready: false,
-        message:
-          '请先在「设置 → Agent Provider」添加并启用一个自定义 Provider（含 API Key 与模型），学习助手通过该接口直连作答。'
+        options,
+        message: this.runtimeErrorMessage(target)
       }
     }
     return {
       ready: true,
-      model: rt.model,
+      options,
       target: rt.target,
+      model: rt.model,
       message: `使用 ${rt.model} 直连`
     }
   }
@@ -136,8 +159,8 @@ export class StudyTutorService {
       throw new TypeError('学习助手会话不存在')
     }
 
-    const runtime = this.resolveRuntime()
-    if (!runtime) return { ok: false, message: this.getStatus().message }
+    const runtime = this.resolveRuntime(input.target)
+    if (!runtime) return { ok: false, message: this.runtimeErrorMessage(input.target) }
 
     const { subject, cards } = this.collectContextCards(input.context)
     const system = buildTutorSystemPrompt({ subject, cards })

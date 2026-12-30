@@ -8,6 +8,9 @@ import type {
 import { contextChipLabel, suggestPrompts, threadTimeLabel } from '../../lib/study-tutor-ui'
 import { useWorkstation } from '../../store/useWorkstation'
 import { AgentMarkdown } from '../agent/AgentMarkdown'
+import { extractQaPairs } from '@shared/learning-qa-extract'
+import { replaceLearning } from '../../lib/learning-persistence'
+import type { ProviderTarget } from '@shared/ipc'
 
 interface StudyTutorPanelProps {
   context: StudyTutorContext
@@ -15,6 +18,9 @@ interface StudyTutorPanelProps {
   onContextChange: (context: StudyTutorContext) => void
   onOpenSettings?: () => void
   onClose: () => void
+  /** drawer 模式用于复习态右侧浮出，不挤压卡片布局 */
+  variant?: 'column' | 'drawer'
+  defaultSubject?: string
 }
 
 export function StudyTutorPanel({
@@ -22,12 +28,15 @@ export function StudyTutorPanel({
   subjects,
   onContextChange,
   onOpenSettings,
-  onClose
+  onClose,
+  variant = 'column',
+  defaultSubject = ''
 }: StudyTutorPanelProps) {
   const addNote = useWorkstation((state) => state.addNote)
   const api = typeof window === 'undefined' ? undefined : window.ws?.learning?.tutor
 
   const [status, setStatus] = useState<StudyTutorStatus | null>(null)
+  const [target, setTarget] = useState<ProviderTarget | undefined>(undefined)
   const [threads, setThreads] = useState<StudyTutorThreadView[]>([])
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null)
   const [messages, setMessages] = useState<StudyTutorMessageView[]>([])
@@ -49,12 +58,25 @@ export function StudyTutorPanel({
 
   useEffect(() => {
     if (!api) return
+    let alive = true
     void api
-      .status()
-      .then(setStatus)
-      .catch(() => setStatus({ ready: false, message: '读取 Provider 状态失败' }))
+      .status(target)
+      .then((next) => {
+        if (!alive) return
+        setStatus(next)
+        if (!target && next.target && next.target !== target) setTarget(next.target)
+      })
+      .catch(() => {
+        if (alive) setStatus({ ready: false, message: '读取 Provider 状态失败' })
+      })
+    return () => {
+      alive = false
+    }
+  }, [api, target])
+
+  useEffect(() => {
     refreshThreads()
-  }, [api, refreshThreads])
+  }, [refreshThreads])
 
   useEffect(() => {
     if (!api || !activeThreadId) {
@@ -99,7 +121,8 @@ export function StudyTutorPanel({
       const result = await api.send({
         question,
         ...(activeThreadId ? { threadId: activeThreadId } : {}),
-        context
+        context,
+        ...(target ? { target } : {})
       })
       if (seq !== sendSeq.current) return
       if (!result.ok || !result.threadId) {
@@ -125,6 +148,35 @@ export function StudyTutorPanel({
 
   const prompts = useMemo(() => suggestPrompts(context), [context])
 
+  const saveQaPairs = async (text: string) => {
+    const learningApi = window.ws?.learning
+    if (!learningApi) return
+    const pairs = extractQaPairs(text)
+    if (pairs.length === 0) return
+    const subject =
+      context.mode === 'card' || context.mode === 'subject'
+        ? context.mode === 'subject'
+          ? context.subject
+          : (subjects[0] ?? defaultSubject)
+        : defaultSubject || subjects[0] || '学习助手'
+    try {
+      const result = await learningApi.createMany(
+        pairs.map((pair) => ({
+          subject: subject || '学习助手',
+          title: pair.front,
+          notes: pair.back
+        }))
+      )
+      replaceLearning(await learningApi.list())
+      setNotice(
+        `已加入卡片库 ${result.created.length} 张${result.skipped > 0 ? `（跳过重复 ${result.skipped} 张）` : ''}`
+      )
+      window.setTimeout(() => setNotice(null), 3000)
+    } catch {
+      setError('加入卡片库失败，请稍后重试')
+    }
+  }
+
   const saveReply = (text: string) => {
     addNote(text, '学习')
     setNotice('已存为笔记（标签：学习）')
@@ -143,13 +195,28 @@ export function StudyTutorPanel({
   }
 
   return (
-    <aside className="w1-tutor" aria-label="学习助手面板">
+    <aside className={`w1-tutor${variant === 'drawer' ? ' drawer' : ''}`} aria-label="学习助手面板">
       <header className="w1-tutorhead">
         <div className="w1-tutortitle">
           <span className="w1-eyebrow">// 学习助手</span>
-          <b title={status?.message ?? ''}>
-            {status?.ready ? `模型 · ${status.model}` : '未接入模型'}
-          </b>
+          {status?.options && status.options.length > 1 ? (
+            <select
+              aria-label="学习助手模型目标"
+              className="w1-tutortarget"
+              value={target ?? ''}
+              onChange={(event) => setTarget(event.target.value as ProviderTarget)}
+            >
+              {status.options.map((opt) => (
+                <option key={opt.target} value={opt.target}>
+                  {opt.label} · {opt.model}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <b title={status?.message ?? ''}>
+              {status?.ready ? `模型 · ${status.model}` : '未接入模型'}
+            </b>
+          )}
         </div>
         <div className="w1-tutorheadacts">
           <button
@@ -288,13 +355,24 @@ export function StudyTutorPanel({
               {item.role === 'assistant' ? (
                 <div className="w1-tutormsgbody">
                   <AgentMarkdown text={item.content} />
-                  <button
-                    type="button"
-                    className="w1-tutorsave"
-                    onClick={() => saveReply(item.content)}
-                  >
-                    存为笔记
-                  </button>
+                  <div className="w1-tutormsgacts">
+                    <button
+                      type="button"
+                      className="w1-tutorsave"
+                      onClick={() => saveReply(item.content)}
+                    >
+                      存为笔记
+                    </button>
+                    {extractQaPairs(item.content).length > 0 ? (
+                      <button
+                        type="button"
+                        className="w1-tutorsave w1-tutoraddcards"
+                        onClick={() => void saveQaPairs(item.content)}
+                      >
+                        加入卡片库（{extractQaPairs(item.content).length}）
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               ) : (
                 <p className="w1-tutormsgplain">{item.content}</p>

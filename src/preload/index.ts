@@ -73,7 +73,7 @@ const api: WsApi = {
     reviewHistory: (days) => ipcRenderer.invoke(IPC_CHANNELS.learningReviewHistory, days),
     newIntroduced: (day) => ipcRenderer.invoke(IPC_CHANNELS.learningNewIntroduced, day),
     tutor: {
-      status: () => ipcRenderer.invoke(IPC_CHANNELS.tutorStatus),
+      status: (target) => ipcRenderer.invoke(IPC_CHANNELS.tutorStatus, target),
       threads: () => ipcRenderer.invoke(IPC_CHANNELS.tutorThreads),
       messages: (threadId) => ipcRenderer.invoke(IPC_CHANNELS.tutorMessages, threadId),
       send: (input) => ipcRenderer.invoke(IPC_CHANNELS.tutorSend, input),

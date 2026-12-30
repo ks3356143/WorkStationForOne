@@ -176,3 +176,12 @@ export function tallyLine(tally: ReviewTally): string {
   const minutes = Math.max(1, Math.round((Date.now() - tally.startedAt) / 60_000))
   return `复习 ${tally.reviewed} 张 · 重来 ${tally.again} 次 · 约 ${minutes} 分钟`
 }
+
+/** 复习全局快捷键是否应处理：在输入框打字或在学习助手面板内操作时，不抢 Space / Enter / 数字 / Esc。 */
+export function shouldHandleReviewKey(
+  event: Pick<KeyboardEvent, 'key'>,
+  context: { isTyping: boolean; inTutorPanel: boolean }
+): boolean {
+  if (context.isTyping || context.inTutorPanel) return false
+  return Boolean(event.key)
+}

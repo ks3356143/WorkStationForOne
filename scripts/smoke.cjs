@@ -240,16 +240,23 @@ const providerProbe = createServer((req, res) => {
         system = ''
       }
       const authOk = req.headers.authorization === 'Bearer tutor-smoke-key'
+      let userText = ''
+      try {
+        userText = JSON.stringify(JSON.parse(body)?.messages ?? [])
+      } catch {
+        userText = ''
+      }
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(
         JSON.stringify({
           content: [
             {
               type: 'text',
-              text:
-                '学习辅导冒烟回复：' +
-                (authOk ? '鉴权通过，' : '鉴权失败，') +
-                (system.includes('参考卡片') ? '已收到卡片上下文。' : '未收到卡片上下文。')
+              text: userText.includes('出练习卡')
+                ? '练习如下：\n问：什么是机会成本？\n答：放弃的其他选择中价值最高的一项。'
+                : '学习辅导冒烟回复：' +
+                  (authOk ? '鉴权通过，' : '鉴权失败，') +
+                  (system.includes('参考卡片') ? '已收到卡片上下文。' : '未收到卡片上下文。')
             }
           ]
         })

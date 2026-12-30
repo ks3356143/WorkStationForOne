@@ -5,7 +5,9 @@ import { clozePlainText } from '@shared/cloze'
 import { dateKey } from '@shared/date-key'
 import { scheduleReview, type SrsRating } from '@shared/srs'
 import { DURATION, EASE_OUT } from '../../lib/motion'
-import { tallyLine, isReviewPending } from '../../lib/learning'
+import { tallyLine, isReviewPending, shouldHandleReviewKey } from '../../lib/learning'
+import { isTypingTarget } from '../../lib/shortcuts'
+import { StudyTutorPanel } from './StudyTutorPanel'
 import { useNow } from '../../lib/useNow'
 import { useWorkstation } from '../../store/useWorkstation'
 
@@ -30,6 +32,7 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
   const now = useNow(60_000)
   const today = dateKey(now)
   const [flipped, setFlipped] = useState(false)
+  const [tutorOpen, setTutorOpen] = useState(false)
 
   const queue = session ?? []
   const current = queue.length > 0 ? items.find((item) => item.id === queue[0]) : undefined
@@ -46,6 +49,11 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return
+      const inTutorPanel =
+        event.target instanceof Element ? Boolean(event.target.closest('.w1-tutor')) : false
+      if (!shouldHandleReviewKey(event, { isTyping: isTypingTarget(event.target), inTutorPanel })) {
+        return
+      }
       if (event.key === 'Escape') {
         event.preventDefault()
         onExit()
@@ -108,89 +116,115 @@ export function ReviewSession({ onExit }: ReviewSessionProps) {
   return (
     <section className="w1-workspace w1-learn review" aria-label="复习会话" data-spotlight>
       <SpotlightLayer />
-      <div className="w1-lreview">
-        <header className="w1-lrevhead">
-          <div className="w1-lrevmeta">
-            <span className="w1-eyebrow">// 复习</span>
-            <span className="w1-lrevcount">
-              <b>{position}</b> / {Math.max(total, 1)}
-            </span>
-            {current ? <span className="w1-lrevsubject">{current.subject}</span> : null}
-          </div>
-          <button className="w1-lrevquit" type="button" onClick={onExit} aria-label="退出复习">
-            退出复习 <kbd>Esc</kbd>
-          </button>
-        </header>
-
-        <div className="w1-lcardslot" key={current?.id ?? 'empty'}>
-          <button
-            className={`w1-lcard${flipped ? ' flipped' : ''}`}
-            type="button"
-            onClick={() => setFlipped(true)}
-            aria-label={flipped ? '卡片背面' : '点击翻面显示答案'}
-          >
-            <div className="w1-lcardinner">
-              <div className="w1-lface w1-lfront" aria-hidden={flipped}>
-                <span className="w1-lcardtag">正面</span>
-                <strong className="w1-lcardtitle">{current?.title}</strong>
-                {current?.clozeSource ? (
-                  <span className="w1-lcardhint">挖空卡 · 回忆被标记的部分</span>
-                ) : (
-                  <span className="w1-lcardhint">按 Space 或点击翻面</span>
-                )}
-              </div>
-
-              <div className="w1-lface w1-lback" aria-hidden={!flipped}>
-                <span className="w1-lcardtag">背面</span>
-                {current?.source ? <span className="w1-lcardsource">{current.source}</span> : null}
-                {current?.clozeSource ? (
-                  <p className="w1-lcardnotes w1-lcardcloze">
-                    {clozePlainText(current.clozeSource)}
-                  </p>
-                ) : (
-                  <p className="w1-lcardnotes">{current?.notes || '这张卡还没有背面。'}</p>
-                )}
-              </div>
-              <span className="w1-lsheen" aria-hidden="true" />
+      <div className={`w1-lreviewwrap${tutorOpen ? ' tutor-on' : ''}`}>
+        <div className="w1-lreview">
+          <header className="w1-lrevhead">
+            <div className="w1-lrevmeta">
+              <span className="w1-eyebrow">// 复习</span>
+              <span className="w1-lrevcount">
+                <b>{position}</b> / {Math.max(total, 1)}
+              </span>
+              {current ? <span className="w1-lrevsubject">{current.subject}</span> : null}
             </div>
-          </button>
-        </div>
-
-        <div className="w1-lratings" role="group" aria-label="评分">
-          {RATINGS.map((rating) => {
-            const preview = state ? scheduleReview(state, rating.value, today).intervalDays : 0
-            return (
-              <button
-                key={rating.value}
-                type="button"
-                className={`w1-lrate ${rating.tone}`}
-                disabled={!flipped || currentPending}
-                title={flipped ? undefined : '先翻面再评分'}
-                onClick={() => current && reviewItem(current.id, rating.value)}
-              >
-                <b>{rating.label}</b>
-                <span>{preview === 0 ? '今天' : `${preview} 天`}</span>
-                <kbd>{rating.hint}</kbd>
+            <div className="w1-lrevheadacts">
+              {current ? (
+                <button
+                  type="button"
+                  className="w1-lrevask"
+                  aria-expanded={tutorOpen}
+                  onClick={() => setTutorOpen((open) => !open)}
+                >
+                  问学习助手
+                </button>
+              ) : null}
+              <button className="w1-lrevquit" type="button" onClick={onExit} aria-label="退出复习">
+                退出复习 <kbd>Esc</kbd>
               </button>
-            )
-          })}
-        </div>
+            </div>
+          </header>
 
-        <AnimatePresence initial={false}>
-          {flipped ? null : (
-            <m.button
-              className="w1-lflip"
+          <div className="w1-lcardslot" key={current?.id ?? 'empty'}>
+            <button
+              className={`w1-lcard${flipped ? ' flipped' : ''}`}
               type="button"
               onClick={() => setFlipped(true)}
-              initial={{ opacity: 0, transform: 'translateY(6px)' }}
-              animate={{ opacity: 1, transform: 'translateY(0px)' }}
-              exit={{ opacity: 0, transform: 'translateY(6px)' }}
-              transition={{ duration: DURATION.fast, ease: EASE_OUT }}
+              aria-label={flipped ? '卡片背面' : '点击翻面显示答案'}
             >
-              显示答案 <kbd>Space</kbd>
-            </m.button>
-          )}
-        </AnimatePresence>
+              <div className="w1-lcardinner">
+                <div className="w1-lface w1-lfront" aria-hidden={flipped}>
+                  <span className="w1-lcardtag">正面</span>
+                  <strong className="w1-lcardtitle">{current?.title}</strong>
+                  {current?.clozeSource ? (
+                    <span className="w1-lcardhint">挖空卡 · 回忆被标记的部分</span>
+                  ) : (
+                    <span className="w1-lcardhint">按 Space 或点击翻面</span>
+                  )}
+                </div>
+
+                <div className="w1-lface w1-lback" aria-hidden={!flipped}>
+                  <span className="w1-lcardtag">背面</span>
+                  {current?.source ? (
+                    <span className="w1-lcardsource">{current.source}</span>
+                  ) : null}
+                  {current?.clozeSource ? (
+                    <p className="w1-lcardnotes w1-lcardcloze">
+                      {clozePlainText(current.clozeSource)}
+                    </p>
+                  ) : (
+                    <p className="w1-lcardnotes">{current?.notes || '这张卡还没有背面。'}</p>
+                  )}
+                </div>
+                <span className="w1-lsheen" aria-hidden="true" />
+              </div>
+            </button>
+          </div>
+
+          <div className="w1-lratings" role="group" aria-label="评分">
+            {RATINGS.map((rating) => {
+              const preview = state ? scheduleReview(state, rating.value, today).intervalDays : 0
+              return (
+                <button
+                  key={rating.value}
+                  type="button"
+                  className={`w1-lrate ${rating.tone}`}
+                  disabled={!flipped || currentPending}
+                  title={flipped ? undefined : '先翻面再评分'}
+                  onClick={() => current && reviewItem(current.id, rating.value)}
+                >
+                  <b>{rating.label}</b>
+                  <span>{preview === 0 ? '今天' : `${preview} 天`}</span>
+                  <kbd>{rating.hint}</kbd>
+                </button>
+              )
+            })}
+          </div>
+
+          <AnimatePresence initial={false}>
+            {flipped ? null : (
+              <m.button
+                className="w1-lflip"
+                type="button"
+                onClick={() => setFlipped(true)}
+                initial={{ opacity: 0, transform: 'translateY(6px)' }}
+                animate={{ opacity: 1, transform: 'translateY(0px)' }}
+                exit={{ opacity: 0, transform: 'translateY(6px)' }}
+                transition={{ duration: DURATION.fast, ease: EASE_OUT }}
+              >
+                显示答案 <kbd>Space</kbd>
+              </m.button>
+            )}
+          </AnimatePresence>
+        </div>
+        {tutorOpen && current ? (
+          <StudyTutorPanel
+            variant="drawer"
+            context={{ mode: 'card', cardTitle: current.title }}
+            subjects={[...new Set(items.map((item) => item.subject))]}
+            defaultSubject={current.subject}
+            onContextChange={() => {}}
+            onClose={() => setTutorOpen(false)}
+          />
+        ) : null}
       </div>
     </section>
   )

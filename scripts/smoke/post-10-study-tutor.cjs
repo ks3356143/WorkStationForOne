@@ -64,6 +64,39 @@ module.exports = (probeUrl) => `(async () => {
       }, 3000)
       check('学习助手回复可一键存为学习笔记', noteSaved, 'tag count ' + tagBefore)
 
+      // 0.97.53：问答题加入卡片库 + 复习态抽屉与键盘守卫
+      const comp = one('.w1-tutorcomposer textarea')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(comp, '请出练习卡')
+      comp.dispatchEvent(new Event('input', { bubbles: true }))
+      await waitFor(() => one('.w1-tutorsend')?.disabled === false, 2000)
+      one('.w1-tutorsend')?.click()
+      const qaButtonReady = await waitFor(() => Boolean(one('.w1-tutoraddcards')), 8000)
+      const learningBeforeQa = (await window.ws.learning.list()).length
+      one('.w1-tutoraddcards')?.click()
+      const qaAdded = await waitFor(async () => (await window.ws.learning.list()).length === learningBeforeQa + 1, 5000)
+      check('助手回复中的问答对一键加入卡片库', qaButtonReady && qaAdded, 'btn=' + String(qaButtonReady) + ' delta=' + String((await window.ws.learning.list()).length - learningBeforeQa))
+
+      // 退出当前卡库展开回干净态，进入复习态测试抽屉与键盘守卫
+      one('.w1-todocancel')?.click()
+      byText('.w1-lrevbtn', '开始复习')?.click()
+      const reviewOpen = await waitFor(() => Boolean(one('.w1-lreview')), 4000)
+      one('.w1-lrevask')?.click()
+      const drawerOpen = await waitFor(
+        () => Boolean(one('.w1-tutor.drawer')) && (one('.w1-tutorctxchip')?.textContent ?? '').startsWith('当前卡片：'),
+        4000
+      )
+      // 抽屉输入框内敲 Space 不应触发卡片翻面
+      const dtInput = one('.w1-tutor.drawer textarea')
+      dtInput?.focus()
+      dtInput?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
+      await sleep(120)
+      const notFlippedInInput = !(one('.w1-lcard')?.classList.contains('flipped'))
+      check('复习态打开学习助手抽屉且输入框打字不误触翻面', reviewOpen && drawerOpen && notFlippedInInput, 'open=' + String(drawerOpen) + ' notFlipped=' + String(notFlippedInInput))
+      one('.w1-tutor.drawer [aria-label="关闭学习助手"]')?.click()
+      await waitFor(() => !one('.w1-tutor.drawer'), 2000)
+      one('.w1-lrevquit')?.click()
+      await waitFor(() => !one('.w1-lreview'), 2000)
+
       one('[aria-label="关闭学习助手"]')?.click()
       await waitFor(() => !one('.w1-tutor'), 2000)
       await window.ws.provider.setActive('claude', null)

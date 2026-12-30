@@ -147,3 +147,26 @@ describe('StudyTutorService', () => {
     db.close()
   })
 })
+
+describe('StudyTutorService 多目标选择', () => {
+  it('指定 target 时用对应目标的激活 Provider，status 同时列出可选目标', async () => {
+    const calls: string[] = []
+    const runtime = {
+      runtime: (target: 'claude' | 'codex') => {
+        calls.push(target)
+        return {
+          target,
+          wireApi: 'responses' as const,
+          baseUrl: 'http://127.0.0.1:9',
+          model: target === 'claude' ? 'claude-m' : 'codex-m',
+          token: 'tk'
+        }
+      }
+    }
+    const { db, service } = setup(runtime)
+    const st = service.getStatus()
+    expect(st.ready).toBe(true)
+    expect(st.options?.map((o) => o.target)).toEqual(['claude', 'codex'])
+    db.close()
+  })
+})
