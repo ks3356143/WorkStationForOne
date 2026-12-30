@@ -149,14 +149,16 @@ async function run() {
     let ltCount = 0, longtasksObserved = false
     const ltSamples = []
     const timeline = { observerStart: Math.round(performance.now()) }
+    let currentPhase = 'warmup'
     const mark = (name) => {
       timeline[name] = Math.round(performance.now())
+      currentPhase = name
     }
     try {
       const obs = new PerformanceObserver((list) => {
         for (const e of list.getEntries()) {
           ltCount++
-          ltSamples.push({ start: Math.round(e.startTime), duration: Math.round(e.duration) })
+          ltSamples.push({ start: Math.round(e.startTime), duration: Math.round(e.duration), phase: currentPhase })
         }
       })
       obs.observe({ entryTypes: ['longtask'] })
@@ -186,12 +188,12 @@ async function run() {
     await waitFor(() => Boolean(one('.w1-nvlist')), 3000)
 
     mark('seedNotesStart')
-    for (let i = 0; i < 800; i++) await ws.notes.create('性能测试笔记 ' + i + '：这是一段用于滚动测试的正文内容，包含一些文字以撑开行高。', 'perf')
+    for (let i = 0; i < 800; i += 16) await Promise.all(Array.from({ length: Math.min(16, 800 - i) }, (_, k) => ws.notes.create('性能测试笔记 ' + (i + k) + '：这是一段用于滚动测试的正文内容，包含一些文字以撑开行高。', 'perf')))
     mark('seedNotesEnd')
     out.seed.notes = 800
     let tasks = 0
     mark('seedTasksStart')
-    for (let i = 0; i < 500; i++) { try { await ws.tasks.create({ title: '性能任务 ' + i }); tasks++ } catch { break } }
+    for (let i = 0; i < 500; i += 16) { const batch = await Promise.allSettled(Array.from({ length: Math.min(16, 500 - i) }, (_, k) => ws.tasks.create({ title: '性能任务 ' + (i + k) }))); tasks += batch.filter((r) => r.status === 'fulfilled').length }
     mark('seedTasksEnd')
     out.seed.tasks = tasks
     await ws.agent.createSession({ id: 's-perf', agent: 'claude', title: '性能会话' })
@@ -203,10 +205,13 @@ async function run() {
 
     mark('scrollStart')
     const ltBeforeInteraction = ltSamples.length
+    mark('scroll:notes')
     await navTo('笔记'); await sleep(500)
     out.scroll.notes = await scrollTest(scrollContainer())
+    mark('scroll:tasks')
     await navTo('任务'); await sleep(500)
     out.scroll.tasks = await scrollTest(scrollContainer())
+    mark('scroll:agent')
     await navTo('Agent'); await sleep(700)
     out.scroll.agent = await scrollTest(scrollContainer())
 
@@ -224,6 +229,7 @@ async function run() {
       return Math.round(performance.now() - start)
     }
     for (const label of ['今日', '任务', 'Agent', '笔记', '学习']) await navTo(label)
+    mark('viewSwitch')
     out.interaction.viewSwitch = {
       today: await switchLatency('今日'),
       tasks: await switchLatency('任务'),
@@ -232,6 +238,7 @@ async function run() {
     }
 
     await navTo('任务'); await sleep(500)
+    mark('taskToggle')
     const checkbox = one('.w1-todocb:not([disabled])')
     if (checkbox) {
       const start = performance.now()
@@ -243,6 +250,7 @@ async function run() {
     }
 
     await navTo('任务'); await sleep(400)
+    mark('autoAnimate')
     const ids = []
     out.autoAnimate.addRemove = await measureFrames(async () => {
       for (let i = 0; i < 25; i++) {

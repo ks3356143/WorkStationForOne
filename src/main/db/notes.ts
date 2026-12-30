@@ -207,9 +207,10 @@ export class NoteRepository {
       notes.forEach((note, index) => {
         this.insert(note.text, note.tag, note.pinned === true, now - index, note.id, note.time)
       })
-      // 全部插入后再解析，种子里的链接才能互相看到对方。
+      // 全部插入后再解析，种子里的链接才能互相看到对方；共享一份名称索引避免逐条全表重扫。
+      const names = this.nameIndex()
       notes.forEach((note, index) => {
-        this.rewriteLinks(note.id, note.text, now - index)
+        this.writeOwnLinks(note.id, note.text, now - index, names)
       })
     })
   }
@@ -256,8 +257,9 @@ export class NoteRepository {
     const now = Date.now()
     const record = this.transaction(() => {
       const created = this.insert(text, tag, false, now)
-      this.rewriteLinks(created.id, text, now)
-      this.relinkIncoming(now)
+      const names = this.nameIndex()
+      this.writeOwnLinks(created.id, text, now, names)
+      this.relinkIncoming(created.id, names, now)
       return created
     })
     this.audit?.record({
@@ -308,7 +310,7 @@ export class NoteRepository {
         at,
         id
       )
-      if (patch.text !== undefined) this.rewriteLinks(id, patch.text, at)
+      if (patch.text !== undefined) this.writeOwnLinks(id, patch.text, at, this.nameIndex())
     })
     const updated = this.find(id)
     if (!updated) return undefined
@@ -400,13 +402,14 @@ export class NoteRepository {
       .slice(0, safeLimit)
   }
 
-  private nameIndex(excludeId: string): Map<string, string[]> {
-    const rows = this.sql('SELECT id, body FROM notes WHERE id != ?').all(excludeId) as unknown as {
+  private nameIndex(excludeId?: string): Map<string, string[]> {
+    const rows = this.sql('SELECT id, body FROM notes').all() as unknown as {
       id: string
       body: string
     }[]
     const names = new Map<string, string[]>()
     for (const row of rows) {
+      if (row.id === excludeId) continue
       const name = noteLinkName(row.body)
       if (!name) continue
       const list = names.get(name)
@@ -416,32 +419,65 @@ export class NoteRepository {
     return names
   }
 
-  /** 新笔记可能出现后，把其它笔记里此前缺失的 [[标题]] 入链补上。 */
-  private relinkIncoming(at: number): void {
-    const rows = this.sql('SELECT id, body FROM notes WHERE body LIKE ?').all(
-      '%[[%'
-    ) as unknown as {
-      id: string
-      body: string
-    }[]
-    for (const row of rows) this.rewriteLinks(row.id, row.body, at)
+  /**
+   * 新建笔记后，给此前引用其链接名、但还没有落库目标边的来源笔记补边。
+   * 已落库的 target_id 是持久快照（目标改名后旧链接仍指向它，links() 也优先读它），绝不在此删除重算。
+   */
+  private relinkIncoming(newId: string, names: Map<string, string[]>, at: number): void {
+    const newName = noteLinkName(
+      (this.sql('SELECT body FROM notes WHERE id = ?').get(newId) as { body: string } | undefined)
+        ?.body ?? ''
+    )
+    if (!newName) return
+    const candidates = this.sql(
+      "SELECT id, body FROM notes WHERE id != ? AND body LIKE '%[[' || ? || ']]%' ESCAPE '\\'"
+    ).all(newId, escapeLike(newName)) as unknown as { id: string; body: string }[]
+
+    const seenSource = new Set<string>()
+    for (const row of candidates) {
+      if (seenSource.has(row.id)) continue
+      seenSource.add(row.id)
+      const storedTitles = new Set(
+        (
+          this.sql('SELECT title FROM note_links WHERE source_id = ?').all(row.id) as {
+            title: string
+          }[]
+        ).map((item) => item.title)
+      )
+      const namesForTitle = names.get(newName)
+      if (namesForTitle?.length !== 1) continue
+      const targetId = namesForTitle[0]
+      for (const link of parseNoteLinks(row.body)) {
+        if (link.title !== newName || storedTitles.has(link.title)) continue
+        this.insertLink(row.id, targetId, link.title, at)
+        storedTitles.add(link.title)
+      }
+    }
   }
 
-  /** 先删后建：保存后的正文就是当前真相，不保留历史边。 */
-  private rewriteLinks(sourceId: string, text: string, at: number): void {
+  /** 用户显式写入正文时重写该笔记自身的出边（只处理自身，不动其它来源的历史链接）。 */
+  private writeOwnLinks(
+    sourceId: string,
+    text: string,
+    at: number,
+    names: Map<string, string[]>
+  ): void {
     this.sql('DELETE FROM note_links WHERE source_id = ?').run(sourceId)
-    const names = this.nameIndex(sourceId)
     const seen = new Set<string>()
     for (const link of parseNoteLinks(text)) {
       if (seen.has(link.title)) continue
       seen.add(link.title)
       const targets = names.get(link.title)
       if (targets?.length !== 1) continue
-      this.sql(
-        `INSERT OR REPLACE INTO note_links (source_id, target_id, title, created_at)
-         VALUES (?, ?, ?, ?)`
-      ).run(sourceId, targets[0], link.title, at)
+      this.insertLink(sourceId, targets[0], link.title, at)
     }
+  }
+
+  private insertLink(sourceId: string, targetId: string, title: string, at: number): void {
+    this.sql(
+      `INSERT OR IGNORE INTO note_links (source_id, target_id, title, created_at)
+       VALUES (?, ?, ?, ?)`
+    ).run(sourceId, targetId, title, at)
   }
 
   find(id: string): NoteRecord | undefined {

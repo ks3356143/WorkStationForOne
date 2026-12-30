@@ -502,3 +502,81 @@ describe('NoteRepository 关系图谱', () => {
     db.close()
   })
 })
+
+describe('NoteRepository 链接写路径性能与历史边保留', () => {
+  it('目标改名后新建无关带链笔记，不会抹掉历史已建立的链接边', () => {
+    const { db, repo } = seedDb()
+    const target = repo.create('旧名字\n正文')
+    const source = repo.create('来源\n[[旧名字]]')
+    expect(repo.links(target.id).backlinks).toHaveLength(1)
+
+    repo.update(target.id, { text: '新名字\n正文' })
+    // 新建一篇完全无关、只是带双链的笔记，此前触发 relinkIncoming 全量 DELETE 重插会把改名边抹掉
+    repo.create('另一篇笔记\n[[别的目标]]')
+
+    const link = repo.links(source.id).outgoing[0]
+    expect(link).toMatchObject({ title: '旧名字', status: 'ok', targetId: target.id })
+    expect(repo.links(target.id).backlinks.map((n) => n.id)).toEqual([source.id])
+    db.close()
+  })
+
+  it('批量创建带双链笔记时，全表 nameIndex 扫描次数随 N 线性增长而非平方增长', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wsfo-notes-perf-'))
+    dirs.push(dir)
+    const db = openDatabase(join(dir, 'workstation.db'))
+    migrate(db)
+    const repo = new NoteRepository(db)
+
+    const origSql = (
+      repo as unknown as { sql: (q: string) => { all: (...args: unknown[]) => unknown[] } }
+    ).sql.bind(repo)
+    let fullScanSelects = 0
+    ;(repo as unknown as { sql: unknown }).sql = (q: string) => {
+      const stmt = origSql(q)
+      if (!/SELECT id, body FROM notes WHERE id != \?/.test(q)) return stmt
+      return new Proxy(stmt, {
+        get(target, prop) {
+          if (prop === 'all')
+            return (...args: unknown[]) => {
+              fullScanSelects++
+              return target.all(...args)
+            }
+          return (target as unknown as Record<string | symbol, unknown>)[prop]
+        }
+      }) as typeof stmt
+    }
+
+    // 建 80 篇互相带链接的笔记（旧实现在这里产生 80×80 ≈ 6400 次全表 nameIndex 查询）
+    const t0 = Date.now()
+    for (let i = 0; i < 200; i++) {
+      repo.create(`节点${i}\n[[节点${(i + 1) % 200}]]`)
+    }
+    expect(fullScanSelects).toBeLessThanOrEqual(400)
+    expect(Date.now() - t0).toBeLessThan(5000)
+    // 抽样验证链接依然正确建立
+    const last = db.prepare("SELECT id FROM notes WHERE body LIKE '节点0%'").get() as { id: string }
+    expect(repo.links(last.id).outgoing[0]?.status).toBe('ok')
+    db.close()
+  })
+})
+
+it('已建立的链接在后来出现同名笔记时仍保留原指向，新写入的同名引用不建边', () => {
+  const { db, repo } = seedDb()
+  const target1 = repo.create('同名主题\n第一篇')
+  const earlySource = repo.create('早期来源\n[[同名主题]]')
+  expect(repo.links(earlySource.id).outgoing[0]).toMatchObject({
+    status: 'ok',
+    targetId: target1.id
+  })
+
+  // 新建第二篇同名笔记（触发 relinkIncoming）：旧的有效边不能被删，新来源的重名引用不能乱建边
+  repo.create('同名主题\n第二篇')
+  const lateSource = repo.create('晚期来源\n[[同名主题]]')
+
+  expect(repo.links(earlySource.id).outgoing[0]).toMatchObject({
+    status: 'ok',
+    targetId: target1.id
+  })
+  expect(repo.links(target1.id).backlinks.map((n) => n.id)).not.toContain(lateSource.id)
+  db.close()
+})
